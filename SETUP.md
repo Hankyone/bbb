@@ -24,8 +24,8 @@ they have already answered.
 
 ## 1. Look before you ask
 
-You need Node.js 22.19 or newer, 24, or 26, and Git. Then download the kit and
-let it look around. This changes nothing:
+You need Node.js 22.19 or newer, 24, or 26, and Git. Then download the kit to
+any temporary folder and let it look around. This changes nothing:
 
 ```bash
 curl -fsSLO https://github.com/Hankyone/bbb/releases/latest/download/kit.mjs

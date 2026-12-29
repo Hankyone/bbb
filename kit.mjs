@@ -769,7 +769,9 @@ async function readModelError(id) {
 
 function readTurnError(thread) {
   const log = bb(["thread", "log", thread]);
-  return /── Error ─+\r?\n([\s\S]*?)(?:\r?\n){2}/.exec(log)?.[1].trim();
+  return /── Error ─+\r?\n([\s\S]*?)(?:(?:\r?\n){2}|\s*$)/
+    .exec(log)?.[1]
+    .trim();
 }
 
 async function testAgent(id) {
@@ -927,6 +929,7 @@ const HELP = `${BRAND.name} kit
   node kit.mjs check              What this computer has: Node, Git, agents, ports
   node kit.mjs install            Install, start, add plugins and defaults
                                   [--skip <plugin,plugin>] [--port <n>]
+                                  [--home <folder>]
   node kit.mjs status             Version, address and problems
   node kit.mjs start | stop
   node kit.mjs agents             Which agents bb can use, and who is signed in
