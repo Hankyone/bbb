@@ -418,10 +418,10 @@ function applyDefaults() {
   const state = readState();
   const defaults = readJson(at("versions", state.tag, "defaults.json"));
   const applied = new Set(state.appliedDefaults ?? []);
-  const installed = new Set(
-    pluginList()
-      .filter((plugin) => plugin.enabled)
-      .map((plugin) => plugin.id),
+  const plugins = pluginList();
+  const present = new Set(plugins.map((plugin) => plugin.id));
+  const enabled = new Set(
+    plugins.filter((plugin) => plugin.enabled).map((plugin) => plugin.id),
   );
   const preferences = bb(["settings", "ui", "list"], {
     json: true,
@@ -429,12 +429,15 @@ function applyDefaults() {
   const pending = defaults.filter(
     (entry) =>
       !applied.has(entry.id) &&
-      (entry.needsPlugin === undefined || installed.has(entry.needsPlugin)),
+      (entry.platforms === undefined ||
+        entry.platforms.includes(process.platform)) &&
+      (entry.needsPlugin === undefined || enabled.has(entry.needsPlugin)),
   );
   for (const entry of pending) {
     const untouched =
-      entry.uiPreference === undefined ||
-      preferences[entry.uiPreference]?.revision === 0;
+      !present.has(entry.addsPlugin) &&
+      (entry.uiPreference === undefined ||
+        preferences[entry.uiPreference]?.revision === 0);
     if (untouched) bb(entry.command);
     applied.add(entry.id);
   }

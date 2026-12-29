@@ -65,7 +65,10 @@ you have one.
 5. **Thread recaps?** After a thread goes quiet, bb writes a one-line summary of
    where it stands. It uses a small model on their own subscription, a little
    for each thread. Suggest yes, unless they are often near their limit.
-6. **Small preferences:** sounds when an agent finishes (on by default), start
+6. **A browser for agents?** Agents can open websites, check pages and take
+   screenshots in a separate browser that is not signed in to anything. Suggest
+   yes.
+7. **Small preferences:** sounds when an agent finishes (on by default), start
    when they log in, and a daily check for new versions. Suggest yes to all.
 
 Leave everything else at its default. They can ask bb to change it later.
@@ -159,6 +162,28 @@ show` lists what is ready.
 ```bash
 node KIT bb plugin disable bb-recap
 ```
+
+**Browser.** On a Mac or Linux, bb's own Browser Automation plugin is already on.
+It uses Chrome or Chromium, so tell them if neither is installed. If they said no:
+
+```bash
+node KIT bb plugin disable browser-automation
+```
+
+That plugin does not run on Windows. There, if they said yes, install Microsoft's
+Playwright command line and its skill, which every agent in bb can use:
+
+```bash
+npm install -g @playwright/cli@latest
+playwright-cli install --skills=agents --global
+playwright-cli install --skills=claude --global
+```
+
+It uses Chrome. On a PC without Chrome, agents can add `--browser=msedge`.
+
+Check it once: start a thread that opens https://example.com in a browser and says
+where its link goes, then delete the thread. The first use on a Mac or Linux
+downloads about 60 MB.
 
 **Projects.** Add each one they chose, with a name they would recognise. bb uses
 the folder where it is and does not move or copy it.
