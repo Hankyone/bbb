@@ -694,7 +694,7 @@ describe("AppLayout plugin overlay contexts", () => {
   );
 });
 
-it("badges the phone app with the number of threads waiting for input", async () => {
+it("badges the phone app with the number of unread threads", async () => {
   const posted: unknown[] = [];
   vi.stubGlobal("ReactNativeWebView", {
     postMessage: (raw: string) => posted.push(JSON.parse(raw)),
@@ -723,12 +723,23 @@ it("badges the phone app with the number of threads waiting for input", async ()
     );
   try {
     sidebarThreadsMock.threads = [
-      makeThreadListEntry({ id: "pending-one", hasPendingInteraction: true }),
-      makeThreadListEntry({ id: "pending-two", hasPendingInteraction: true }),
+      makeThreadListEntry({ id: "read-pending", hasPendingInteraction: true }),
       makeThreadListEntry({
-        id: "unread",
+        id: "unread-pending",
+        hasPendingInteraction: true,
         lastReadAt: 10,
         latestAttentionAt: 20,
+      }),
+      makeThreadListEntry({
+        id: "unread",
+        lastReadAt: null,
+        latestAttentionAt: 20,
+      }),
+      makeThreadListEntry({
+        id: "unread-hidden",
+        lastReadAt: 10,
+        latestAttentionAt: 20,
+        visibility: "hidden",
       }),
     ];
     renderLayout();
@@ -736,9 +747,10 @@ it("badges the phone app with the number of threads waiting for input", async ()
       expect(badges().at(-1)).toEqual({ type: "badge", count: 2 }),
     );
     sidebarThreadsMock.threads = [
+      makeThreadListEntry({ id: "read-pending", hasPendingInteraction: true }),
       makeThreadListEntry({
         id: "unread",
-        lastReadAt: 10,
+        lastReadAt: 20,
         latestAttentionAt: 20,
       }),
     ];

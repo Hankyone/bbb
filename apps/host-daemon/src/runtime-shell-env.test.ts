@@ -3,6 +3,7 @@ import path, { delimiter } from "node:path";
 import { makeTempDir } from "@bb/test-helpers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  ensureBbExecutable,
   prepareRuntimeShellEnv,
   resolvePowerShellExecutionPolicyDefault,
   resolveLocalBbExecutablePath,
@@ -357,4 +358,20 @@ describe("resolvePowerShellExecutionPolicyDefault", () => {
       }),
     ).resolves.toBeNull();
   });
+});
+
+describe("ensureBbExecutable", () => {
+  it.skipIf(process.platform === "win32")(
+    "restores the bb CLI's executable bit after a Windows-built update package drops it",
+    async () => {
+      const directory = await makeTempDir("bb-cli-mode-");
+      const bbPath = path.join(directory, "bb");
+      await fs.writeFile(bbPath, "#!/usr/bin/env node\n");
+      await fs.chmod(bbPath, 0o644);
+
+      expect(await ensureBbExecutable(bbPath)).toBe(true);
+      expect((await fs.stat(bbPath)).mode & 0o777).toBe(0o755);
+      expect(await ensureBbExecutable(bbPath)).toBe(false);
+    },
+  );
 });

@@ -419,6 +419,11 @@ describe("bb settings commands", () => {
     const aiView = {
       selections: {
         "thread-title": { mode: "automatic" },
+        "thread-retitle": {
+          mode: "service",
+          pluginId: "my-openrouter",
+          serviceId: "helper",
+        },
         "commit-message": {
           mode: "service",
           pluginId: "my-openrouter",
@@ -486,8 +491,9 @@ describe("bb settings commands", () => {
 
       const lines = collectLogLines(vi.mocked(console.log));
       expect(lines[0]).toBe("thread-title    Automatic (nothing ready)");
-      expect(lines[1]).toBe("commit-message  OpenRouter");
-      expect(lines[2]).toBe("voice           Off");
+      expect(lines[1]).toBe("thread-retitle  OpenRouter");
+      expect(lines[2]).toBe("commit-message  OpenRouter");
+      expect(lines[3]).toBe("voice           Off");
       expect(lines).toContain(
         "  codex  Codex  plugin provider-codex  [thread-title, commit-message, voice]  Automatic #1  not ready: Run `codex login`",
       );
@@ -572,7 +578,7 @@ describe("bb settings commands", () => {
       ).rejects.toThrow("process.exit:1");
       expect(console.error).toHaveBeenCalledWith(
         expect.stringContaining(
-          "Unknown task 'subtitles'. Tasks: thread-title, commit-message, voice",
+          "Unknown task 'subtitles'. Tasks: thread-title, thread-retitle, commit-message, voice",
         ),
       );
       expect(put).not.toHaveBeenCalled();
@@ -628,7 +634,7 @@ describe("bb settings commands", () => {
       ).rejects.toThrow("process.exit:1");
       expect(console.error).toHaveBeenCalledWith(
         expect.stringContaining(
-          "Unknown task 'voice'. Testable tasks: thread-title, commit-message",
+          "Unknown task 'voice'. Testable tasks: thread-title, thread-retitle, commit-message",
         ),
       );
     });

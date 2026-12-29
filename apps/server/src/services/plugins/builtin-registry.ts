@@ -112,11 +112,6 @@ export const BUILTIN_PLUGINS = [
     defaultEnabled: false,
   },
   {
-    name: "pdf-preview",
-    pluginId: "pdf-preview",
-    defaultEnabled: true,
-  },
-  {
     name: "provider-codex",
     pluginId: "provider-codex",
     defaultEnabled: true,

@@ -49,7 +49,12 @@ export function makeWorkspaceStatus(
   return {
     workingTree,
     checkout: { kind: "branch", branchName: "main", headSha: null },
-    branch: { currentBranch: "main", defaultBranch: "main" },
+    branch: {
+      currentBranch: "main",
+      defaultBranch: "main",
+      upstream: null,
+      remotes: [],
+    },
     mergeBase: null,
     allChanges: {
       insertions: workingTree.insertions + (committed?.insertions ?? 0),

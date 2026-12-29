@@ -380,6 +380,7 @@ interface LauncherCliOptions {
   hostDaemonPort?: string;
   hostId?: string;
   joinCode?: string;
+  inAppUpdates?: boolean;
   json?: boolean;
   noInAppUpdates?: boolean;
   serverBindHost?: string;
@@ -893,6 +894,8 @@ export function parseLauncherArgs(args: string[]): ParsedLauncherArgs {
       );
     }
     options.noInAppUpdates = true;
+  } else if (readBooleanOption(parsed.values["in-app-updates"])) {
+    options.inAppUpdates = true;
   }
   if (readBooleanOption(parsed.values["perf-diagnostics"])) {
     options.performanceDiagnostics = true;
@@ -2884,8 +2887,19 @@ export async function runBbCli(
   process.exitCode = await runBundledCliCommand({
     args: cliArgs,
     context: runtime.context,
-    env: runtime.env,
+    env: createBbCliEnv({ callerEnv: process.env, runtimeEnv: runtime.env }),
   });
+}
+
+export function createBbCliEnv(args: {
+  callerEnv: NodeJS.ProcessEnv;
+  runtimeEnv: NodeJS.ProcessEnv;
+}): NodeJS.ProcessEnv {
+  const callerServerUrl = toOptionalString(args.callerEnv.BB_SERVER_URL);
+  return toOptionalString(args.callerEnv.BB_CLI) === undefined ||
+    callerServerUrl === undefined
+    ? args.runtimeEnv
+    : { ...args.runtimeEnv, BB_SERVER_URL: callerServerUrl };
 }
 
 async function assertConfiguredServerBindHost(
@@ -3205,14 +3219,14 @@ function printBbAppHelp(): void {
   process.stdout.write(`bb-app
 
 Usage:
-  bb-app [--data-dir <path>] [--server-bind-host <host>] [--server-port <port>] [--host-daemon-port <port>] [--no-in-app-updates] [--bundled]
+  bb-app [--data-dir <path>] [--server-bind-host <host>] [--server-port <port>] [--host-daemon-port <port>] [--in-app-updates] [--bundled]
   bb-app start
 
   --perf-diagnostics permits CPU profiles and detailed logs when the performanceDiagnostics experiment is also on.
-  Settings → Updates and bb updates app can update and restart bb. bb-app
-  runs the newest of this package and any version installed by an in-app
-  update; --bundled runs this package regardless. --no-in-app-updates turns
-  in-app updates off and runs this package.
+  This private build keeps official in-app updates off; it is updated
+  through private builds. --in-app-updates lets Settings → Updates and
+  bb updates app install official releases, which replace the private
+  build. --bundled runs this package regardless of installed updates.
 
   bb-app stop
   bb-app config set <key> <value>
@@ -4081,10 +4095,14 @@ const shimOutput: ShimOutput = {
   warn: (message) => log(yellow("!"), message),
 };
 
+function inAppUpdatesEnabled(options: LauncherCliOptions): boolean {
+  return options.inAppUpdates === true && options.noInAppUpdates !== true;
+}
+
 export function shouldRunSourceAppUpdateShim(cliArgs: string[]): boolean {
   const parsed = parseLauncherArgs(cliArgs);
   return (
-    parsed.options.noInAppUpdates !== true &&
+    inAppUpdatesEnabled(parsed.options) &&
     !parsed.options.help &&
     resolveBbAppCommand(parsed.positionals).kind === "start"
   );
@@ -4266,7 +4284,7 @@ export async function runBbApp(
   if (
     shouldRunNpmAppUpdateShim({
       options,
-      enabled: parsedArgs.options.noInAppUpdates !== true,
+      enabled: inAppUpdatesEnabled(parsedArgs.options),
       runtime,
       underShim: underAppUpdateShim,
     })

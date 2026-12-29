@@ -1261,61 +1261,92 @@ fs.writeFileSync(path.join(process.env.BB_DATA_DIR, "config.json"), JSON.stringi
     expect(existsSync(missingDir)).toBe(false);
   });
 
-  it("adopts an enrolled data directory as a launch agent without enrolling it again", () => {
-    const fixture = createFixture();
-    writeFileSync(
-      join(fixture.dataDir, "auth.json"),
-      JSON.stringify({ hostId: "host-test", hostKey: "secret" }),
-    );
-    writeFileSync(
-      join(fixture.dataDir, "config.json"),
-      JSON.stringify({
-        serverUrl: "https://machine.getbb.app/",
-        serverHeaders: { "x-bb-connect-machine": "machine-credential" },
-      }),
-    );
-    writeServerInstallTools(fixture, 200);
-    writeExecutable(join(fixture.binDir, "uname"), "#!/bin/sh\necho Darwin\n");
-    writeExecutable(
-      join(fixture.binDir, "launchctl"),
-      `#!/bin/sh
+  it.each([
+    { launcher: false, name: "starts node directly" },
+    {
+      launcher: true,
+      name: "starts through the signed bb launcher when it is installed",
+    },
+  ])(
+    "adopts an enrolled data directory as a launch agent without enrolling it again ($name)",
+    ({ launcher }) => {
+      const fixture = createFixture();
+      const launcherPath = join(
+        fixture.dataDir,
+        "machine-launcher/bb.app/Contents/MacOS/bb",
+      );
+      if (launcher) {
+        mkdirSync(dirname(launcherPath), { recursive: true });
+        writeExecutable(launcherPath, '#!/bin/sh\nexec "$@"\n');
+      }
+      writeFileSync(
+        join(fixture.dataDir, "auth.json"),
+        JSON.stringify({ hostId: "host-test", hostKey: "secret" }),
+      );
+      writeFileSync(
+        join(fixture.dataDir, "config.json"),
+        JSON.stringify({
+          serverUrl: "https://machine.getbb.app/",
+          serverHeaders: { "x-bb-connect-machine": "machine-credential" },
+        }),
+      );
+      writeServerInstallTools(fixture, 200);
+      writeExecutable(
+        join(fixture.binDir, "uname"),
+        "#!/bin/sh\necho Darwin\n",
+      );
+      writeExecutable(
+        join(fixture.binDir, "launchctl"),
+        `#!/bin/sh
 if [ "$1" = bootstrap ]; then
   port=$(sed -n '1p' "${join(fixture.dataDir, "host-daemon-port")}")
   BB_DATA_DIR="${fixture.dataDir}" "${join(fixture.dataDir, "npm/bin/bb-app")}" host-daemon --host-daemon-port "$port" --server-url https://machine.getbb.app >/dev/null 2>&1 &
   echo $! >"${join(fixture.dataDir, "service-daemon.pid")}"
 fi
 `,
-    );
+      );
 
-    const result = runScript(
-      ["--adopt", "--data-dir", fixture.dataDir],
-      fixture,
-      { BB_DATA_DIR: undefined, BB_ENROLLMENT: undefined },
-    );
+      const result = runScript(
+        ["--adopt", "--data-dir", fixture.dataDir],
+        fixture,
+        { BB_DATA_DIR: undefined, BB_ENROLLMENT: undefined },
+      );
 
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain(
-      "Setting up this machine as host-test for https://machine.getbb.app",
-    );
-    expect(result.stdout).toContain("already joined");
-    expect(result.stdout).toContain("  ●  bb machine is ready");
-    expect(existsSync(join(fixture.dataDir, "enrollment-argv"))).toBe(false);
-    expect(
-      readFileSync(join(fixture.dataDir, "curl-config.log"), "utf8"),
-    ).toContain('header = "x-bb-connect-machine: machine-credential"');
-    const plist = readFileSync(
-      join(
-        fixture.homeDir,
-        "Library/LaunchAgents/app.getbb.host-daemon.machine-getbb-app-host-test.plist",
-      ),
-      "utf8",
-    );
-    expect(plist).toContain(
-      `<key>BB_DATA_DIR</key><string>${fixture.dataDir}</string>`,
-    );
-    expect(plist).toContain("<string>--auto-update</string>");
-    expect(plist).toContain("<string>https://machine.getbb.app</string>");
-  });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain(
+        "Setting up this machine as host-test for https://machine.getbb.app",
+      );
+      expect(result.stdout).toContain("already joined");
+      expect(result.stdout).toContain("  ●  bb machine is ready");
+      expect(existsSync(join(fixture.dataDir, "enrollment-argv"))).toBe(false);
+      expect(
+        readFileSync(join(fixture.dataDir, "curl-config.log"), "utf8"),
+      ).toContain('header = "x-bb-connect-machine: machine-credential"');
+      const plist = readFileSync(
+        join(
+          fixture.homeDir,
+          "Library/LaunchAgents/app.getbb.host-daemon.machine-getbb-app-host-test.plist",
+        ),
+        "utf8",
+      );
+      expect(plist).toContain(
+        `<key>BB_DATA_DIR</key><string>${fixture.dataDir}</string>`,
+      );
+      expect(plist).toContain("<string>--auto-update</string>");
+      expect(plist).toContain("<string>https://machine.getbb.app</string>");
+      const argumentsBlock =
+        plist.split("<key>ProgramArguments</key>")[1]?.split("</array>")[0] ??
+        "";
+      const programArguments = [
+        ...argumentsBlock.matchAll(/<string>([^<]*)<\/string>/g),
+      ].map((match) => match[1]);
+      expect(programArguments[0] === launcherPath).toBe(launcher);
+      expect(
+        programArguments.filter((argument) => argument === launcherPath),
+      ).toHaveLength(launcher ? 1 : 0);
+      expect(programArguments).toContain("host-daemon");
+    },
+  );
 
   it("sends a legacy machine credential when adopting a data directory", () => {
     const fixture = createFixture();

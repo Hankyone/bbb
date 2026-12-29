@@ -11,6 +11,7 @@ import { archiveThreadAndReleaseChildren } from "../../../src/services/threads/t
 import type { ThreadCreateServiceRequest } from "../../../src/services/threads/thread-create-request.js";
 import {
   seedEvent,
+  seedStoredEvent,
   seedThreadFixture,
   seedThreadRuntimeState,
   seedTurnStarted,
@@ -122,6 +123,57 @@ describe("plugin thread lifecycle events", () => {
       expect(recorded[0]?.thread.status).toBe("active");
     } finally {
       delete globals.__activeEvents;
+      await cleanup();
+    }
+  });
+
+  it("delivers thread.idle when the turn's last reply cannot be read", async () => {
+    const recorded: RecordedThreadPayload[] = [];
+    globals.__unreadableIdleEvents = recorded;
+    const { harness, cleanup } = await setUpPluginHarness(`
+      export default function plugin(bb: any) {
+        bb.events.on("thread.idle", (payload: any) => {
+          (globalThis as any).__unreadableIdleEvents.push(payload);
+        });
+      }
+    `);
+    try {
+      const { environment, thread } = seedThreadFixture(harness, {
+        thread: { status: "active" },
+      });
+      seedTurnStarted(harness.deps, {
+        threadId: thread.id,
+        environmentId: environment.id,
+        turnId: "turn-1",
+      });
+      seedStoredEvent(harness.deps, {
+        threadId: thread.id,
+        environmentId: environment.id,
+        scope: turnScope("turn-1"),
+        sequence: 2,
+        type: "item/completed",
+        itemId: "assistant-1",
+        itemKind: "agentMessage",
+        data: {
+          item: { type: "agentMessage", id: "assistant-1", text: "All done." },
+        },
+      });
+
+      expect(
+        moveThreadStatus(lifecycleDeps(harness), {
+          move: "run.succeeded",
+          threadId: thread.id,
+        }).applied,
+      ).toBe(true);
+
+      await vi.waitFor(() => expect(recorded).toHaveLength(1));
+      expect(recorded[0]).toMatchObject({
+        thread: { id: thread.id, status: "idle" },
+        lastAssistantText: null,
+      });
+      expect(recorded[0]).not.toHaveProperty("silent");
+    } finally {
+      delete globals.__unreadableIdleEvents;
       await cleanup();
     }
   });

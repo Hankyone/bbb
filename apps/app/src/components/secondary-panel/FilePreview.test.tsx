@@ -723,7 +723,9 @@ describe("FilePreview", () => {
         .getAttribute("aria-pressed"),
     ).toBe("true");
     const iframe = container.querySelector("iframe");
-    expect(iframe?.getAttribute("src")).toBe("/preview/docs/report.html");
+    expect(iframe?.getAttribute("src")).toBe(
+      "/preview/docs/report.html?bb-preview-scroll=1",
+    );
     expect(iframe?.closest('[aria-hidden="true"]')).toBeNull();
   });
 
@@ -937,7 +939,7 @@ describe("FilePreview", () => {
     );
 
     expect(view.container.querySelector("iframe")?.getAttribute("src")).toBe(
-      url,
+      `${url}?bb-preview-scroll=1`,
     );
     expect(
       screen
@@ -954,7 +956,7 @@ describe("FilePreview", () => {
     ).toBe("<!doctype html><h1>Report</h1>");
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     expect(view.container.querySelector("iframe")?.getAttribute("src")).toBe(
-      url,
+      `${url}?bb-preview-scroll=1`,
     );
   });
 
@@ -1037,9 +1039,17 @@ describe("FilePreview", () => {
   ] as const)(
     "downloads original $name from both header layouts",
     async (file) => {
+      const shownWhole = [
+        "README.md",
+        "package.json",
+        "data.csv",
+        "image.png",
+      ].includes(file.name);
       const path = `reports/${file.name}`;
       const url = `/api/v1/threads/thread-1/worktree/files/${path}?ref=HEAD`;
       const downloads: Array<{ href: string | null; name: string }> = [];
+      const reads = vi.fn(async () => new Response(null, { status: 502 }));
+      vi.stubGlobal("fetch", reads);
       const click = vi
         .spyOn(HTMLAnchorElement.prototype, "click")
         .mockImplementation(function (this: HTMLAnchorElement) {
@@ -1071,11 +1081,15 @@ describe("FilePreview", () => {
           } else {
             fireEvent.click(screen.getByRole("button", { name: "Download" }));
           }
+          await waitFor(() => expect(downloads).toHaveLength(compact ? 2 : 1));
           expect(downloads.at(-1)).toEqual({ href: url, name: file.name });
           view.unmount();
         }
-        expect(downloads).toHaveLength(2);
+        expect(reads.mock.calls).toEqual(
+          Array(shownWhole ? 2 : 0).fill([url, { cache: "no-cache" }]),
+        );
       } finally {
+        vi.unstubAllGlobals();
         click.mockRestore();
       }
     },
@@ -1225,8 +1239,11 @@ describe("FilePreview", () => {
       vi.advanceTimersByTime(200);
     });
     expect(screen.getByRole("status")).toBeTruthy();
-    fireEvent.load(screen.getByTitle("Gallery"));
+    const [shownFrame, nextFrame] = screen.getAllByTitle("Gallery");
+    expect(shownFrame).toBe(frame);
+    fireEvent.load(nextFrame!);
     expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByTitle("Gallery")).toBe(nextFrame);
 
     view.rerender(preview("second", "/gallery.html?retry=1"));
     act(() => {
@@ -1284,6 +1301,9 @@ describe("FilePreview", () => {
         isLoading={false}
       />,
     );
-    expect(screen.getByTitle(path)).not.toBe(firstIframe);
+    const [shownIframe, nextIframe] = screen.getAllByTitle(path);
+    expect(shownIframe).toBe(firstIframe);
+    fireEvent.load(nextIframe!);
+    expect(screen.getByTitle(path)).toBe(nextIframe);
   });
 });

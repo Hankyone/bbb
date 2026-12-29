@@ -32,7 +32,7 @@ export function useSidebarHeaderControlAxisClass(): string | undefined {
 }
 
 const BROWSER_HEADER_SLOT_START_CLASS =
-  "pl-[calc(env(safe-area-inset-left)_+_12px_+_var(--bb-sidebar-control-size)_-_4px)]";
+  "pl-[calc(var(--bb-edge-inset-left)_+_12px_+_var(--bb-sidebar-control-size)_-_4px)]";
 const MACOS_TRAFFIC_LIGHT_HEADER_SLOT_START_CLASS =
   "pl-[calc(84px_+_var(--bb-sidebar-control-size)_-_4px)]";
 

@@ -8,3 +8,12 @@ export {
   execHostFile as experimental_execHostFile,
   execHostFileCallback as experimental_execHostFileCallback,
 } from "@bb/process-utils";
+
+/**
+ * Find and stop every process a Windows Git Bash script started. Look the group
+ * up right after the spawn: it cannot be found once the first bash has exited.
+ */
+export {
+  findGitBashProcessGroup as experimental_findGitBashProcessGroup,
+  stopGitBashProcessGroup as experimental_stopGitBashProcessGroup,
+} from "@bb/process-utils";

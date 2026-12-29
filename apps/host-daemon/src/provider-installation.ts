@@ -11,7 +11,10 @@ import {
 } from "@bb/host-daemon-contract";
 import { spawn as spawnPty } from "node-pty";
 import type { HostDaemonLogger } from "./logger.js";
-import { ensureNodePtySpawnHelperExecutable } from "./terminals/terminal-manager.js";
+import {
+  disposeNodePty,
+  ensureNodePtySpawnHelperExecutable,
+} from "./terminals/terminal-manager.js";
 
 const nodePtyLogger: HostDaemonLogger = {
   debug() {},
@@ -75,6 +78,7 @@ function createPtyProviderInstallationProcessSpawner(): ProviderInstallationProc
         hostToolchain.invalidateFailure(exitCode);
         stdout.end();
         stderr.end();
+        disposeNodePty(pty);
       });
       return {
         stdout,

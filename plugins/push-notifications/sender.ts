@@ -33,6 +33,8 @@ const EXPO_PUSH_BATCH_SIZE = 100;
 const DEFAULT_COALESCE_MS = 2_000;
 const DEFAULT_HANDOFF_MS = 90_000;
 const DEFAULT_RECEIPT_MS = 5_000;
+const BADGE_RECONCILE_MS = 60_000;
+const BADGE_COUNT_KEY = "badge-count";
 const EXPO_RECEIPT_BATCH_SIZE = 300;
 const EXPO_RECEIPT_DELAY_MS = 15 * 60 * 1_000;
 const EXPO_RECEIPT_RETENTION_MS = 24 * 60 * 60 * 1_000;
@@ -163,6 +165,7 @@ export interface ExpoAlertPushMessage {
   sound: "default";
   channelId: "threads";
   priority: "high";
+  badge?: number;
 }
 
 export interface ExpoBackgroundPushMessage {
@@ -172,7 +175,16 @@ export interface ExpoBackgroundPushMessage {
   priority: "normal";
 }
 
-export type ExpoPushMessage = ExpoAlertPushMessage | ExpoBackgroundPushMessage;
+export interface ExpoBadgePushMessage {
+  to: string;
+  badge: number;
+  priority: "normal";
+}
+
+export type ExpoPushMessage =
+  | ExpoAlertPushMessage
+  | ExpoBackgroundPushMessage
+  | ExpoBadgePushMessage;
 
 export type PushSenderFetch = (
   url: string,
@@ -221,8 +233,10 @@ export interface PushSender {
   onThreadIdle(payload: {
     thread: ThreadResponse;
     lastAssistantText: string | null;
+    silent?: true;
   }): void;
   onThreadRead(payload: { thread: ThreadResponse }): void;
+  onUnreadCountChanged(): void;
   receive(id: string): void;
   send(
     input: SendNotificationInput,
@@ -399,6 +413,55 @@ export function createPushSender(args: CreatePushSenderArgs): PushSender {
   let lastNetworkWarningAt = Number.NEGATIVE_INFINITY;
   let lastOutcome: LastSendOutcome = { status: "never" };
   let running = false;
+  let sentBadge: number | null = null;
+  let badgeTimer: ReturnType<typeof setTimeout> | null = null;
+  let badgeReconcile: ReturnType<typeof setInterval> | null = null;
+  let badgeQueue: Promise<void> = Promise.resolve();
+
+  async function unreadCount(): Promise<number> {
+    return (await args.threads.count({ unread: true })).total;
+  }
+
+  async function rememberBadge(count: number): Promise<void> {
+    sentBadge = count;
+    await storage.kv.set(BADGE_COUNT_KEY, count);
+  }
+
+  function scheduleBadgeSync(): void {
+    if (!running || badgeTimer !== null) return;
+    badgeTimer = setTimeout(() => {
+      badgeTimer = null;
+      if (!running) return;
+      const sync = badgeQueue.then(syncBadge);
+      badgeQueue = sync.catch(() => undefined);
+      track(sync, "Push badge sync");
+    }, coalesceMs);
+    badgeTimer.unref?.();
+  }
+
+  async function syncBadge(): Promise<void> {
+    if (!running || pending.size > 0) return;
+    if (!(await args.getDeliverySettings()).mobileEnabled) return;
+    const count = await unreadCount();
+    if (count === sentBadge) return;
+    const rows = (await subscriptions.list()).filter(
+      (subscription) => subscription.platform === "ios",
+    );
+    if (rows.length === 0 || !running) return;
+    const deliveries: Delivery[] = rows.map((subscription) => ({
+      subscription,
+      message: {
+        to: subscription.expoPushToken,
+        badge: count,
+        priority: "normal",
+      },
+    }));
+    let sentCount = 0;
+    for (const batch of chunks(deliveries, EXPO_PUSH_BATCH_SIZE)) {
+      sentCount += (await sendBatch(batch)).sentCount;
+    }
+    if (sentCount > 0) await rememberBadge(count);
+  }
 
   async function setLastOutcome(outcome: LastSendOutcome): Promise<void> {
     lastOutcome = outcome;
@@ -442,7 +505,7 @@ export function createPushSender(args: CreatePushSenderArgs): PushSender {
       pending.delete(threadId);
       if (!entry || !running) return;
       track(
-        flushThread(threadId, entry),
+        flushThread(threadId, entry).finally(scheduleBadgeSync),
         `Push notification flush for thread ${threadId}`,
       );
     }, coalesceMs);
@@ -712,6 +775,9 @@ export function createPushSender(args: CreatePushSenderArgs): PushSender {
       );
     }
     if (rows.length === 0) return channels;
+    const badge = rows.some((subscription) => subscription.platform === "ios")
+      ? await unreadCount().catch(() => null)
+      : null;
     const serverUrl = server.appUrl;
     const data = {
       kind: notification.kind,
@@ -733,6 +799,7 @@ export function createPushSender(args: CreatePushSenderArgs): PushSender {
         sound: "default",
         channelId: "threads",
         priority: "high",
+        ...(badge !== null && subscription.platform === "ios" ? { badge } : {}),
       },
     }));
     let sentCount = 0;
@@ -742,6 +809,7 @@ export function createPushSender(args: CreatePushSenderArgs): PushSender {
       sentCount += result.sentCount;
       failure ??= result.failure;
     }
+    if (badge !== null && sentCount > 0) await rememberBadge(badge);
     await setLastOutcome(
       failure === null
         ? { status: "sent", at: now(), sentCount }
@@ -1063,6 +1131,7 @@ export function createPushSender(args: CreatePushSenderArgs): PushSender {
     },
     getLastOutcome: () => lastOutcome,
     onInteractionPending(payload) {
+      scheduleBadgeSync();
       schedule(
         payload.thread.id,
         "pending-interaction",
@@ -1070,20 +1139,24 @@ export function createPushSender(args: CreatePushSenderArgs): PushSender {
       );
     },
     onThreadFailed({ thread, error }) {
+      scheduleBadgeSync();
       schedule(thread.id, "thread-error", firstLine(error ?? ""));
     },
-    onThreadIdle({ thread, lastAssistantText }) {
-      if (thread.visibility !== "visible") return;
+    onThreadIdle({ thread, lastAssistantText, silent }) {
+      scheduleBadgeSync();
+      if (thread.visibility !== "visible" || silent) return;
       schedule(thread.id, "turn-finished", lastAssistantText ?? "");
     },
     onThreadRead({ thread }) {
       if (!running) return;
+      scheduleBadgeSync();
       release(thread.id);
       track(
         dismissThread(thread.id),
         `Push notification dismissal for thread ${thread.id}`,
       );
     },
+    onUnreadCountChanged: scheduleBadgeSync,
     receive(id) {
       receipts.get(id)?.(true);
     },
@@ -1097,10 +1170,24 @@ export function createPushSender(args: CreatePushSenderArgs): PushSender {
       if (stored.success) lastOutcome = stored.data;
       dispatcher = new EnvHttpProxyAgent();
       running = true;
+      badgeReconcile = setInterval(scheduleBadgeSync, BADGE_RECONCILE_MS);
+      badgeReconcile.unref?.();
+      track(
+        storage.kv.get<unknown>(BADGE_COUNT_KEY).then((value) => {
+          const storedBadge = z.number().int().nonnegative().safeParse(value);
+          sentBadge ??= storedBadge.success ? storedBadge.data : null;
+          scheduleBadgeSync();
+        }),
+        "Push badge load",
+      );
     },
     async stop() {
       if (!running) return;
       running = false;
+      clearTimeout(badgeTimer ?? undefined);
+      badgeTimer = null;
+      clearInterval(badgeReconcile ?? undefined);
+      badgeReconcile = null;
       for (const threadId of [...pending.keys()]) cancel(threadId);
       for (const threadId of [...generations.keys()]) release(threadId);
       for (const settleReceipt of [...receipts.values()]) settleReceipt(false);

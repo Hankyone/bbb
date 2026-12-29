@@ -51,11 +51,8 @@ describe("custom provider models integration", () => {
         defaultReasoningEffort: "medium",
         isDefault: false,
       });
-      const defaultModel = models.find((model) => model.isDefault);
-      expect(defaultModel).toBeDefined();
-      expect(defaultModel?.model).not.toBe("fixture-example-preview[1m]");
-      expect(models[models.length - 1]?.model).toBe(
+      expect(models.map((model) => model.model)).toEqual([
         "fixture-example-preview[1m]",
-      );
+      ]);
     }));
 });

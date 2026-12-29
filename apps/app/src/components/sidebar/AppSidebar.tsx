@@ -30,7 +30,8 @@ import {
   usePluginSidebarFooterDisclosure,
 } from "@/components/plugin/PluginSidebarFooterItems";
 import { SidebarPluginAttentionGlyph } from "./SidebarPluginAttentionGlyph";
-import { LazySidebarUpdatesBadge } from "./LazySidebarUpdatesBadge";
+import { SidebarActiveTerminalsBadge } from "./SidebarActiveTerminalsBadge";
+import { LazySidebarUpdatesMenu } from "./LazySidebarUpdatesMenu";
 import { SidebarResizeHandle, SidebarTopReserveRow } from "./SidebarChrome";
 import { SIDEBAR_FOOTER_ACTION_CLASS } from "@bb/shared-ui/sidebar-row-classes";
 import { useOpenNewThread } from "@/hooks/useOpenNewThread";
@@ -62,6 +63,7 @@ import {
   MACOS_WINDOW_DRAG_CLASS,
   shouldUseMacosDesktopChrome,
 } from "@/lib/bb-desktop";
+import { NavRailKeepScreenOnButton } from "./NavRailKeepScreenOnButton";
 import { NavRailSettingsButton } from "./NavRailSettingsButton";
 import { SidebarNavigationHeader } from "./SidebarNavigationHeader";
 import {
@@ -339,7 +341,8 @@ export function AppSidebar({
           className={SIDEBAR_FOOTER_ACTION_CLASS}
           onNavigate={closeOnMobile}
         />
-        <LazySidebarUpdatesBadge onNavigate={closeOnMobile} />
+        <LazySidebarUpdatesMenu onNavigate={closeOnMobile} />
+        <SidebarActiveTerminalsBadge onNavigate={closeOnMobile} />
       </SidebarMenu>
     </SidebarFooter>
   );
@@ -439,13 +442,14 @@ export function AppSidebar({
             {placement === "rail" ? (
               <div
                 className={cn(
-                  "col-start-1 row-start-2 flex shrink-0 items-center justify-center",
+                  "col-start-1 row-start-2 flex shrink-0 flex-col items-center justify-center",
                   NAV_RAIL_WIDTH_CLASS,
                   isFramed
                     ? "h-(--bb-app-chrome-row-height)"
                     : "bg-surface-recessed -mb-[env(safe-area-inset-bottom)] pt-2 pb-[calc(var(--bb-frame-footer-inset)_+_env(safe-area-inset-bottom))]",
                 )}
               >
+                <NavRailKeepScreenOnButton />
                 <NavRailSettingsButton
                   isSettingsActive={isSettingsActive}
                   settingsRoutePath={settingsRoutePath}

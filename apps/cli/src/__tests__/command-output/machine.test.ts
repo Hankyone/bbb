@@ -20,6 +20,8 @@ const hosts: Host[] = [
     name: "workstation",
     type: "persistent",
     status: "connected",
+    platform: "win32",
+    icon: null,
     machineProviderId: null,
     ownerThreadId: null,
     kind: null,
@@ -40,6 +42,8 @@ const hosts: Host[] = [
     lastSeenAt: 1_700_000_000_000,
     route: null,
     lastRejectedProtocolVersion: null,
+    lastUpdateFailure: null,
+    unavailableFeatures: [],
     createdAt: 1,
     updatedAt: 2,
   },
@@ -48,6 +52,8 @@ const hosts: Host[] = [
     name: "laptop",
     type: "persistent",
     status: "disconnected",
+    platform: null,
+    icon: null,
     machineProviderId: "ssh",
     ownerThreadId: null,
     kind: null,
@@ -68,6 +74,8 @@ const hosts: Host[] = [
     lastSeenAt: null,
     route: null,
     lastRejectedProtocolVersion: null,
+    lastUpdateFailure: null,
+    unavailableFeatures: [],
     createdAt: 1,
     updatedAt: 2,
   },
@@ -336,6 +344,35 @@ describe("bb machine command output", () => {
       ),
     ).toEqual([command]);
     expect(enrollment).toHaveBeenCalledTimes(2);
+  });
+
+  it("sets a machine icon, maps auto back to the OS logo, and rejects unknown icons", async () => {
+    const patch = vi.fn(
+      async ({ json }: { json: { icon: string | null } }) => ({
+        ...hosts[1]!,
+        icon: json.icon,
+      }),
+    );
+    stubServerApi({
+      "v1.hosts.$get": vi.fn(async () => hosts),
+      "v1.hosts.:id.$patch": patch,
+    });
+
+    await runCommand(["machine", "icon", "laptop", "shield"], register);
+    await runCommand(["machine", "icon", "laptop", "auto"], register);
+    expect(patch.mock.calls.map(([request]) => request)).toEqual([
+      { param: { id: "host-remote" }, json: { icon: "shield" } },
+      { param: { id: "host-remote" }, json: { icon: null } },
+    ]);
+    expect(collectLogPayloads(vi.mocked(console.log))).toEqual([
+      "Machine laptop now shows shield",
+      "Machine laptop now shows its OS logo",
+    ]);
+
+    await expect(
+      runCommand(["machine", "icon", "laptop", "rocket"], register),
+    ).rejects.toThrow("process.exit:1");
+    expect(patch).toHaveBeenCalledTimes(2);
   });
 
   it("rejects malformed JSON without submitting inputs", async () => {

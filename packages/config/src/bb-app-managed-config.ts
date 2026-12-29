@@ -55,6 +55,7 @@ export const customProviderModelSchema = z
     providerId: customModelProviderIdSchema,
     model: z.string().min(1),
     displayName: z.string().min(1).optional(),
+    submenu: z.string().trim().min(1).max(40).optional(),
   })
   .strict();
 

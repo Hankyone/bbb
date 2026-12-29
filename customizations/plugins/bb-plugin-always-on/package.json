@@ -1,0 +1,28 @@
+{
+  "name": "bb-plugin-always-on",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "bb": ">=0.46", "bbPluginSdk": ">=0.6.37" },
+  "bb": {
+    "name": "Always on",
+    "description": "Keep a thread listening: a script the setup agent writes runs on a machine and wakes the thread whenever something happens.",
+    "branding": { "icon": "AlwaysOnMark" },
+    "server": "./server.ts",
+    "host": "./host.ts",
+    "app": "./app.tsx",
+    "skills": ["skills"]
+  },
+  "dependencies": { "zod": "^4.3.6" },
+  "devDependencies": {
+    "@get-bb/plugin-sdk": "workspace:*",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "typescript": "^5.7.0"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --test --test-reporter=spec lib/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --ignore-pattern node_modules --ignore-pattern dist ."
+  }
+}

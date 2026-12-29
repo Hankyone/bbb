@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import semver from "semver";
 import { PLUGIN_SDK_MAJOR } from "@bb/domain";
 import {
@@ -449,6 +449,16 @@ export async function readPluginAppBundleMeta(
     return null;
   }
   return parsePluginAppBundleMeta(raw);
+}
+
+export async function isPrebuiltAppEntry(args: {
+  appEntry: string | undefined;
+  rootDir: string;
+}): Promise<boolean> {
+  return (
+    args.appEntry === resolve(args.rootDir, "dist", "app.js") &&
+    (await readPluginAppBundleMeta(args.rootDir)) !== null
+  );
 }
 
 function transformCss(

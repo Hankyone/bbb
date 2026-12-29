@@ -1,6 +1,6 @@
 # bb SDK: experimental_server
 
-7 methods of `experimental_server`: this server's own address, sharing and updates.
+8 methods of `experimental_server`: this server's own address, sharing and updates.
 Call one from a script with `await tools.bb({ method, args })`. Never pass `signal`.
 Generated from the SDK's types by `scripts/generate-sdk-catalog.mjs`; do not edit.
 
@@ -22,6 +22,17 @@ Returns: `{ moveId: string; state: "preparing" | "switching" | "recovery_require
 ```
 
 Returns: `{ targetHostId: string; targetHostName: string; mode: "connect" | "direct"; serverUrl: string | null; requiresServerUrl: boolean; targetDataDir: string | null; existingTargetServerData: { path: string; sizeBytes: number; } | null; items: { id: string; severity: "blocker" | "warning" | "info"; title…`
+
+## experimental_server.directLinks
+
+`args` (optional):
+
+```ts
+{
+}
+```
+
+Returns: `{ links: { peerId: string; label: string; auth: "machine" | "session"; machineId: string | null; state: "open" | "connecting"; path: "local-network" | "internet" | null; remoteAddress: string | null; createdAt: number; openedAt: number | null; leaseExpiresAt: number; bytesReceived: number; bytesSen…`
 
 ## experimental_server.export
 
@@ -80,6 +91,13 @@ Returns: `{ moveId: string; state: "preparing" | "switching" | "recovery_require
 Returns: `{ failures: { sweep: string; itemKey: string; attempts: number; firstFailedAt: number; lastError: string; retryAt: number; needsRecovery: boolean; }[]; }`
 
 ## Types named above
+
+### DirectLinksArgs
+
+```ts
+{
+}
+```
 
 ### ServerExportArgs
 

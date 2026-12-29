@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
+  AgentMessagePhase,
   ClientTurnRequestId,
   ThreadEvent,
   ThreadEventItem,
@@ -191,6 +192,13 @@ function withPresentation<TItem extends ThreadEventItem>(
     return item;
   }
   return { ...item, presentation };
+}
+
+function withAgentMessagePhase(
+  item: Extract<ThreadEventItem, { type: "agentMessage" }>,
+  phase: AgentMessagePhase | undefined,
+): Extract<ThreadEventItem, { type: "agentMessage" }> {
+  return phase === undefined ? item : { ...item, phase };
 }
 
 function presentationOf(
@@ -860,7 +868,10 @@ export function createDeltaAssembler(
         );
       case "agentMessage":
         return withParentToolCallId(
-          { type: "agentMessage", id: bbItemId, text: shape.text },
+          withAgentMessagePhase(
+            { type: "agentMessage", id: bbItemId, text: shape.text },
+            shape.phase,
+          ),
           parentToolCallId,
         );
       case "reasoning":
@@ -1259,6 +1270,7 @@ export function createDeltaAssembler(
     open: OpenItemState,
     finalText: string | undefined,
     channel: DeltaTextChannel | undefined,
+    phase: AgentMessagePhase | undefined,
   ): ThreadEventItem | undefined {
     const text =
       channel === "reasoningSummary" ? open.text : (finalText ?? open.text);
@@ -1270,7 +1282,10 @@ export function createDeltaAssembler(
       case "agentMessage":
         return withPresentation(
           withParentToolCallId(
-            { type: "agentMessage", id: open.bbItemId, text },
+            withAgentMessagePhase(
+              { type: "agentMessage", id: open.bbItemId, text },
+              phase ?? open.item.phase,
+            ),
             open.item.parentToolCallId,
           ),
           open.item.presentation,
@@ -1306,11 +1321,15 @@ export function createDeltaAssembler(
     channel: DeltaTextChannel,
     text: string,
     parentToolCallId: string | undefined,
+    phase: AgentMessagePhase | undefined,
   ): ThreadEventItem {
     switch (channel) {
       case "agentMessage":
         return withParentToolCallId(
-          { type: "agentMessage", id: bbItemId, text },
+          withAgentMessagePhase(
+            { type: "agentMessage", id: bbItemId, text },
+            phase,
+          ),
           parentToolCallId,
         );
       case "plan":
@@ -1830,7 +1849,7 @@ export function createDeltaAssembler(
         let item: ThreadEventItem | undefined =
           open === undefined
             ? undefined
-            : settleTextItem(open, delta.text, delta.channel);
+            : settleTextItem(open, delta.text, delta.channel, delta.phase);
         let bbItemId = open?.bbItemId;
         if (item === undefined) {
           bbItemId =
@@ -1844,6 +1863,7 @@ export function createDeltaAssembler(
             delta.channel,
             finalText,
             parentToolCallId ?? open?.item.parentToolCallId,
+            delta.phase,
           );
         }
         if (delta.key.providerItemId !== undefined && bbItemId !== undefined) {
@@ -2040,6 +2060,7 @@ export function createDeltaAssembler(
           ...(delta.willRetry === undefined
             ? {}
             : { willRetry: delta.willRetry }),
+          ...(delta.retry === undefined ? {} : { retry: delta.retry }),
           ...(delta.errorInfo === undefined
             ? {}
             : { errorInfo: delta.errorInfo }),
@@ -2220,7 +2241,7 @@ export function createDeltaAssembler(
           const streamed = open.text.length > 0 || open.summaryText.length > 0;
           const item =
             (streamed
-              ? settleTextItem(open, undefined, undefined)
+              ? settleTextItem(open, undefined, undefined, undefined)
               : undefined) ??
             completeStartedItem(
               open.item,

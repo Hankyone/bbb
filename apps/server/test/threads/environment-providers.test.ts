@@ -1686,6 +1686,7 @@ describe("environment providers are asked inside provisioning", () => {
       if (failedThread === null) return;
 
       const outcome = await attemptDispatch(harness.deps, {
+        background: false,
         senderUserId: null,
         systemNotice: null,
         thread: failedThread,

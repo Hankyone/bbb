@@ -57,6 +57,7 @@ describe("writeThreadLifecycleStateInTransaction", () => {
     const activated = db.transaction((tx: DbTransaction) =>
       writeThreadLifecycleStateInTransaction(tx, {
         failureKind: null,
+        silent: false,
         next: { ...sent, status: "active" },
         previous: EMPTY,
         thread,
@@ -70,6 +71,7 @@ describe("writeThreadLifecycleStateInTransaction", () => {
     db.transaction((tx: DbTransaction) =>
       writeThreadLifecycleStateInTransaction(tx, {
         failureKind: null,
+        silent: false,
         next: { ...EMPTY, status: "idle" },
         previous: sent,
         thread: activated.thread,
@@ -102,6 +104,7 @@ describe("writeThreadLifecycleStateInTransaction", () => {
         .run();
       return writeThreadLifecycleStateInTransaction(tx, {
         failureKind: null,
+        silent: false,
         next: { ...EMPTY, status: "active" },
         previous: EMPTY,
         thread,
@@ -144,6 +147,7 @@ describe("writeThreadLifecycleStateInTransaction", () => {
         const result = db.transaction((tx: DbTransaction) =>
           writeThreadLifecycleStateInTransaction(tx, {
             failureKind: null,
+            silent: false,
             next: { ...EMPTY, status: testCase.to },
             previous: EMPTY,
             thread,

@@ -1,6 +1,7 @@
 import { operationComplete } from "../../services/lib/operation-response.js";
 import { countUnarchivedThreadDescendants } from "../../services/threads/thread-archive.js";
 import { listThreadCascades } from "../../services/threads/thread-cascade.js";
+import { moveThreadsToProject } from "../../services/threads/thread-move.js";
 import { readSidebarThreadPage } from "../../services/threads/sidebar-thread-page.js";
 import { cancelAbandonedProviderCreations } from "../../services/threads/thread-environment-providers.js";
 import {
@@ -60,6 +61,7 @@ import {
 } from "../../services/lib/entity-lookup.js";
 import { listRunningThreadsWithIntendedHosts } from "../../services/threads/dispatch-attempt.js";
 import { syncThreadTitleToProvider } from "../../services/threads/thread-commands.js";
+import { generateThreadRetitle } from "../../services/threads/thread-retitle.js";
 import { requestThreadStorageDeletion } from "../../services/threads/thread-lifecycle.js";
 import { createThreadFromRequest } from "../../services/threads/thread-create.js";
 import { createThreadForkFromRequest } from "../../services/threads/thread-fork.js";
@@ -76,8 +78,10 @@ import {
 import { assertValidParentThread } from "../../services/threads/thread-parent.js";
 import { handleThreadOwnershipChange } from "../../services/threads/thread-ownership.js";
 import { applyThreadExecutionOverride } from "../../services/threads/thread-execution-override.js";
+import { getThreadInputAvailability } from "../../services/threads/thread-input-availability.js";
 import { applyThreadSessionOptionPatch } from "../../services/threads/thread-session-options.js";
 import { emitPluginThreadDeleted } from "../../services/plugins/plugin-thread-events.js";
+import { withSenderDevice } from "../../services/threads/sender-device.js";
 
 function parseThreadIncludes(query: ThreadGetQuery): Set<ThreadIncludeOption> {
   const includes = new Set<ThreadIncludeOption>();
@@ -238,6 +242,11 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
   });
   const routes = publicApiRoutes.threads;
 
+  get(routes.inputAvailability, async (context) => {
+    const thread = requirePublicThread(deps.db, context.req.param("id"));
+    return context.json(await getThreadInputAvailability(deps, thread));
+  });
+
   get(routes.count, (context, query) => {
     if (query.projectId) {
       requirePublicProject(deps.db, query.projectId);
@@ -263,6 +272,7 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
       ...(query.groupBy !== undefined ? { groupBy: query.groupBy } : {}),
       includeArchived: query.includeArchived === "true",
       includeHidden: query.includeHidden === "true",
+      unread: query.unread === "true",
     });
     const response: ThreadCountResponse = {
       total: result.total,
@@ -290,6 +300,10 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
     return context.json({
       threads: listThreadCascades(deps.db, payload.threadIds, payload.action),
     } satisfies ThreadCascadeListResponse);
+  });
+
+  post(routes.move, async (context, payload) => {
+    return context.json(await moveThreadsToProject(deps, payload));
   });
 
   post(routes.pluginMetadata.list, (context, payload) => {
@@ -357,6 +371,7 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
         query.archived === undefined ? undefined : query.archived === "true",
       hasParent:
         query.hasParent === undefined ? undefined : query.hasParent === "true",
+      ...(query.sort !== undefined ? { sort: query.sort } : {}),
       ...(limit !== undefined ? { limit } : {}),
       ...(offset !== undefined ? { offset } : {}),
     });
@@ -413,11 +428,20 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
     if (payload.sectionId) {
       requireThreadSection(deps, payload.sectionId);
     }
-    const thread = await createThreadFromRequest(deps, {
-      ...payload,
-      ...attributeToVerifiedCaller(deps.logger, getRequestSource(context), {
+    const attribution = attributeToVerifiedCaller(
+      deps.logger,
+      getRequestSource(context),
+      {
         senderThreadId: payload.senderThreadId,
         originPluginId: payload.originPluginId,
+      },
+    );
+    const thread = await createThreadFromRequest(deps, {
+      ...payload,
+      ...attribution,
+      input: withSenderDevice(payload.input, {
+        userAgent: context.req.header("user-agent"),
+        senderThreadId: attribution.senderThreadId,
       }),
       createdByUserId: getRequestUser(context),
       origin: payload.origin,
@@ -426,9 +450,20 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
   });
 
   post(routes.fork, async (context, payload) => {
-    const thread = await createThreadForkFromRequest(deps, payload, {
-      createdByUserId: getRequestUser(context),
-    });
+    const thread = await createThreadForkFromRequest(
+      deps,
+      {
+        ...payload,
+        input:
+          payload.input === undefined
+            ? undefined
+            : withSenderDevice(payload.input, {
+                userAgent: context.req.header("user-agent"),
+                senderThreadId: undefined,
+              }),
+      },
+      { createdByUserId: getRequestUser(context) },
+    );
     return context.json(toThreadResponseFromThread(deps, { thread }), 201);
   });
 
@@ -458,6 +493,28 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
   get(routes.childSummary, (context) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
     return context.json(getThreadChildSummary(thread));
+  });
+
+  post(routes.retitle, async (context) => {
+    const thread = requirePublicThread(deps.db, context.req.param("id"));
+    const outcome = await generateThreadRetitle(deps, thread.id);
+    if (!outcome.ok) {
+      throw outcome.reason === "no-messages" || outcome.reason === "off"
+        ? new ApiError(409, "invalid_request", outcome.message)
+        : new ApiError(503, "title_generation_failed", outcome.message, {
+            retryable: outcome.reason === "timeout",
+          });
+    }
+    const updated = updateThread(deps.db, deps.hub, thread.id, {
+      title: outcome.title,
+    });
+    if (!updated) {
+      throw new ApiError(404, "thread_not_found", "Thread not found");
+    }
+    if (outcome.title !== thread.title) {
+      syncThreadTitleToProvider(deps, updated);
+    }
+    return context.json(toThreadResponseFromThread(deps, { thread: updated }));
   });
 
   patch(routes.update, async (context, payload) => {

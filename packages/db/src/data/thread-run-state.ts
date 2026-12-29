@@ -107,6 +107,7 @@ interface WriteThreadLifecycleStateArgs {
   failureKind: ThreadFailureKind | null;
   next: StoredThreadRunState & { status: ThreadStatus };
   previous: StoredThreadRunState;
+  silent: boolean;
   thread: ThreadRow;
 }
 
@@ -189,6 +190,7 @@ export function writeThreadLifecycleStateInTransaction(
       set.startupContext = null;
     }
     if (
+      !args.silent &&
       statusChangeNeedsAttention({
         from: current.status,
         parentThreadId: current.parentThreadId,

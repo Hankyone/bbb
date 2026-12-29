@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "0ff4051a-a8fd-44bf-b4cd-662cf0124e8a",
-  "prevId": "160b6d7d-ff23-4b83-8589-93e0e8e55578",
+  "id": "92fd8592-653a-4707-a1b1-2bfcf8ea0c70",
+  "prevId": "a523a2fc-e210-45bf-8ace-5257289090d6",
   "tables": {
     "app_settings": {
       "name": "app_settings",
@@ -1351,6 +1351,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "platform": {
+          "name": "platform",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "connect_machine_id": {
@@ -3222,6 +3229,14 @@
           "notNull": false,
           "autoincrement": false
         },
+        "priority": {
+          "name": "priority",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
         "sort_key": {
           "name": "sort_key",
           "type": "text",
@@ -4308,14 +4323,6 @@
           "autoincrement": false,
           "default": 0
         },
-        "work_revision": {
-          "name": "work_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
         "cycle": {
           "name": "cycle",
           "type": "integer",
@@ -4418,68 +4425,6 @@
           "value": "\"thread_pruning_cursors\".\"scope\" = coalesce(\"thread_pruning_cursors\".\"thread_id\", '')"
         }
       }
-    },
-    "thread_pruning_work": {
-      "name": "thread_pruning_work",
-      "columns": {
-        "policy": {
-          "name": "policy",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "thread_id": {
-          "name": "thread_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 1
-        }
-      },
-      "indexes": {
-        "thread_pruning_work_thread_idx": {
-          "name": "thread_pruning_work_thread_idx",
-          "columns": [
-            "thread_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "thread_pruning_work_thread_id_threads_id_fk": {
-          "name": "thread_pruning_work_thread_id_threads_id_fk",
-          "tableFrom": "thread_pruning_work",
-          "tableTo": "threads",
-          "columnsFrom": [
-            "thread_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "thread_pruning_work_policy_thread_id_pk": {
-          "columns": [
-            "policy",
-            "thread_id"
-          ],
-          "name": "thread_pruning_work_policy_thread_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
     },
     "thread_search_segments": {
       "name": "thread_search_segments",

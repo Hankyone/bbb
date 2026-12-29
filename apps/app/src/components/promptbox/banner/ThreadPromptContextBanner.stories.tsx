@@ -98,6 +98,8 @@ const dirtyUncommittedStatus: WorkspaceStatus = {
   branch: {
     currentBranch: "bb/promptbox-stories",
     defaultBranch: "main",
+    upstream: null,
+    remotes: [],
   },
   checkout: {
     kind: "branch",
@@ -243,6 +245,8 @@ const dirtyUncommittedManyStatus: WorkspaceStatus = {
   branch: {
     currentBranch: "bb/promptbox-stories",
     defaultBranch: "main",
+    upstream: null,
+    remotes: [],
   },
   checkout: {
     kind: "branch",
@@ -284,6 +288,8 @@ const untrackedOnlyStatus: WorkspaceStatus = {
   branch: {
     currentBranch: "bb/promptbox-stories",
     defaultBranch: "main",
+    upstream: null,
+    remotes: [],
   },
   checkout: {
     kind: "branch",
@@ -312,6 +318,8 @@ const committedUnmergedStatus: WorkspaceStatus = {
   branch: {
     currentBranch: "bb/promptbox-stories",
     defaultBranch: "main",
+    upstream: null,
+    remotes: [],
   },
   checkout: {
     kind: "branch",

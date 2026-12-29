@@ -18,6 +18,7 @@ import {
 } from "../../../.ladle/story-fixtures";
 import type { MobileAppInstall } from "@/lib/native-shell/mobile-app-update";
 import { StoryCard, StoryRow } from "../../../.ladle/story-card";
+import { AboutSection } from "./AboutSection";
 import { ReleaseNotesPanel } from "./ReleaseNotesPanel";
 import {
   BbAppUpdateRows,
@@ -66,6 +67,7 @@ const NPM_VERSION = {
   source: "npm" as const,
   updateAvailable: false,
   isDevelopment: false,
+  releaseTag: null,
   upgradeCommand: "npx bb-app@latest",
 };
 
@@ -1839,6 +1841,27 @@ export function PhoneServerUpdates() {
           />
         </BbUpdatesCard>
       </PhoneVariation>
+    </div>
+  );
+}
+
+const RELEASED_VERSION = { ...NPM_VERSION, releaseTag: "v0.38.0-r4" };
+
+export function AboutVariations() {
+  return (
+    <div className="max-w-2xl space-y-8 p-4">
+      <AboutSection systemVersion={RELEASED_VERSION} />
+      <BbUpdatesCard>
+        <BbAppUpdateRows
+          name="Server"
+          systemVersion={RELEASED_VERSION}
+          desktopInfo={null}
+          isDesktop={false}
+          onRelaunchDesktop={noop}
+          onRetryDesktop={noop}
+        />
+      </BbUpdatesCard>
+      <AboutSection systemVersion={NPM_VERSION} />
     </div>
   );
 }

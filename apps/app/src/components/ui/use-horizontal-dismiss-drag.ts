@@ -3,10 +3,10 @@ import * as React from "react";
 import { useLatestRef } from "@bb/shared-ui/hooks/use-latest-ref";
 import {
   browserNavigationEdgeGuardPx,
+  canScrollHorizontallyWithSwipe,
   ensureActiveTouchTracker,
   findTouchById,
   hasTextSelectionWithin,
-  isHorizontallyScrollableElement,
   listenToGesture,
   resolveSingleStartTouch,
 } from "./gesture-dom";
@@ -81,11 +81,14 @@ function trackedPoint(event: Event, session: DragSession): Point | null {
   return { x: event.clientX, y: event.clientY };
 }
 
-function startsInHorizontalScroller(session: DragSession): boolean {
+function startsInHorizontalScroller(
+  session: DragSession,
+  swipe: "left" | "right",
+): boolean {
   for (const element of session.startPath) {
     if (
       element instanceof Element &&
-      isHorizontallyScrollableElement(element)
+      canScrollHorizontallyWithSwipe(element, swipe)
     ) {
       return true;
     }
@@ -183,7 +186,10 @@ export function useHorizontalDismissDrag(options: Options) {
           !optionsRef.current.shouldBeginDrag() ||
           (session.target !== null &&
             (!session.target.isConnected ||
-              startsInHorizontalScroller(session)))
+              startsInHorizontalScroller(
+                session,
+                optionsRef.current.direction,
+              )))
         ) {
           clearSession();
           return;

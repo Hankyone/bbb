@@ -14,6 +14,7 @@ import {
   resolveComposerBanners,
   resolveComposerDraftObservers,
   resolveComposerEditorEffects,
+  resolveComposerPlaceholder,
   resolveComposerPlusMenuItems,
   getFileOpenerClaim,
   resolveFileOpenerReplacement,
@@ -124,6 +125,39 @@ describe("Composer slot resolvers", () => {
       resolveComposerActions([{ ...all, generation: 2 }], "queued-message")[0]
         ?.key,
     ).toBe("composer-plugin/2/all/action");
+  });
+
+  it("picks the first placeholder that applies to the composer kind", () => {
+    function First() {
+      return null;
+    }
+    function Second() {
+      return null;
+    }
+    const newThreadOnly = composerCustomization({
+      id: "new-thread",
+      scopes: ["new-thread"],
+      experimental_placeholder: First,
+    });
+    const thread = composerCustomization({
+      id: "thread",
+      scopes: ["thread"],
+      experimental_placeholder: Second,
+    });
+    const later = composerCustomization({
+      id: "later",
+      experimental_placeholder: First,
+    });
+
+    expect(
+      resolveComposerPlaceholder([newThreadOnly, thread, later], "thread"),
+    ).toEqual(
+      expect.objectContaining({
+        key: "composer-plugin/1/thread/placeholder",
+        component: Second,
+      }),
+    );
+    expect(resolveComposerPlaceholder([thread], "queued-message")).toBeNull();
   });
 });
 

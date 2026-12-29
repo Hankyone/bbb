@@ -163,6 +163,7 @@ async function sendUserMessage(
   },
 ): Promise<void> {
   await sendThreadMessage(harness.deps, {
+    background: false,
     senderUserId: null,
     originPluginId: null,
     environment: args.environment,

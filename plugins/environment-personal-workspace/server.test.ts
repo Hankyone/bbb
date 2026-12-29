@@ -33,12 +33,15 @@ const PERSONAL_PROJECT: Project = {
   kind: "personal",
   name: "Personal",
   gitRemoteUrl: null,
+  priority: 0,
+  hidden: false,
   createdAt: 1,
   updatedAt: 1,
 };
 
 function createFakeWorkspaceHost() {
   const directories = new Set<string>();
+  const archived = new Set<string>();
   return {
     directories,
     service: fakeService(PersonalFolders, {
@@ -47,10 +50,16 @@ function createFakeWorkspaceHost() {
         directories.add(path);
         return { path };
       },
+      async restore(_hostId, input) {
+        const path = input.path ?? workspacePathFor(input.pathKey);
+        directories.add(path);
+        return { path, restored: archived.delete(path) };
+      },
       async remove(_hostId, { pathKey, path }) {
-        return {
-          removed: directories.delete(path ?? workspacePathFor(pathKey)),
-        };
+        const target = path ?? workspacePathFor(pathKey);
+        const removed = directories.delete(target);
+        if (removed) archived.add(target);
+        return { removed };
       },
     }),
   };
@@ -137,5 +146,64 @@ describe("personal workspace resource operations", () => {
       signal: new AbortController().signal,
     });
     expect(f.host.directories.size).toBe(0);
+  });
+  it("restores the archived files into the previous folder", async () => {
+    const f = await setup();
+    await f.provider.create(f.context);
+    await f.provider.remove({
+      environment: null,
+      hostId: HOST_ID,
+      path: WORKSPACE_PATH,
+      pathKey: THREAD_ID,
+      resource: null,
+      attempt: 1,
+      report: f.context.report,
+      signal: new AbortController().signal,
+    });
+    if (f.provider.restore === null) throw new Error("No restore");
+    expect(
+      await f.provider.restore({
+        ...f.context,
+        attempt: 2,
+        pathKey: `${THREAD_ID}-2`,
+        previous: {
+          environment: {
+            id: "env-retired",
+            name: null,
+            projectId: PROJECT_ID,
+            hostId: HOST_ID,
+            path: WORKSPACE_PATH,
+            isGitRepo: false,
+            isWorktree: false,
+            branchName: null,
+            baseBranch: null,
+            defaultBranch: null,
+            mergeBaseBranch: null,
+            status: "destroyed",
+            statusMessage: null,
+            heldBy: null,
+            additionalPaths: [],
+            environmentProviderId: PERSONAL_WORKSPACE_ENVIRONMENT_PROVIDER_ID,
+            lifecycle: {
+              phase: "destroyed",
+              retireAt: null,
+              teardown: { status: "removed", attempt: 1, needsRecovery: false },
+            },
+            hostLifecycle: "active",
+            environmentProviderSelection: null,
+            environmentProviderInstanceKey: THREAD_ID,
+            managed: true,
+            workspaceProvisionType: "personal",
+            createdAt: 1,
+            updatedAt: 2,
+          },
+          resource: null,
+        },
+      }),
+    ).toEqual({ status: "created", path: WORKSPACE_PATH, ownsPath: true });
+    expect(f.host.directories.has(WORKSPACE_PATH)).toBe(true);
+    expect(f.logs).toEqual([
+      "Restored the files this workspace had when it was archived.",
+    ]);
   });
 });

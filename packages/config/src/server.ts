@@ -28,6 +28,7 @@ import {
   BB_SERVER_BIND_HOST_ENV,
   BB_SERVER_LAUNCH_ID_ENV,
   BB_APP_UPDATE_MODE_ENV,
+  BB_RELEASE_TAG_ENV,
   BB_CLI_LAUNCHER_ENV,
   BB_TELEMETRY_ENV,
   BB_PERF_DIAGNOSTICS_ENV,
@@ -67,6 +68,7 @@ export interface ServerConfig
   BB_SERVER_LAUNCH_ID?: string;
   BB_APP_UPDATE_MODE?: AppUpdateMode;
   BB_CLI_LAUNCHER?: string;
+  BB_RELEASE_TAG?: string;
   BB_TELEMETRY: boolean;
   BB_PERF_DIAGNOSTICS: boolean;
   BB_QUERY_PLAN_AUDIT: boolean;
@@ -207,6 +209,15 @@ export function loadServerConfig(
     value: readOptionalEnvVar({
       context: loader.context,
       definition: BB_APP_UPDATE_MODE_ENV,
+      env: loader.env,
+    }),
+  });
+  assignIfDefined({
+    key: "BB_RELEASE_TAG",
+    target: config,
+    value: readOptionalEnvVar({
+      context: loader.context,
+      definition: BB_RELEASE_TAG_ENV,
       env: loader.env,
     }),
   });

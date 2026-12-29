@@ -1606,6 +1606,131 @@ it("resolves acceptance after the next conversation boundary", () => {
   db.$client.close();
 });
 
+it.each([false, true])(
+  "pages past rejected requests to the original long turn (nested: %s)",
+  (includeNestedRows) => {
+    const { db, thread } = setup();
+    try {
+      insertTurns(db, thread, 1, 120);
+      const events: Parameters<typeof insertEvents>[2] = [
+        {
+          threadId: thread.id,
+          sequence: 124,
+          type: "turn/completed",
+          scope: turnScope("turn-1"),
+          providerThreadId,
+          itemId: null,
+          itemKind: null,
+          parentToolCallId: null,
+          data: JSON.stringify({ status: "failed" }),
+        },
+      ];
+      for (const index of [0, 1]) {
+        const base = {
+          threadId: thread.id,
+          scope: threadScope(),
+          itemId: null,
+          itemKind: null,
+          parentToolCallId: null,
+        };
+        const id = requestId(index + 2);
+        const sequence = 125 + index * 3;
+        events.push(
+          {
+            ...base,
+            sequence,
+            type: "client/turn/requested",
+            data: JSON.stringify({
+              direction: "outbound",
+              source: "tell",
+              initiator: "user",
+              request: { method: "turn/start", params: {} },
+              requestId: id,
+              senderThreadId: null,
+              input: [
+                { type: "text", text: `Continue ${index + 1}`, mentions: [] },
+              ],
+              target: { kind: "new-turn" },
+              execution,
+            }),
+          },
+          {
+            ...base,
+            sequence: sequence + 1,
+            type: "client/turn/rejected",
+            data: JSON.stringify({
+              requestId: id,
+              reason: "command_failed",
+              message: "No active Pi session",
+            }),
+          },
+          {
+            ...base,
+            sequence: sequence + 2,
+            type: "system/error",
+            data: JSON.stringify({
+              code: "thread_command_failed",
+              message: "Command turn.submit failed",
+              detail: "No active Pi session",
+            }),
+          },
+        );
+      }
+      insertEvents(db, noopNotifier, events);
+      const options = {
+        completedTurnDisplay: "flat" as const,
+        includeClearedContextHistory: false,
+        includeDiagnosticOperations: false,
+        includeNestedRows,
+        maxInlineOutputChars: 32000,
+        maxSeq: 0,
+        compactionOfferEnabled: false,
+        summarizeShellCommands: true,
+      };
+      const full = buildThreadTimelineWithProfile(db, thread, {
+        ...options,
+        eventBudget: LARGE_BUDGET,
+        page: { kind: "latest", segmentLimit: 20 },
+      }).response;
+      let page = buildThreadTimelineWithProfile(db, thread, {
+        ...options,
+        eventBudget: 8,
+        page: { kind: "latest", segmentLimit: 20 },
+      }).response;
+      let rows = page.rows;
+      const seen = new Set<string>();
+      for (let count = 0; page.timelinePage.olderCursor !== null; count++) {
+        expect(count).toBeLessThan(50);
+        const cursor = page.timelinePage.olderCursor;
+        expect(cursor).not.toBeNull();
+        if (!cursor) throw new Error("Older history has no cursor");
+        expect(seen.has(cursor.anchorId)).toBe(false);
+        seen.add(cursor.anchorId);
+        page = buildThreadTimelineWithProfile(db, thread, {
+          ...options,
+          eventBudget: 8,
+          page: { kind: "older", segmentLimit: 20, beforeCursor: cursor },
+        }).response;
+        expect(
+          page.rows.length > 0 || page.timelinePage.olderCursor === null,
+        ).toBe(true);
+        rows = prependOlderTimelineRows({
+          loadedRows: rows,
+          olderRows: page.rows,
+        });
+      }
+      expect(rows).toEqual(full.rows);
+      expect(
+        rows
+          .filter((row) => row.kind === "conversation" && row.role === "user")
+          .map((row) => row.sourceSeqStart),
+      ).toEqual([1, 126, 129]);
+    } finally {
+      db.$client.close();
+    }
+  },
+);
+
 it("keeps a pending steer off every page and on the latest page until the turn accepts it", () => {
   const { db, thread: idleThread } = setup();
   try {

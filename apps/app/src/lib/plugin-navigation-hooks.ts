@@ -1,6 +1,5 @@
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useNavigate, type NavigateFunction } from "react-router-dom";
 import type {
   BbNavigate,
   ExperimentalPluginActionContext,
@@ -14,13 +13,14 @@ import {
   getPluginPanelRoutePath,
   getProjectComposeRoutePath,
   getThreadLocationPath,
+  getThreadRouteThreadId,
 } from "@/lib/route-paths";
 import {
   RouteNavigationCallbackContext,
+  useCurrentRouter,
   useImmediateRouteNavigate,
 } from "@/components/ui/app-route-anchor";
 import { useStore } from "jotai";
-import { useRouteState } from "@/hooks/useRouteState";
 import { useTimelinePaneThreadId } from "@/lib/timeline-viewport";
 import { useIsCompactViewport } from "@bb/shared-ui/hooks/use-compact-viewport";
 import { getThreadConversationCollapsedAtom } from "@/components/secondary-panel/threadSecondaryPanelAtoms";
@@ -63,11 +63,10 @@ export type BindPluginActionContext = (
 ) => ExperimentalPluginActionContext;
 
 interface BbNavigateDeps {
-  navigate: NavigateFunction;
+  router: ReturnType<typeof useCurrentRouter>;
   navigateRoute: ReturnType<typeof useImmediateRouteNavigate>;
   onNavigate: (() => void) | null;
   paneThreadId: string | null;
-  routeThreadId: string | undefined;
   store: ReturnType<typeof useStore>;
   queryClient: QueryClient;
   isCompact: boolean;
@@ -126,14 +125,15 @@ function createBbNavigate(
         onNavigate,
         paneThreadId,
         queryClient,
-        routeThreadId,
+        router,
         store,
       } = latest();
       const messageSeq = options?.messageSeq;
       if (messageSeq !== undefined) assertMessageSeq(messageSeq);
       const revealInPlace =
         messageSeq !== undefined &&
-        (routeThreadId === threadId || paneThreadId === threadId);
+        (getThreadRouteThreadId(router().pathname) === threadId ||
+          paneThreadId === threadId);
       onNavigate?.();
       const open = (projectId: string) => {
         openThreadForPlugin({
@@ -170,19 +170,19 @@ function createBbNavigate(
         );
     },
     toProject(projectId) {
-      const { navigate, onNavigate } = latest();
+      const { onNavigate, router } = latest();
       onNavigate?.();
-      void navigate(getProjectComposeRoutePath(projectId));
+      void router().navigate(getProjectComposeRoutePath(projectId));
     },
     toPluginPanel(path, options) {
-      const { navigate, onNavigate } = latest();
+      const { onNavigate, router } = latest();
       const route = getPluginPanelRoutePath({
         pluginId,
         path,
         ...(options?.subPath !== undefined ? { subPath: options.subPath } : {}),
       });
       onNavigate?.();
-      void navigate(
+      void router().navigate(
         {
           pathname: route,
           search: new URLSearchParams(options?.experimental_search).toString(),
@@ -191,10 +191,10 @@ function createBbNavigate(
       );
     },
     toCompose(options) {
-      const { isCompact, navigate, onNavigate, store } = latest();
+      const { isCompact, onNavigate, router, store } = latest();
       onNavigate?.();
       openNewThread({
-        navigate,
+        navigate: router().navigate,
         store,
         isCompact,
         ...(options?.projectId !== undefined
@@ -244,13 +244,15 @@ function createBbNavigate(
       return normalized !== null && host().openFileExternally(normalized);
     },
     experimental_toPluginManagement(targetPluginId) {
-      const { navigate, onNavigate } = latest();
-      openPluginManagement(navigate, targetPluginId, onNavigate);
+      const { onNavigate, router } = latest();
+      openPluginManagement(router().navigate, targetPluginId, onNavigate);
     },
     experimental_toSettings(target) {
-      const { navigate, onNavigate } = latest();
+      const { onNavigate, router } = latest();
       onNavigate?.();
-      void navigate(getSettingsTargetPath(settingsTarget(pluginId, target)));
+      void router().navigate(
+        getSettingsTargetPath(settingsTarget(pluginId, target)),
+      );
     },
     experimental_threadHref(threadId, options) {
       const messageSeq = options?.messageSeq;
@@ -279,11 +281,10 @@ function createBbNavigate(
 
 export function usePluginActionContextBinder(): BindPluginActionContext {
   const deps: BbNavigateDeps = {
-    navigate: useNavigate(),
+    router: useCurrentRouter(),
     navigateRoute: useImmediateRouteNavigate(),
     onNavigate: useContext(RouteNavigationCallbackContext),
     paneThreadId: useTimelinePaneThreadId(),
-    routeThreadId: useRouteState().threadId,
     store: useStore(),
     queryClient: useQueryClient(),
     isCompact: useIsCompactViewport(),

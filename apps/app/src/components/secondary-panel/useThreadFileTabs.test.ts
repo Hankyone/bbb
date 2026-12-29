@@ -12,6 +12,7 @@ import {
   createEmptyFixedPanelTabsState,
   createHostFilePreviewFixedPanelTab,
   createTerminalFixedPanelTab,
+  createThreadInfoFixedPanelTab,
   createThreadStorageFilePreviewFixedPanelTab,
   getFixedPanelTabsStateStorageKey,
   serializeFixedPanelTabsState,
@@ -32,6 +33,7 @@ import {
 } from "@/lib/plugin-slots";
 import { makeTerminalSession as terminalSession } from "@/test/fixtures/terminal-sessions";
 import { makePluginRegistrationSet } from "@/test/fixtures/plugins";
+import { useThreadSecondaryPanelDrawerVisibility } from "@/views/thread-detail/useThreadSecondaryPanelVisibility";
 import {
   createBbDesktopApi,
   createNoopDesktopBrowserApi,
@@ -205,6 +207,61 @@ describe("file recents", () => {
 });
 
 describe("useThreadFileTabs recently closed tabs", () => {
+  it.each([false, true])(
+    "restores compact panel visibility after closing content (drawer was open: %s)",
+    (wasOpen) => {
+      const panelStateId = `content-close-drawer-${wasOpen}`;
+      const info = createThreadInfoFixedPanelTab();
+      window.localStorage.setItem(
+        getFixedPanelTabsStateStorageKey({ threadId: panelStateId }),
+        serializeFixedPanelTabsState({
+          state: createEmptyFixedPanelTabsState({
+            lastUsedAt: Date.now(),
+            secondary: { activeTabId: info.id, isOpen: true, tabs: [info] },
+          }),
+        }),
+      );
+      const { result } = renderThreadHook(() => {
+        const drawer = useThreadSecondaryPanelDrawerVisibility({
+          isCompactViewport: true,
+          threadId: panelStateId,
+        });
+        return {
+          drawer,
+          ...useThreadFileTabs({
+            panelStateId,
+            syncThreadId: null,
+            environmentId: "env_1",
+            onCloseLastContentTab: drawer.closeContentDrawer,
+            storageFiles: undefined,
+            terminalSessions: undefined,
+          }),
+        };
+      });
+      if (wasOpen) act(() => result.current.drawer.toggleDrawer());
+      let firstId = "";
+      let secondId = "";
+      act(() => {
+        firstId =
+          result.current.openTab({
+            kind: "browser",
+            url: "https://first.example",
+          })?.id ?? "";
+        result.current.drawer.openDrawer();
+        secondId =
+          result.current.openTab({
+            kind: "browser",
+            url: "https://second.example",
+          })?.id ?? "";
+        result.current.drawer.openDrawer();
+      });
+      act(() => result.current.closeTab(firstId));
+      expect(result.current.drawer.isDrawerVisible).toBe(true);
+      act(() => result.current.closeTab(secondId));
+      expect(result.current.drawer.isDrawerVisible).toBe(wasOpen);
+    },
+  );
+
   it("preserves desktop ownership when a reopened browser becomes inactive", async () => {
     const desktopTarget = {
       hostId: "host-1",

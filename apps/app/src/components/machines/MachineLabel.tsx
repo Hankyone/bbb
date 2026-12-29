@@ -1,5 +1,5 @@
-import type { Host } from "@bb/domain";
-import { Icon, type BuiltinIconName } from "@bb/shared-ui/icon";
+import type { Host, HostIcon } from "@bb/domain";
+import { Icon, type BuiltinIconName, type IconName } from "@bb/shared-ui/icon";
 import { cn } from "@bb/shared-ui/lib/utils";
 import { persistentHostIconName } from "@/lib/host-display";
 import {
@@ -9,8 +9,26 @@ import {
 
 export type MachineLabelHost = Pick<
   Host,
-  "kind" | "machineProviderId" | "name" | "os" | "type"
+  "icon" | "kind" | "machineProviderId" | "name" | "os" | "type"
 >;
+
+export const HOST_ICON_NAMES: Record<HostIcon, BuiltinIconName> = {
+  apple: "AppleLogo",
+  windows: "WindowsLogo",
+  linux: "LinuxLogo",
+  laptop: "Laptop",
+  desktop: "Computer",
+  shield: "ComputerProtection",
+  cloud: "ComputerCloud",
+  terminal: "ComputerTerminal01",
+};
+
+export function machineIconName(
+  host: Pick<MachineLabelHost, "icon" | "kind" | "os">,
+): IconName {
+  if (host.icon !== null) return HOST_ICON_NAMES[host.icon];
+  return persistentHostIconName(host);
+}
 
 export function resolveMachineIconProvider(
   host: MachineLabelHost,
@@ -43,7 +61,7 @@ export function MachineIcon({
   if (provider === null) {
     return (
       <Icon
-        name={persistentHostIconName(host)}
+        name={machineIconName(host)}
         className={cn("size-3.5 shrink-0", className)}
         aria-hidden
       />

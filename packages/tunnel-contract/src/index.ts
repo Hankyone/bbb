@@ -4,6 +4,7 @@ export const TUNNEL_PROTOCOL_QUERY_PARAM = "v";
 
 export const HEARTBEAT_REQUEST = "bbt:hb";
 export const HEARTBEAT_RESPONSE = "bbt:hb-ack";
+export const FLOW_CONTROL_ANNOUNCEMENT = "bbt:flow-control";
 export const TUNNEL_REPLACED_CLOSE_REASON =
   "replaced by a new tunnel connection";
 
@@ -18,6 +19,8 @@ const FRAME_TYPE = {
   wsOpenAck: 6,
   wsData: 7,
   closeStream: 8,
+  pauseStream: 9,
+  resumeStream: 10,
 } as const;
 
 export type HeaderPair = [name: string, value: string];
@@ -79,6 +82,16 @@ interface CloseStreamFrame {
   reason: string;
 }
 
+interface PauseStreamFrame {
+  type: "pause-stream";
+  streamId: number;
+}
+
+interface ResumeStreamFrame {
+  type: "resume-stream";
+  streamId: number;
+}
+
 export type Frame =
   | OpenHttpFrame
   | BodyChunkFrame
@@ -87,7 +100,9 @@ export type Frame =
   | OpenWsFrame
   | WsOpenAckFrame
   | WsDataFrame
-  | CloseStreamFrame;
+  | CloseStreamFrame
+  | PauseStreamFrame
+  | ResumeStreamFrame;
 
 const FRAME_TYPE_NAMES = new Map<number, Frame["type"]>([
   [FRAME_TYPE.openHttp, "open-http"],
@@ -98,6 +113,8 @@ const FRAME_TYPE_NAMES = new Map<number, Frame["type"]>([
   [FRAME_TYPE.wsOpenAck, "ws-open-ack"],
   [FRAME_TYPE.wsData, "ws-data"],
   [FRAME_TYPE.closeStream, "close-stream"],
+  [FRAME_TYPE.pauseStream, "pause-stream"],
+  [FRAME_TYPE.resumeStream, "resume-stream"],
 ]);
 
 const FRAME_HEADER_BYTES = 5;
@@ -218,15 +235,126 @@ export function encodeFrame(frame: Frame): Uint8Array {
         frame.streamId,
         jsonPayload({ code: frame.code, reason: frame.reason }),
       );
+    case "pause-stream":
+      return withHeader(
+        FRAME_TYPE.pauseStream,
+        frame.streamId,
+        new Uint8Array(0),
+      );
+    case "resume-stream":
+      return withHeader(
+        FRAME_TYPE.resumeStream,
+        frame.streamId,
+        new Uint8Array(0),
+      );
   }
 }
 
-function parseJson<T>(payload: Uint8Array, what: string): T {
+const MAX_HEADER_PAIRS = 512;
+const MAX_TEXT_FIELD_CHARS = 64 * 1024;
+const MAX_PROTOCOLS = 64;
+
+function parseJsonObject(
+  payload: Uint8Array,
+  what: string,
+): Record<string, unknown> {
+  let value: unknown;
   try {
-    return JSON.parse(decoder.decode(payload)) as T;
+    value = JSON.parse(decoder.decode(payload));
   } catch {
     throw new Error(`tunnel-contract: malformed ${what} frame payload`);
   }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`tunnel-contract: malformed ${what} frame payload`);
+  }
+  return value as Record<string, unknown>;
+}
+
+function invalid(what: string, field: string): Error {
+  return new Error(`tunnel-contract: invalid ${field} in ${what} frame`);
+}
+
+function readText(
+  meta: Record<string, unknown>,
+  field: string,
+  what: string,
+): string {
+  const value = meta[field];
+  if (typeof value !== "string" || value.length > MAX_TEXT_FIELD_CHARS) {
+    throw invalid(what, field);
+  }
+  return value;
+}
+
+function readOptionalText(
+  meta: Record<string, unknown>,
+  field: string,
+  what: string,
+): string | undefined {
+  return meta[field] === undefined ? undefined : readText(meta, field, what);
+}
+
+function readInteger(
+  meta: Record<string, unknown>,
+  field: string,
+  what: string,
+  min: number,
+  max: number,
+): number {
+  const value = meta[field];
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < min ||
+    value > max
+  ) {
+    throw invalid(what, field);
+  }
+  return value;
+}
+
+function readHeaders(
+  meta: Record<string, unknown>,
+  what: string,
+): HeaderPair[] {
+  const value = meta.headers;
+  if (!Array.isArray(value) || value.length > MAX_HEADER_PAIRS) {
+    throw invalid(what, "headers");
+  }
+  return value.map((pair) => {
+    if (
+      !Array.isArray(pair) ||
+      pair.length !== 2 ||
+      typeof pair[0] !== "string" ||
+      typeof pair[1] !== "string" ||
+      pair[0].length > MAX_TEXT_FIELD_CHARS ||
+      pair[1].length > MAX_TEXT_FIELD_CHARS
+    ) {
+      throw invalid(what, "headers");
+    }
+    return [pair[0], pair[1]];
+  });
+}
+
+function readProtocols(meta: Record<string, unknown>, what: string): string[] {
+  const value = meta.protocols;
+  if (
+    !Array.isArray(value) ||
+    value.length > MAX_PROTOCOLS ||
+    !value.every(
+      (protocol) =>
+        typeof protocol === "string" && protocol.length <= MAX_TEXT_FIELD_CHARS,
+    )
+  ) {
+    throw invalid(what, "protocols");
+  }
+  return value as string[];
+}
+
+function withTarget(
+  target: string | undefined,
+): { target: string } | Record<string, never> {
+  return target === undefined ? {} : { target };
 }
 
 export function decodeFrame(message: ArrayBuffer | Uint8Array): Frame {
@@ -239,21 +367,18 @@ export function decodeFrame(message: ArrayBuffer | Uint8Array): Frame {
   const payload = buf.subarray(5);
   switch (type) {
     case FRAME_TYPE.openHttp: {
-      const meta = parseJson<{
-        method: string;
-        path: string;
-        headers: HeaderPair[];
-        hasBody: boolean;
-        target?: unknown;
-      }>(payload, "open-http");
+      const meta = parseJsonObject(payload, "open-http");
+      if (typeof meta.hasBody !== "boolean") {
+        throw invalid("open-http", "hasBody");
+      }
       return {
         type: "open-http",
         streamId,
-        method: meta.method,
-        path: meta.path,
-        headers: meta.headers,
+        method: readText(meta, "method", "open-http"),
+        path: readText(meta, "path", "open-http"),
+        headers: readHeaders(meta, "open-http"),
         hasBody: meta.hasBody,
-        ...(typeof meta.target === "string" ? { target: meta.target } : {}),
+        ...withTarget(readOptionalText(meta, "target", "open-http")),
       };
     }
     case FRAME_TYPE.bodyChunk:
@@ -261,34 +386,32 @@ export function decodeFrame(message: ArrayBuffer | Uint8Array): Frame {
     case FRAME_TYPE.bodyEnd:
       return { type: "body-end", streamId };
     case FRAME_TYPE.respHead: {
-      const meta = parseJson<{ status: number; headers: HeaderPair[] }>(
-        payload,
-        "resp-head",
-      );
-      return { type: "resp-head", streamId, ...meta };
+      const meta = parseJsonObject(payload, "resp-head");
+      return {
+        type: "resp-head",
+        streamId,
+        status: readInteger(meta, "status", "resp-head", 100, 599),
+        headers: readHeaders(meta, "resp-head"),
+      };
     }
     case FRAME_TYPE.openWs: {
-      const meta = parseJson<{
-        path: string;
-        headers: HeaderPair[];
-        protocols: string[];
-        target?: unknown;
-      }>(payload, "open-ws");
+      const meta = parseJsonObject(payload, "open-ws");
       return {
         type: "open-ws",
         streamId,
-        path: meta.path,
-        headers: meta.headers,
-        protocols: meta.protocols,
-        ...(typeof meta.target === "string" ? { target: meta.target } : {}),
+        path: readText(meta, "path", "open-ws"),
+        headers: readHeaders(meta, "open-ws"),
+        protocols: readProtocols(meta, "open-ws"),
+        ...withTarget(readOptionalText(meta, "target", "open-ws")),
       };
     }
     case FRAME_TYPE.wsOpenAck: {
-      const meta = parseJson<{ protocol: string | null }>(
-        payload,
-        "ws-open-ack",
-      );
-      return { type: "ws-open-ack", streamId, protocol: meta.protocol };
+      const meta = parseJsonObject(payload, "ws-open-ack");
+      const protocol = meta.protocol;
+      if (protocol !== null && typeof protocol !== "string") {
+        throw invalid("ws-open-ack", "protocol");
+      }
+      return { type: "ws-open-ack", streamId, protocol };
     }
     case FRAME_TYPE.wsData: {
       if (payload.length < 1) {
@@ -302,14 +425,31 @@ export function decodeFrame(message: ArrayBuffer | Uint8Array): Frame {
       };
     }
     case FRAME_TYPE.closeStream: {
-      const meta = parseJson<{ code: number; reason: string }>(
-        payload,
-        "close-stream",
-      );
-      return { type: "close-stream", streamId, ...meta };
+      const meta = parseJsonObject(payload, "close-stream");
+      return {
+        type: "close-stream",
+        streamId,
+        code: readInteger(meta, "code", "close-stream", 0, 65535),
+        reason: readText(meta, "reason", "close-stream"),
+      };
     }
+    case FRAME_TYPE.pauseStream:
+      return { type: "pause-stream", streamId };
+    case FRAME_TYPE.resumeStream:
+      return { type: "resume-stream", streamId };
     default:
       throw new Error(`tunnel-contract: unknown frame type ${type}`);
+  }
+}
+
+export function isOriginFormPath(path: string): boolean {
+  if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
+    return false;
+  }
+  try {
+    return new URL(path, "http://bb.invalid").origin === "http://bb.invalid";
+  } catch {
+    return false;
   }
 }
 

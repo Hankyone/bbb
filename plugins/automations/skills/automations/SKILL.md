@@ -36,16 +36,24 @@ records a failure.
 ```sh
 bb automation list --project <id>
 bb automation list --target-thread <thread-id>
+bb automation list --failed
 bb automation show <automation-id> --project <id>
 bb automation update <automation-id> --project <id> [flags]
 bb automation pause|resume <automation-id> --project <id>
 bb automation run <automation-id> --project <id> [--idempotency-key <key>]
 bb automation runs <automation-id> --project <id> [--limit <count>] [--output <run-id>]
+bb automation dismiss <automation-id> --project <id>
 bb automation delete <automation-id> --project <id> --yes
 ```
 
 - `list --target-thread` finds automations in any project that re-prompt that
   thread. It does not list automations the thread merely created.
+- `list --failed` finds enabled automations whose latest run failed, in every
+  project, with each `projectId` and failed `runId`. The sidebar shows a warning
+  dot for them.
+- `dismiss` clears that failure on all the user's devices. It runs, edits, and
+  pauses nothing, and a later failure shows again. Dismiss only when the user
+  asks or the cause is fixed.
 - Read [references/updates.md](references/updates.md) before changing what an
   automation runs, switching its mode, or repairing a damaged record.
 

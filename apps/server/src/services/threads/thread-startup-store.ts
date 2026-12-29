@@ -82,6 +82,10 @@ export const persistedThreadProvisionContextSchema = z.object({
   }),
 });
 
+const dispatchedThreadStartSchema = z.object({
+  fork: threadForkDescriptorSchema.nullable(),
+});
+
 const providerSchedules = new Map<
   string,
   {
@@ -228,8 +232,8 @@ export function readDispatchedThreadStartFork(
       db,
       threadId,
       "dispatched",
-      persistedThreadProvisionContextSchema,
-    )?.request.fork ?? null
+      dispatchedThreadStartSchema,
+    )?.fork ?? null
   );
 }
 

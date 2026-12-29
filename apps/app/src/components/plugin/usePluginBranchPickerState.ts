@@ -87,6 +87,7 @@ export function usePluginCheckoutState({
       detached: checkout?.kind === "detached",
       dirty: query.data?.hasUncommittedChanges ?? false,
       currentBranch: checkout?.kind === "branch" ? checkout.branchName : null,
+      defaultBranch: query.data?.defaultBranch ?? null,
       operation: query.data?.operation ?? { kind: "none" },
     }),
     [checkout, query.data, query.isPending],

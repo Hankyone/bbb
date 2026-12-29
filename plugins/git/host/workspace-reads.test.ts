@@ -295,6 +295,40 @@ describe.concurrent("WorkspaceReads", () => {
     ]);
   });
 
+  it("reports the remotes and the branch upstream's ahead count, but no upstream when detached", async ({
+    onTestFinished,
+  }) => {
+    const repoPath = await copyRepository(
+      await makeTempDir(onTestFinished, "bb-workspace-repo-"),
+    );
+    const remotePath = await makeTempDir(
+      onTestFinished,
+      "bb-workspace-remote-",
+    );
+    await runGit(["init", "--bare", "-b", "main"], { cwd: remotePath });
+    await runGit(["remote", "add", "origin", remotePath], { cwd: repoPath });
+    await runGit(["push", "--set-upstream", "origin", "main"], {
+      cwd: repoPath,
+    });
+    await fs.writeFile(path.join(repoPath, "README.md"), "local\n", "utf8");
+    await runGit(["commit", "-am", "Local work"], { cwd: repoPath });
+    const workspace = new WorkspaceReads(repoPath, tmpdir());
+
+    const status = await workspace.getStatus({ freshness: fresh() });
+    expect(status.branch.remotes).toEqual(["origin"]);
+    expect(status.branch.upstream).toEqual({
+      ref: "origin/main",
+      aheadCount: 1,
+      behindCount: 0,
+      gone: false,
+    });
+
+    await runGit(["checkout", "--detach"], { cwd: repoPath });
+    expect(
+      (await workspace.getStatus({ freshness: fresh() })).branch.upstream,
+    ).toBeNull();
+  });
+
   it("caps listed working-tree files, keeping tracked changes ahead of untracked files", async ({
     onTestFinished,
   }) => {

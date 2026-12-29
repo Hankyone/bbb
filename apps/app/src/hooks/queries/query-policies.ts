@@ -54,3 +54,10 @@ export const HEAVY_PAYLOAD_GC_TIME_MS = 60_000;
 export const HEAVY_PAYLOAD_QUERY_POLICY = {
   gcTime: HEAVY_PAYLOAD_GC_TIME_MS,
 } as const;
+
+export const FILE_PREVIEW_CONTENT_QUERY_POLICY = {
+  refetchOnMount: "always",
+  refetchOnReconnect: false,
+  refetchOnWindowFocus: false,
+  ...HEAVY_PAYLOAD_QUERY_POLICY,
+} as const;

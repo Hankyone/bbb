@@ -52,6 +52,7 @@ import type {
   RecordTelemetryEventRequest,
 } from "@bb/server-contract";
 import type { ProjectSelectorCreateProjectConfig } from "@/components/pickers/ProjectSelector";
+import { projectPickerOptions } from "@/components/pickers/project-picker-options";
 import {
   encodeReuseValue,
   encodeProviderValue,
@@ -102,6 +103,7 @@ import {
   useHosts,
 } from "@/hooks/queries/host-queries";
 import { useProjectDefaultExecutionOptions } from "@/hooks/queries/project-default-execution-options-query";
+import { useProjectHostRanking } from "@/hooks/queries/project-host-rankings-query";
 import {
   stripProjectThreads,
   useProjectPromptHistory,
@@ -145,6 +147,7 @@ import {
   buildReuseThreadOptions,
   resolveHostEnvironmentProvider,
   resolveNewThreadHostEnvironmentProvider,
+  resolveProjectMachineHostId,
   resolveRootComposeEffectiveEnvironmentValue,
   type SelectedReuseEnvironment,
 } from "@/views/root-compose-environment-selection";
@@ -772,8 +775,8 @@ export function NewThreadComposer({
     [currentProject?.sources],
   );
   const projectOptions = useMemo(
-    () => projects?.map(({ id, name }) => ({ id, name })) ?? [],
-    [projects],
+    () => projectPickerOptions(projects ?? [], projectId),
+    [projectId, projects],
   );
 
   const hostsQuery = useHosts();
@@ -985,6 +988,10 @@ export function NewThreadComposer({
   ]);
   const { value: storedMachineId, setValue: setStoredMachineId } =
     usePromptBoxMachinePreference(projectId);
+  const projectHostRanking = useProjectHostRanking({
+    enabled: !isProjectless,
+    projectId,
+  });
   const [activeSeedSignature, setActiveSeedSignature] = useState(seedSignature);
   const [seedOverridden, setBranchSeedOverridden] = useState(false);
   const [pickedProviderMachine, setPickedProviderMachine] = useState<{
@@ -1033,21 +1040,25 @@ export function NewThreadComposer({
         environmentSeed.selectionValue === effectiveValue
           ? environmentSeed.providerMachine
           : null;
-      const remembered: EnvironmentMachineSelection | null =
-        selectionScope === "new-thread" && storedMachineId !== ""
-          ? { type: "existing", hostId: storedMachineId }
-          : null;
-      const candidate = seeded ?? remembered;
-      if (candidate?.type === "new") return { provider, machine: candidate };
-      if (usable(candidate?.hostId ?? null)) {
-        return { provider, machine: candidate };
+      if (seeded !== null && (seeded.type === "new" || usable(seeded.hostId))) {
+        return { provider, machine: seeded };
       }
+      const hostId = resolveProjectMachineHostId({
+        isUsable: usable,
+        knownHostIds,
+        primaryHostId,
+        projectHostRanking,
+        projectSources,
+        rememberedHostId:
+          seeded === null &&
+          selectionScope === "new-thread" &&
+          storedMachineId !== ""
+            ? storedMachineId
+            : null,
+      });
       return {
         provider,
-        machine:
-          primaryHostId !== null && usable(primaryHostId)
-            ? { type: "existing", hostId: primaryHostId }
-            : null,
+        machine: hostId === null ? null : { type: "existing", hostId },
       };
     },
     [
@@ -1057,6 +1068,8 @@ export function NewThreadComposer({
       environmentProvidersByHostId,
       knownHostIds,
       pickedProviderMachine,
+      projectHostRanking,
+      projectSources,
       selectionScope,
       storedMachineId,
       primaryHostId,
@@ -2205,6 +2218,7 @@ export function NewThreadComposer({
           modeConfig={{
             environment: {
               hidden: hintHidden,
+              projectId: isProjectless ? null : projectId,
               value: effectiveEnvironmentValue,
               sources: projectSources,
               disabled: locks.environment,

@@ -21,6 +21,7 @@ import { webSocketAgent } from "../websocket-constructor.js";
 import type { ConnectGateTarget } from "../server-routes.js";
 
 const MACHINE_TUNNEL_HANDSHAKE_TIMEOUT_MS = 10_000;
+const TUNNEL_LABEL_REQUEST_TIMEOUT_MS = 15_000;
 
 type ConnectTunnelState = "connected" | "reconnecting" | "offline";
 
@@ -212,6 +213,7 @@ export class ConnectTunnelClient {
         "x-bb-connect-machine": credential,
       },
       body: JSON.stringify({ desiredName: this.options.hostName }),
+      signal: AbortSignal.timeout(TUNNEL_LABEL_REQUEST_TIMEOUT_MS),
     })
       .then(async (response) => {
         if (response.status === 401 || response.status === 403) {

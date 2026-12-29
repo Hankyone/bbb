@@ -125,6 +125,7 @@ export const systemExecutionOptionsQuerySchema = z
     projectId: z.string().min(1),
     selectedModel: z.string().min(1),
     preferCached: z.enum(["true", "false"]),
+    passive: z.enum(["true", "false"]),
   })
   .partial()
   .superRefine(rejectMultipleWorkspaceSelectors)
@@ -591,6 +592,7 @@ export const systemVersionResponseSchema = z.object({
     .nullable(),
   installKind: z.enum(["desktop", "npm", "source"]).nullable(),
   currentVersion: z.string(),
+  releaseTag: z.string().nullable(),
   latestVersion: z.string().nullable(),
   source: z.literal("npm"),
   updateAvailable: z.boolean(),
@@ -603,6 +605,96 @@ export const systemVersionQuerySchema = z.object({
   force: z.enum(["true", "false"]).optional(),
 });
 export type SystemVersionQuery = z.infer<typeof systemVersionQuerySchema>;
+
+export const privateBuildStateSchema = z.enum(["none", "building", "ready"]);
+export type PrivateBuildState = z.infer<typeof privateBuildStateSchema>;
+
+export const privateBuildInstallPhaseSchema = z.enum([
+  "starting",
+  "stopping",
+  "restarting",
+  "plugins",
+  "finishing",
+  "done",
+  "failed",
+]);
+export type PrivateBuildInstallPhase = z.infer<
+  typeof privateBuildInstallPhaseSchema
+>;
+
+export const privateBuildInstallSchema = z.object({
+  id: z.string().min(1),
+  version: z.string(),
+  phase: privateBuildInstallPhaseSchema,
+  startedAt: z.number(),
+  updatedAt: z.number(),
+  message: z.string().nullable(),
+});
+export type PrivateBuildInstall = z.infer<typeof privateBuildInstallSchema>;
+
+/** A desktop app build staged on the machine that runs it (the Mac client or the Windows server PC). */
+export const privateDesktopBuildSchema = z.object({
+  hostId: z.string(),
+  hostName: z.string(),
+  platform: z.enum(["macos", "windows"]),
+  state: privateBuildStateSchema.exclude(["none"]),
+  version: z.string(),
+  builtAt: z.number().nullable(),
+  changelog: z.array(z.string()),
+});
+export type PrivateDesktopBuild = z.infer<typeof privateDesktopBuildSchema>;
+
+export const privateBuildStatusResponseSchema = z.object({
+  state: privateBuildStateSchema,
+  version: z.string().nullable(),
+  builtAt: z.number().nullable(),
+  commit: z.string().nullable(),
+  baseCommit: z.string().nullable(),
+  changelog: z.array(z.string()),
+  updateProjectId: z.string().nullable(),
+  install: privateBuildInstallSchema.nullable(),
+  desktop: z.array(privateDesktopBuildSchema).optional(),
+  runningThreadCount: z.number().int().nonnegative(),
+});
+export type PrivateBuildStatusResponse = z.infer<
+  typeof privateBuildStatusResponseSchema
+>;
+
+export const privateBuildUpdateDraftQuerySchema = z.object({
+  version: z
+    .string()
+    .max(80)
+    .regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/),
+});
+export type PrivateBuildUpdateDraftQuery = z.infer<
+  typeof privateBuildUpdateDraftQuerySchema
+>;
+
+export const privateBuildUpdateDraftResponseSchema = z.object({
+  projectId: z.string(),
+  projectName: z.string(),
+  version: z.string(),
+  prompt: z.string(),
+});
+export type PrivateBuildUpdateDraftResponse = z.infer<
+  typeof privateBuildUpdateDraftResponseSchema
+>;
+
+export const installPrivateBuildRequestSchema = z.object({
+  installId: z.string().min(1).max(100),
+  /** Install the desktop build staged on this machine instead of the server build. */
+  hostId: z.string().min(1).optional(),
+});
+export type InstallPrivateBuildRequest = z.infer<
+  typeof installPrivateBuildRequestSchema
+>;
+
+export const installPrivateBuildResponseSchema = z.object({
+  started: z.literal(true),
+});
+export type InstallPrivateBuildResponse = z.infer<
+  typeof installPrivateBuildResponseSchema
+>;
 
 export const systemCliCommandShadowSchema = z.object({
   path: z.string().min(1),

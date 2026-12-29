@@ -1,10 +1,13 @@
 import type { MachineIconInput } from "@bb/domain/machine-icon";
 import {
-  findLocalPathProjectSourceForHost,
+  isLocalPathProjectSource,
   type ProjectSource,
   type ThreadListEntry,
 } from "@bb/domain";
-import type { SystemEnvironmentProvider } from "@bb/server-contract";
+import type {
+  ProjectHostRanking,
+  SystemEnvironmentProvider,
+} from "@bb/server-contract";
 import {
   PERSONAL_WORKSPACE_ENVIRONMENT_PROVIDER_ID,
   PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID,
@@ -20,6 +23,61 @@ export type SelectedReuseEnvironmentStatus =
   | "pending"
   | "available"
   | "missing";
+
+export function resolveProjectSourceHostId({
+  knownHostIds,
+  primaryHostId,
+  projectSources,
+}: {
+  knownHostIds: ReadonlySet<string>;
+  primaryHostId: string | null;
+  projectSources: readonly ProjectSource[];
+}): string | null {
+  const reachable = projectSources.filter(
+    (source) =>
+      isLocalPathProjectSource(source) && knownHostIds.has(source.hostId),
+  );
+  const source =
+    reachable.find((candidate) => candidate.isDefault) ??
+    reachable.find((candidate) => candidate.hostId === primaryHostId) ??
+    reachable[0];
+  return source?.hostId ?? null;
+}
+
+export function resolveProjectMachineHostId({
+  isUsable,
+  knownHostIds,
+  primaryHostId,
+  projectHostRanking,
+  projectSources,
+  rememberedHostId,
+}: {
+  isUsable: (hostId: string | null) => boolean;
+  knownHostIds: ReadonlySet<string>;
+  primaryHostId: string | null;
+  projectHostRanking: ProjectHostRanking["hosts"];
+  projectSources: readonly ProjectSource[];
+  rememberedHostId: string | null;
+}): string | null {
+  const ranked = projectHostRanking.filter((host) => isUsable(host.hostId));
+  const best = ranked[0];
+  if (
+    rememberedHostId !== null &&
+    isUsable(rememberedHostId) &&
+    (best === undefined ||
+      !projectHostRanking.some((host) => host.hostId === rememberedHostId))
+  ) {
+    return rememberedHostId;
+  }
+  if (best !== undefined) return best.hostId;
+  const sourceHostId = resolveProjectSourceHostId({
+    knownHostIds,
+    primaryHostId,
+    projectSources,
+  });
+  if (isUsable(sourceHostId)) return sourceHostId;
+  return isUsable(primaryHostId) ? primaryHostId : null;
+}
 
 export interface SelectedReuseEnvironment {
   environmentId: string;
@@ -274,11 +332,11 @@ export function resolveRootComposeEffectiveEnvironmentValue({
         )
       : undefined;
   const fallbackValue =
-    primaryHostId !== null &&
-    knownHostIds.has(primaryHostId) &&
-    findLocalPathProjectSourceForHost(projectSources, primaryHostId) !==
-      undefined &&
-    providerRegistered(PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID)
+    resolveProjectSourceHostId({
+      knownHostIds,
+      primaryHostId,
+      projectSources,
+    }) !== null && providerRegistered(PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID)
       ? encodeProviderValue(PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID)
       : "";
 

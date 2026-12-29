@@ -212,6 +212,7 @@ describe("the requested queue drain", () => {
         status: "idle",
       });
       createQueuedThreadMessage(harness.db, harness.deps.hub, {
+        background: false,
         senderUserId: null,
         threadId: thread.id,
         content: textInput(
@@ -288,6 +289,7 @@ describe("the requested queue drain", () => {
         senderThreadId: "thr_sender",
       });
       const system = createQueuedThreadMessage(harness.db, harness.deps.hub, {
+        background: false,
         senderUserId: null,
         threadId: thread.id,
         content: textInput("System notice"),

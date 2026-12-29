@@ -362,6 +362,7 @@ function buildWorkflowWorkRow(
     usage: message.usage,
     summary: message.summary,
     error: message.error,
+    outputFile: message.outputFile,
     script:
       message.script === null
         ? null
@@ -574,7 +575,7 @@ function buildTimelineOperationDetail(
     ) ?? [];
   const terminalLine = provisioningTerminalDetailLine(message);
   const detailLines = (message.detail ?? "")
-    .split(/\n|•/u)
+    .split(/\n|\u2022/u)
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
   const lines = [...transcriptLines];
@@ -1156,6 +1157,7 @@ export function buildPendingSteerMessagesFromEvents(
           requestMeta: meta,
           meta: rejectedMeta,
           options,
+          requestStatus: "rejected",
         }),
       );
       continue;
@@ -1171,6 +1173,7 @@ export function buildPendingSteerMessagesFromEvents(
           requestMeta: meta,
           meta: legacyRejectedMeta,
           options,
+          requestStatus: "rejected",
         }),
       );
       continue;
@@ -1258,7 +1261,7 @@ function materializeTimelineMessages(
   return rows;
 }
 
-export function materializeTimelinePlan(
+function materializeTimelinePlan(
   item: TimelineRowPlan,
   options: BuildTimelineRowsOptions,
 ): TimelineRow[] {
@@ -1271,6 +1274,23 @@ export function materializeTimelinePlan(
         }
       : item.row,
   ];
+}
+
+function markBackgroundTurnRows(
+  rows: TimelineRow[],
+  projection: EventProjection,
+): TimelineRow[] {
+  const backgroundTurnIds = new Set(
+    projection.entries.flatMap((entry) =>
+      entry.kind === "turn" && entry.turn.background ? [entry.turn.turnId] : [],
+    ),
+  );
+  if (backgroundTurnIds.size === 0) return rows;
+  return rows.map((row) =>
+    row.turnId !== null && backgroundTurnIds.has(row.turnId)
+      ? { ...row, backgroundTurn: true }
+      : row,
+  );
 }
 
 function hasDelegationChildRows(
@@ -1304,16 +1324,35 @@ function buildTimelineRows(
       projection,
       options.completedTurnDisplay,
       options.rowIdPrefix,
-    ).flatMap((item) => materializeTimelinePlan(item, options)),
-    ...steerRows,
+    ).flatMap((item) => materializePlannedRows(item, options)),
+    ...steerRows.map((row) => ({ row, sortSeq: row.sourceSeqStart })),
   ]);
 }
 
-export function orderTimelineRows(planned: TimelineRow[]): TimelineRow[] {
+export interface PlannedTimelineRow {
+  row: TimelineRow;
+  sortSeq: number;
+}
+
+export function materializePlannedRows(
+  item: TimelineRowPlan,
+  options: BuildTimelineRowsOptions,
+): PlannedTimelineRow[] {
+  return materializeTimelinePlan(item, options).map((row) => ({
+    row,
+    sortSeq: item.kind === "message" ? item.sortSeq : row.sourceSeqStart,
+  }));
+}
+
+export function orderTimelineRows(
+  planned: PlannedTimelineRow[],
+): TimelineRow[] {
   const rows: TimelineRow[] = [];
   appendRows(
     rows,
-    planned.sort((left, right) => left.sourceSeqStart - right.sourceSeqStart),
+    planned
+      .sort((left, right) => left.sortSeq - right.sortSeq)
+      .map(({ row }) => row),
   );
   return rows;
 }
@@ -1359,18 +1398,21 @@ export function buildThreadTimelineFromProjection(
     .map((message) =>
       convertSteerMessage(message, ROOT_TIMELINE_ROW_ID_PREFIX),
     );
-  const rows = buildTimelineRows(
+  const rows = markBackgroundTurnRows(
+    buildTimelineRows(
+      projection,
+      {
+        completedTurnDisplay: args.options.completedTurnDisplay,
+        includeNestedRows: args.options.includeNestedRows,
+        omitSettledDelegationChildRows:
+          args.options.omitSettledDelegationChildRows,
+        rowIdPrefix: ROOT_TIMELINE_ROW_ID_PREFIX,
+        summarizeShellCommands: args.options.summarizeShellCommands,
+        workspaceRoot: args.options.workspaceRoot,
+      },
+      steerRows.filter((row) => row.turnRequest.status !== "pending"),
+    ),
     projection,
-    {
-      completedTurnDisplay: args.options.completedTurnDisplay,
-      includeNestedRows: args.options.includeNestedRows,
-      omitSettledDelegationChildRows:
-        args.options.omitSettledDelegationChildRows,
-      rowIdPrefix: ROOT_TIMELINE_ROW_ID_PREFIX,
-      summarizeShellCommands: args.options.summarizeShellCommands,
-      workspaceRoot: args.options.workspaceRoot,
-    },
-    steerRows.filter((row) => row.turnRequest.status !== "pending"),
   );
 
   return {

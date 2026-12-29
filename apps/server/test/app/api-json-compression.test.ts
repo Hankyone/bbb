@@ -1,5 +1,9 @@
 import { Buffer } from "node:buffer";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
+import {
+  applyJsonTextDelta,
+  JSON_TEXT_DELTA_CONTENT_TYPE,
+} from "@bb/server-contract";
 import { Hono } from "hono";
 import { compress } from "hono/compress";
 import { describe, expect, it } from "vitest";
@@ -93,6 +97,67 @@ describe("API JSON compression", () => {
       String(JSON.stringify(SMALL_PAYLOAD).length),
     );
     expect(await response.json()).toEqual(SMALL_PAYLOAD);
+  });
+
+  it("answers an unchanged body with an empty 304 and a changed one in full", async () => {
+    const app = new Hono();
+    let rows = LARGE_PAYLOAD.rows;
+    app.use("*", apiJsonCompression());
+    app.get("/api/v1/large", (context) => context.json({ rows }));
+    app.get("/api/v1/private", (context) => {
+      context.header("cache-control", "no-store");
+      return context.json(LARGE_PAYLOAD);
+    });
+    const first = await app.request("/api/v1/large");
+    const etag = first.headers.get("etag") ?? "";
+    expect(etag).toMatch(/^W\/"/u);
+
+    const headers = { "accept-encoding": "br", "if-none-match": etag };
+    const unchanged = await app.request("/api/v1/large", { headers });
+    expect(unchanged.status).toBe(304);
+    expect(unchanged.headers.get("etag")).toBe(etag);
+    expect(unchanged.headers.has("content-encoding")).toBe(false);
+    expect((await unchanged.arrayBuffer()).byteLength).toBe(0);
+
+    rows = rows.slice(1);
+    const changed = await app.request("/api/v1/large", { headers });
+    expect(changed.status).toBe(200);
+    expect(changed.headers.get("etag")).not.toBe(etag);
+
+    const uncached = await app.request("/api/v1/private");
+    expect(uncached.headers.has("etag")).toBe(false);
+  });
+
+  it("sends only the changed part to a client that holds the previous body", async () => {
+    const app = new Hono();
+    let threads = Array.from({ length: 400 }, (_, id) => ({
+      id,
+      status: { kind: "idle" },
+    }));
+    app.use("*", apiJsonCompression());
+    app.get("/api/v1/threads", (context) => context.json({ threads }));
+    const accept = `application/json, ${JSON_TEXT_DELTA_CONTENT_TYPE}`;
+    const first = await app.request("/api/v1/threads", { headers: { accept } });
+    const etag = first.headers.get("etag") ?? "";
+    const base = await first.text();
+    expect(first.headers.get("content-type")).toContain("application/json");
+
+    threads = threads.map((thread) =>
+      thread.id === 7 ? { ...thread, status: { kind: "active" } } : thread,
+    );
+    const headers = { "if-none-match": etag };
+    const full = await app.request("/api/v1/threads", { headers });
+    const fullText = await full.text();
+    const changed = await app.request("/api/v1/threads", {
+      headers: { ...headers, accept },
+    });
+    expect(changed.headers.get("content-type")).toBe(
+      JSON_TEXT_DELTA_CONTENT_TYPE,
+    );
+    expect(changed.headers.get("etag")).toBe(full.headers.get("etag"));
+    const delta = await changed.text();
+    expect(delta.length).toBeLessThan(fullText.length / 50);
+    expect(applyJsonTextDelta(base, JSON.parse(delta))).toBe(fullText);
   });
 
   it("does not buffer plugin http handlers or internal routes", async () => {

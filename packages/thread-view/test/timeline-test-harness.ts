@@ -8,6 +8,7 @@ import {
   turnScope,
 } from "@bb/domain";
 import type {
+  AgentMessagePhase,
   ApprovalPendingInteractionResolution,
   ClientTurnRequestId,
   CompletedTurnDisplay,
@@ -89,6 +90,8 @@ interface DefaultTurnEventOptions extends EventFactoryRowOptions {
 }
 
 type ClientTurnRequestedArgs = EventFactoryRowOptions & {
+  background?: boolean;
+  originPluginId?: string;
   execution?: ResolvedThreadExecutionOptions;
   initiator?: ThreadTurnInitiator;
   input?: PromptInput[];
@@ -116,6 +119,7 @@ interface AssistantDeltaArgs extends ProviderTurnEventOptions {
 interface AssistantCompletedArgs extends ProviderTurnEventOptions {
   itemId?: string;
   parentToolCallId?: string;
+  phase?: AgentMessagePhase;
   text: string;
 }
 
@@ -682,6 +686,7 @@ export function createTimelineEventFactory(
             type: "agentMessage",
             id: args.itemId ?? `assistant-${base.seq}`,
             text: args.text,
+            ...(args.phase ? { phase: args.phase } : {}),
             ...(args.parentToolCallId
               ? { parentToolCallId: args.parentToolCallId }
               : {}),
@@ -722,6 +727,12 @@ export function createTimelineEventFactory(
         data: {
           direction: "outbound",
           requestId: args.requestId ?? clientRequestIdForSequence(base.seq),
+          ...(args.background !== undefined
+            ? { background: args.background }
+            : {}),
+          ...(args.originPluginId !== undefined
+            ? { originPluginId: args.originPluginId }
+            : {}),
           source: args.source ?? "tell",
           initiator,
           senderThreadId,

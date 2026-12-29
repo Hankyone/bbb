@@ -56,6 +56,7 @@ function provider(id: string, displayName: string): ProviderInfo {
     capabilities: {
       supportsThreadArchive: false,
       supportsThreadRename: false,
+      supportsCommandBackground: false,
       supportsServiceTier: false,
       supportsNativeUserQuestion: false,
       supportsFork: false,

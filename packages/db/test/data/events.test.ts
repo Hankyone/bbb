@@ -38,6 +38,7 @@ import {
   listContextWindowUsageRows,
   listLatestThreadStateEventRowsByKinds,
   listLatestThreadStateEventRowsByThreadIds,
+  listThreadExecutionEventRows,
   deleteThreadEventSuffixInTransaction,
   listStoredConversationOutlineEventRows,
   listTimelineWindowHintsDescending,
@@ -5115,6 +5116,28 @@ describe("timeline read-boundary output truncation", () => {
     });
     expect(rows.at(-1)?.data).toBe(stored.at(-1)?.data);
   });
+});
+
+it("selects the latest root execution signals without losing pending compaction", () => {
+  const { db, thread } = setup();
+  insertEvents(db, noopNotifier, ([
+    { sequence: 1, type: "turn/started", itemKind: null },
+    { sequence: 2, type: "item/started", itemKind: "contextCompaction" },
+    { sequence: 3, type: "provider/error", itemKind: null },
+    { sequence: 4, type: "provider/error", itemKind: null },
+    { sequence: 5, type: "item/started", itemKind: "agentMessage" },
+    { sequence: 6, type: "item/completed", itemKind: "agentMessage" },
+  ] as const).map((entry) => ({
+    threadId: thread.id,
+    ...createTurnEventFields({turnId: "turn"}),
+    providerThreadId: "provider",
+    data: "{}",
+    ...entry,
+  })));
+  const rows = listThreadExecutionEventRows(db, [thread.id]);
+  expect(rows.map((row) => row.sequence).sort()).toEqual([1, 2, 4, 6]);
+  expect(listThreadExecutionEventRows(db, [])).toEqual([]);
+  db.$client.close();
 });
 
 describe("stored provider thread identity ownership", () => {

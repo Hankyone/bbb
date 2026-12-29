@@ -5,6 +5,7 @@ import {
   type RequestAppSurface,
 } from "@bb/config/app-surface";
 import { isInsideNativeShell } from "@/lib/native-shell";
+import { fetchRevalidated } from "@/lib/revalidated-fetch";
 
 const APP_SURFACE_MOBILE: RequestAppSurface = "mobile";
 
@@ -32,5 +33,5 @@ export function fetchWithAppSurface(
   input: Parameters<typeof fetch>[0],
   init?: RequestInit,
 ): ReturnType<typeof fetch> {
-  return fetch(input, appSurfaceRequestInit(init));
+  return fetchRevalidated(input, appSurfaceRequestInit(init));
 }

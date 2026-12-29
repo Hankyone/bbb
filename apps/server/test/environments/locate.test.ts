@@ -576,6 +576,7 @@ describe("KT2: locate()", () => {
         originPluginId: null,
         startedOnBehalfOf: null,
         trigger: "user",
+        background: false,
       });
       await expect
         .poll(() => errorDetail(harness, thread.id))

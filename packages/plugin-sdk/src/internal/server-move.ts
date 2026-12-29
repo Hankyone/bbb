@@ -6,6 +6,7 @@ export function serverMoveService(sdk: ResolveSdk): ServerMove {
   return {
     cancelMove: async (...args) => api().cancelMove(...args),
     checkMove: async (...args) => api().checkMove(...args),
+    directLinks: async (...args) => api().directLinks(...args),
     export: async (...args) => api().export(...args),
     moveStatus: async (...args) => api().moveStatus(...args),
     retrySweepFailures: async (...args) => api().retrySweepFailures(...args),

@@ -128,10 +128,11 @@ import {
   type MarketplaceManifest,
 } from "../plugin-catalog/marketplace-manifest.js";
 import { storedMarketplaceScreenshots } from "../plugin-catalog/marketplace-screenshots.js";
+import { getLastThreadErrorMessage } from "../threads/thread-data.js";
 import {
-  getLastThreadErrorMessage,
   getLatestTurnFinalOutput,
-} from "../threads/thread-data.js";
+  isLatestTurnSilent,
+} from "../threads/turn-replies.js";
 import { buildTurnFailedEvent } from "../threads/turn-failed.js";
 import {
   pluginAppAsset,
@@ -1676,25 +1677,28 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
         }));
       },
       emitThreadIdle(thread) {
-        emitThreadEvent("thread.idle", () => ({
+        const finished = () => ({
           thread: buildThreadDto(thread),
-          lastAssistantText: getLatestTurnFinalOutput(deps.db, thread.id),
-        }));
+          lastAssistantText: getLatestTurnFinalOutput(deps, thread.id),
+          ...(isLatestTurnSilent(deps, thread.id)
+            ? { silent: true as const }
+            : {}),
+        });
+        emitThreadEvent("thread.idle", finished);
         emitThreadEvent("experimental_thread.settled", () => ({
           outcome: "completed",
-          thread: buildThreadDto(thread),
-          lastAssistantText: getLatestTurnFinalOutput(deps.db, thread.id),
+          ...finished(),
         }));
       },
       emitThreadFailed(thread) {
         emitThreadEvent("thread.failed", () => ({
           thread: buildThreadDto(thread),
-          error: getLastThreadErrorMessage(deps.db, thread.id),
+          error: getLastThreadErrorMessage(deps, thread.id),
         }));
         emitThreadEvent("experimental_thread.settled", () => ({
           outcome: "failed",
           thread: buildThreadDto(thread),
-          error: getLastThreadErrorMessage(deps.db, thread.id),
+          error: getLastThreadErrorMessage(deps, thread.id),
         }));
       },
       emitThreadArchived(thread) {

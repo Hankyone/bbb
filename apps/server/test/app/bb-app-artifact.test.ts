@@ -10,7 +10,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { describe, expect, it, type TestContext } from "vitest";
@@ -22,6 +22,12 @@ import {
 } from "../../src/services/install/bb-app-artifact.js";
 
 const execFileAsync = promisify(execFile);
+
+function runTar(flags: string, archivePath: string, ...entries: string[]) {
+  return execFileAsync("tar", [flags, basename(archivePath), ...entries], {
+    cwd: dirname(archivePath),
+  });
+}
 const ARTIFACT_LIFECYCLE_TIMEOUT_MS = 15_000;
 const MODES = ["repo-src", "repo-dist", "packaged"] as const;
 const packageJson = {
@@ -33,11 +39,19 @@ const packageJson = {
   dependencies: {
     "@parcel/watcher": "2.5.6",
     "fs-native-extensions": "1.5.0",
+    "node-datachannel": "0.33.4",
     "node-pty": "1.2.0-beta.15",
     pino: "9.6.0",
     "pino-pretty": "13.0.0",
-    "pino-roll": "4.0.0",
   },
+  bbHostDependencies: [
+    "@parcel/watcher",
+    "fs-native-extensions",
+    "node-datachannel",
+    "node-pty",
+    "pino",
+    "pino-pretty",
+  ],
   bin: {
     bb: "dist/bb.js",
     "bb-app": "dist/bb-app.js",
@@ -143,7 +157,7 @@ describe("bb-app artifact service (desktop packaging)", () => {
       await expect(service.getVersion()).resolves.toBe("1.2.3-test");
       const artifact = await service.getArtifact();
       const listing = (
-        await execFileAsync("tar", ["-tzf", artifact.path])
+        await runTar("-tzf", artifact.path)
       ).stdout.split(/\r?\n/u);
       expect(listing).toEqual(
         expect.arrayContaining([
@@ -188,7 +202,7 @@ describe("bb-app artifact service (desktop packaging)", () => {
 
       expect(artifact.size).toBeGreaterThan(0);
       expect(
-        (await execFileAsync("tar", ["-tzf", artifact.path])).stdout.split(
+        (await runTar("-tzf", artifact.path)).stdout.split(
           /\r?\n/u,
         ),
       ).toContain("package/host-daemon/dist/daemon-bundle.mjs");
@@ -220,7 +234,7 @@ describe("bb-app artifact service (desktop packaging)", () => {
 
       expect(artifact.size).toBeGreaterThan(0);
       expect(
-        (await execFileAsync("tar", ["-tzf", artifact.path])).stdout.split(
+        (await runTar("-tzf", artifact.path)).stdout.split(
           /\r?\n/u,
         ),
       ).toContain("package/host-daemon/dist/bb-chunks/nested/deep.js");
@@ -307,7 +321,7 @@ describe.concurrent.each(MODES)("bb-app artifact service (%s)", (mode) => {
       const artifact = await service.getArtifact();
       await expect(service.getVersion()).resolves.toBe("1.2.3-test");
       const listing = (
-        await execFileAsync("tar", ["-tzf", artifact.path])
+        await runTar("-tzf", artifact.path)
       ).stdout.split(/\r?\n/u);
       expect(listing).toContain("package/package.json");
       expect(listing).toContain("package/dist/bb-app.js");
@@ -323,11 +337,7 @@ describe.concurrent.each(MODES)("bb-app artifact service (%s)", (mode) => {
       );
       const packedPackageJson = JSON.parse(
         (
-          await execFileAsync("tar", [
-            "-xOzf",
-            artifact.path,
-            "package/package.json",
-          ])
+          await runTar("-xOzf", artifact.path, "package/package.json")
         ).stdout,
       );
       expect(packedPackageJson).toMatchObject({
@@ -342,13 +352,16 @@ describe.concurrent.each(MODES)("bb-app artifact service (%s)", (mode) => {
           "bb-host-daemon": "dist/bb-host-daemon.js",
         },
       });
+      expect(packedPackageJson.bbHostDependencies).toEqual(
+        packageJson.bbHostDependencies,
+      );
       expect(Object.keys(packedPackageJson.dependencies).sort()).toEqual([
         "@parcel/watcher",
         "fs-native-extensions",
+        "node-datachannel",
         "node-pty",
         "pino",
         "pino-pretty",
-        "pino-roll",
       ]);
       expect(artifact.digest).toMatch(/^[a-f0-9]{64}$/u);
       expect(artifact.path).toContain(artifact.digest);
@@ -390,11 +403,7 @@ describe.concurrent.each(MODES)("bb-app artifact service (%s)", (mode) => {
       expect(second.digest).not.toBe(first.digest);
       expect(
         (
-          await execFileAsync("tar", [
-            "-xOzf",
-            second.path,
-            "package/README.md",
-          ])
+          await runTar("-xOzf", second.path, "package/README.md")
         ).stdout,
       ).toBe("updated\n");
       expect(calls.filter((call) => call.command === "npm")).toHaveLength(2);
@@ -460,7 +469,7 @@ describe.concurrent.each(MODES)("bb-app artifact service (%s)", (mode) => {
       const service = createBbAppArtifactService(options);
       await expect(service.getArtifact()).rejects.toThrow("npm pack exploded");
       expect(
-        (await execFileAsync("tar", ["-xOzf", first.path, "package/README.md"]))
+        (await runTar("-xOzf", first.path, "package/README.md"))
           .stdout,
       ).toBe("fixture\n");
 
@@ -469,11 +478,7 @@ describe.concurrent.each(MODES)("bb-app artifact service (%s)", (mode) => {
       expect(second.path).not.toBe(first.path);
       expect(
         (
-          await execFileAsync("tar", [
-            "-xOzf",
-            second.path,
-            "package/README.md",
-          ])
+          await runTar("-xOzf", second.path, "package/README.md")
         ).stdout,
       ).toBe("updated\n");
     },

@@ -36,6 +36,7 @@ import {
 import {
   durationToCompactString,
   formatDiffStatsText,
+  plural,
 } from "./format-helpers.js";
 import {
   formatTimelineActivityIntentDetailParts,
@@ -53,6 +54,7 @@ import {
   buildTimelineWorkSummaryLabelParts,
   currentRollUpChild,
   type ThreadTimelineViewRow,
+  type TimelineBackgroundTurnsRow,
   type TimelineWorkSummaryRow,
   type TimelineViewDelegationWorkRow,
   type TimelineQuestionViewWorkRow,
@@ -1639,6 +1641,29 @@ function mapTurnTitle(row: TimelineViewTurnRow): TimelineTitle {
   });
 }
 
+function mapBackgroundTurnsTitle(
+  row: TimelineBackgroundTurnsRow,
+): TimelineTitle {
+  const isPending = row.status === "pending";
+  const statusDecoration: TimelineTitleDecoration | null =
+    row.errorCount === 0 && row.interruptedCount === 0
+      ? null
+      : {
+          kind: "summary-status",
+          errorCount: row.errorCount,
+          interruptedCount: row.interruptedCount,
+        };
+  return makeTitle({
+    segments: [
+      segment(plural(row.turnCount, "background update"), {
+        shimmer: isPending,
+        accent: isPending ? undefined : "subtle",
+      }),
+    ],
+    decorations: filterNull([statusDecoration]),
+  });
+}
+
 function parentChangeThreadSegment(
   row: TimelineParentChangeSystemRow,
   name: string,
@@ -1763,7 +1788,11 @@ function mapSystemTitle(row: TimelineSystemViewRow): TimelineTitle {
   return makeTitle({
     segments: [segment(titleText, { shimmer, truncate: true })],
     decorations,
-    tone: isWarning ? "warning" : "default",
+    tone: isWarning
+      ? "warning"
+      : row.systemKind === "reconnect"
+        ? "summary"
+        : "default",
   });
 }
 
@@ -1890,6 +1919,8 @@ export function buildTimelineRowTitle(
       return mapWorkSummaryTitle(row, options);
     case "turn":
       return mapTurnTitle(row);
+    case "background-turns":
+      return mapBackgroundTurnsTitle(row);
     default:
       return assertNever(row);
   }

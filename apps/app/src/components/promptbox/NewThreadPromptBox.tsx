@@ -1,4 +1,5 @@
 import {
+  Fragment,
   memo,
   useCallback,
   useEffect,
@@ -8,11 +9,30 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import type { Host, ProjectSource } from "@bb/domain";
+import {
+  findLocalPathProjectSourceForHost,
+  type Host,
+  type ProjectSource,
+} from "@bb/domain";
 import type {
   SystemEnvironmentProvider,
   SystemMachineProvider,
 } from "@bb/server-contract";
+import { PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID } from "@bb/client-core";
+import { Button } from "@bb/shared-ui/button";
+import { COARSE_POINTER_COMPACT_ICON_SIZE_CLASS } from "@bb/shared-ui/coarse-pointer-sizing";
+import { Icon } from "@bb/shared-ui/icon";
+import { cn } from "@bb/shared-ui/lib/utils";
+import { LIST_HOVER_TRANSITION } from "@bb/shared-ui/motion";
+import {
+  OPTION_BASE_CLASS_NAME,
+  OPTION_INTERACTIVE_CLASS_NAME,
+} from "@bb/shared-ui/option-display";
+import {
+  MachineSwitch,
+  machineSwitchHosts,
+  machineUnavailableReason,
+} from "@/components/pickers/MachineSwitch";
 import type { ComposerView } from "@get-bb/plugin-sdk";
 import type { ComposerSubmitExtras } from "@get-bb/plugin-sdk/internal/composer-handle";
 import type { ComposerTextEffectSource } from "@/lib/composer-text-effects";
@@ -70,11 +90,13 @@ import {
 import { useSystemConfig } from "@/hooks/queries/system-queries";
 import { useSystemMachineProviders } from "@/hooks/queries/machine-provider-queries";
 import { useHostDaemon } from "@/hooks/useHostDaemon";
+import { usePluginCheckoutState } from "@/components/plugin/usePluginBranchPickerState";
 
 const NEW_THREAD_PROMPT_BOX_MIN_HEIGHT = 80;
 
 export interface NewThreadEnvironmentConfig {
   hidden?: boolean;
+  projectId?: string | null;
   value: string;
   sources: readonly ProjectSource[];
   host: EnvironmentPickerUIProps["host"];
@@ -406,6 +428,32 @@ export function EnvironmentSlot({
       : undefined;
   const showReuseEnvironmentPicker = parsedEnvironment?.type === "reuse";
   const [environmentPickerOpen, setEnvironmentPickerOpen] = useState(false);
+  const [environmentControlsShown, setEnvironmentControlsShown] =
+    useState(false);
+  const switchHosts = projectless
+    ? null
+    : machineSwitchHosts(environment.machines?.hosts);
+  const selectedHostId = environment.selectedProviderHostId ?? null;
+  const showMachineSwitch =
+    switchHosts !== null &&
+    environment.onSelectHost !== undefined &&
+    selectedProvider !== undefined &&
+    !selectedProvider.machineProviderId &&
+    switchHosts.some((host) => host.id === selectedHostId);
+  const checkout = usePluginCheckoutState({
+    hostId: selectedHostId,
+    projectId:
+      showMachineSwitch &&
+      selectedProvider.id === PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID
+        ? (environment.projectId ?? null)
+        : null,
+  });
+  const offMainBranch =
+    checkout.currentBranch !== null &&
+    checkout.defaultBranch !== null &&
+    checkout.currentBranch !== checkout.defaultBranch
+      ? checkout.currentBranch
+      : null;
   const showEnvironmentPicker =
     !projectless ||
     environment.isLoading ||
@@ -417,49 +465,182 @@ export function EnvironmentSlot({
     return <ProjectlessMachineSlot environment={environment} />;
   }
 
-  return (
-    <>
-      <EnvironmentPickerUI
-        value={environment.value}
-        projectless={projectless}
-        open={environmentPickerOpen}
-        onOpenChange={setEnvironmentPickerOpen}
-        sources={environment.sources}
-        host={environment.host}
-        isLocal={environment.isLocal}
-        machines={environment.machines}
-        {...(!projectless && environment.onRequestMachineSetup
-          ? { onRequestMachineSetup: environment.onRequestMachineSetup }
-          : {})}
-        disabled={environment.disabled}
-        isLoading={environment.isLoading}
-        providers={providers}
-        providersByHostId={environment.providersByHostId}
-        selectedProviderHostId={environment.selectedProviderHostId}
-        inputsControlProviderIds={environment.inputsControlProviderIds}
-        onSelectProvider={environment.onSelectProvider}
-        onSelectHost={environment.onSelectHost}
-        onSelectReuse={environment.onSelectReuse}
-        className="shrink-0"
+  const trailingControls = [
+    showReuseEnvironmentPicker ? (
+      <ReuseEnvironmentPicker
+        key="reuse"
         muted
+        options={worktree.options}
+        value={worktree.value}
+        onChange={worktree.onChange}
+        disabled={worktree.disabled}
       />
-      {showReuseEnvironmentPicker ? (
-        <ReuseEnvironmentPicker
-          muted
-          options={worktree.options}
-          value={worktree.value}
-          onChange={worktree.onChange}
-          disabled={worktree.disabled}
+    ) : null,
+    selectedProvider?.machineInputs !== undefined &&
+    selectedProvider.machineInputs !== null &&
+    machineProviderInputsSlot != null ? (
+      <Fragment key="machine-inputs">{machineProviderInputsSlot}</Fragment>
+    ) : null,
+    selectedProvider !== undefined &&
+    selectedProvider.inputs !== null &&
+    environmentProviderInputsSlot != null ? (
+      <Fragment key="environment-inputs">
+        {environmentProviderInputsSlot}
+      </Fragment>
+    ) : null,
+  ].filter((control) => control !== null);
+
+  const environmentPicker = (
+    <EnvironmentPickerUI
+      value={environment.value}
+      projectless={projectless}
+      open={environmentPickerOpen}
+      onOpenChange={setEnvironmentPickerOpen}
+      sources={environment.sources}
+      host={environment.host}
+      isLocal={environment.isLocal}
+      machines={showMachineSwitch ? null : environment.machines}
+      {...(!projectless &&
+      !showMachineSwitch &&
+      environment.onRequestMachineSetup
+        ? { onRequestMachineSetup: environment.onRequestMachineSetup }
+        : {})}
+      disabled={environment.disabled}
+      isLoading={environment.isLoading}
+      providers={providers}
+      providersByHostId={environment.providersByHostId}
+      selectedProviderHostId={environment.selectedProviderHostId}
+      inputsControlProviderIds={environment.inputsControlProviderIds}
+      onSelectProvider={environment.onSelectProvider}
+      onSelectHost={environment.onSelectHost}
+      onSelectReuse={environment.onSelectReuse}
+      className="shrink-0"
+      muted
+    />
+  );
+  const separatedTrailingControls = (
+    <>
+      {trailingControls.length > 0 ? (
+        <span
+          aria-hidden
+          data-promptbox-where-separator=""
+          className="mx-0.5 h-3.5 w-px shrink-0 bg-border"
         />
       ) : null}
-      {selectedProvider?.machineInputs !== undefined &&
-      selectedProvider.machineInputs !== null
-        ? machineProviderInputsSlot
-        : null}
-      {selectedProvider !== undefined && selectedProvider.inputs !== null
-        ? environmentProviderInputsSlot
-        : null}
+      {trailingControls}
     </>
+  );
+
+  if (showMachineSwitch) {
+    const providersOnHost = (hostId: string) =>
+      (environment.providersByHostId?.get(hostId) ?? []).filter(
+        (provider) =>
+          !provider.machineProviderId &&
+          provider.availability?.status !== "unavailable" &&
+          provider.requires.projectless === projectless,
+      );
+    const needsSetup = (host: Host) =>
+      environment.onRequestMachineSetup !== undefined &&
+      findLocalPathProjectSourceForHost(environment.sources, host.id) ===
+        undefined;
+    const switchReason = (host: Host) =>
+      machineUnavailableReason(host) ??
+      (providersOnHost(host.id).length > 0 || needsSetup(host)
+        ? null
+        : `This project isn't set up on ${host.name}`);
+    const switchMachine = (host: Host) => {
+      if (providersOnHost(host.id).length > 0) {
+        environment.onSelectHost?.(host.id);
+      } else if (needsSetup(host)) {
+        environment.onRequestMachineSetup?.(host);
+      }
+    };
+    const controlsShown = environmentControlsShown || environmentPickerOpen;
+    const customEnvironment =
+      selectedProvider.id !== PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID;
+    return (
+      <div
+        data-promptbox-where-chip=""
+        className="flex min-w-0 shrink items-center"
+      >
+        <MachineSwitch
+          hosts={switchHosts}
+          selectedHostId={selectedHostId}
+          unavailableReason={switchReason}
+          onSelect={switchMachine}
+          disabled={environment.disabled}
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-label={
+            controlsShown
+              ? "Hide environment and branch"
+              : "Show environment and branch"
+          }
+          aria-expanded={controlsShown}
+          onClick={() => setEnvironmentControlsShown(!controlsShown)}
+          className={cn(
+            OPTION_BASE_CLASS_NAME,
+            OPTION_INTERACTIVE_CLASS_NAME,
+            LIST_HOVER_TRANSITION,
+            "min-w-0 shrink text-subtle-foreground hover:text-foreground",
+          )}
+        >
+          {!controlsShown && customEnvironment ? (
+            <span className="min-w-0 truncate">
+              {selectedProvider.displayName}
+            </span>
+          ) : !controlsShown && offMainBranch !== null ? (
+            <span
+              data-testid="off-main-branch"
+              className="flex min-w-0 items-center gap-1 text-foreground"
+            >
+              <Icon
+                name="GitBranch"
+                className={cn(
+                  "shrink-0",
+                  COARSE_POINTER_COMPACT_ICON_SIZE_CLASS,
+                )}
+              />
+              <span
+                className="min-w-0 truncate"
+                title={`This project's folder is on ${offMainBranch}, not ${checkout.defaultBranch}`}
+              >
+                {offMainBranch}
+              </span>
+            </span>
+          ) : null}
+          <Icon
+            name="ChevronRight"
+            className={cn(
+              "shrink-0 transition-transform motion-reduce:transition-none",
+              COARSE_POINTER_COMPACT_ICON_SIZE_CLASS,
+              controlsShown && "rotate-180",
+            )}
+          />
+        </Button>
+        <span
+          data-testid="environment-controls"
+          hidden={!controlsShown}
+          className={cn(controlsShown ? "contents" : "hidden")}
+        >
+          {environmentPicker}
+          {separatedTrailingControls}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      data-promptbox-where-chip=""
+      className="flex min-w-0 shrink items-center"
+    >
+      {environmentPicker}
+      {separatedTrailingControls}
+    </div>
   );
 }
 
@@ -511,6 +692,21 @@ export function ProjectlessMachineSlot({
     availableHosts.length <= 1
   ) {
     return null;
+  }
+  const switchHosts = machineSwitchHosts(availableHosts);
+  if (switchHosts !== null) {
+    return (
+      <MachineSwitch
+        hosts={switchHosts}
+        selectedHostId={
+          (selectedProvider !== undefined ? selectedProviderHostId : null) ??
+          machines.primaryHostId
+        }
+        unavailableReason={machineUnavailableReason}
+        onSelect={(host) => handleMachineChange(host.id)}
+        disabled={environment.disabled}
+      />
+    );
   }
   return (
     <MachinePickerUI

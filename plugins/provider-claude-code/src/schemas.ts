@@ -133,6 +133,27 @@ export const streamEventSchema = z.union([
   contentBlockStartSchema,
 ]);
 
+export const streamResponseBoundarySchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("message_delta"),
+      delta: z
+        .object({ stop_reason: z.string().nullable().optional() })
+        .passthrough(),
+    })
+    .passthrough(),
+  z
+    .object({
+      type: z.literal("content_block_start"),
+      content_block: z.object({ type: z.string() }).passthrough(),
+    })
+    .passthrough(),
+  z.object({ type: z.literal("message_start") }).passthrough(),
+  z.object({ type: z.literal("content_block_stop") }).passthrough(),
+  z.object({ type: z.literal("message_stop") }).passthrough(),
+  z.object({ type: z.literal("ping") }).passthrough(),
+]);
+
 const claudeAssistantMessageErrorSchema = z.enum([
   "authentication_failed",
   "oauth_org_not_allowed",

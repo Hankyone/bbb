@@ -8,7 +8,11 @@ import {
   System,
   Threads,
 } from "@get-bb/plugin";
-import { HostConnections, ServerAccess } from "@get-bb/plugin/experimental";
+import {
+  HostConnections,
+  ServerAccess,
+  ServerMove,
+} from "@get-bb/plugin/experimental";
 import { definePlugin } from "@get-bb/plugin/server";
 import {
   createAccountClient,
@@ -50,6 +54,7 @@ export function createConnectPlugin(options: ConnectPluginOptions = {}) {
       Hosts,
       Server,
       ServerAccess,
+      ServerMove,
       Storage,
       System,
       Threads,
@@ -147,6 +152,7 @@ export function createConnectPlugin(options: ConnectPluginOptions = {}) {
         hosted,
         hostResolver,
         remoteAccess,
+        listDirectLinks: async () => (await ctx.serverMove.directLinks()).links,
       });
 
       ctx.on("agents/instructions", () => {

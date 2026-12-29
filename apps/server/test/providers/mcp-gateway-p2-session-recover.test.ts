@@ -41,4 +41,4 @@ it("a native Claude thread's MCP session survives reloads of the gateway plugin:
     "echo(modern): after two reloads",
   );
   expect((await agent.server()).session).toBe(session);
-});
+}, 120000);

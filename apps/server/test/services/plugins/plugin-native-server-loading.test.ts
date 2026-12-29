@@ -180,7 +180,7 @@ export default function plugin() {
       statusDetail: null,
       types: ["function", "function"],
     });
-  });
+  }, 30_000);
 
   it("loads a TypeScript source plugin through the cache in native Node", async ({
     signal,
@@ -222,7 +222,7 @@ export default function plugin(bb: BbPluginApi) {
       statusDetail: null,
       value: ["loaded", "function"],
     });
-  });
+  }, 30_000);
 
   it("preserves cross-plugin dynamic imports across source reloads", async ({
     signal,

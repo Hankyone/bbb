@@ -40,10 +40,11 @@ bb pool account refresh <id>
 bb pool status [--json]
 bb pool routing <claude|codex> [--off]
 bb pool config
-bb pool config set <anthropicUpstreamBaseUrl|codexUpstreamBaseUrl|switchThreshold|accountSelection|parentMode> <value>
+bb pool config set <anthropicUpstreamBaseUrl|codexUpstreamBaseUrl|switchThreshold|accountSelection|claudeRoutingMode|parentMode> <value>
 bb pool parent [proxy|isolate]
 bb pool token rotate --machine <id-or-name>
 bb pool bypass <thread-id> [--off]
+bb pool prefer <thread-id> <account> | --off
 ```
 
 Every command accepts `--json`. `bb pool <command> --help` prints its options,
@@ -145,7 +146,7 @@ are QA-only overrides; `switchThreshold` must be greater than 0 and at most 1.
 
 ## How an account is chosen
 
-Accounts run sequentially per provider: lower priority numbers first, with ties
+By default accounts run sequentially per provider: lower priority numbers first, with ties
 following the order accounts were added. New conversations use the current
 account until it reaches the switch threshold or fails; the pool then advances
 to the next eligible account and wraps at the end. It keeps using that fallback
@@ -155,6 +156,12 @@ conversation that inherits its parent's pin follows the same rule. Short tempora
 account once; longer holds return Retry-After for pinned conversations while new
 conversations can advance. A model-family limit detours only requests for that
 family without moving the session's main pin or the provider cursor.
+
+`bb pool prefer <thread-id> <account>` makes one Claude account a thread's first
+choice, whatever the priority order. The other accounts stay its fallbacks, and
+the thread returns to its own account after 65 idle minutes or a compaction. It
+never changes where other conversations start. The choice takes effect when the
+thread's agent session next starts.
 
 `accountSelection` (default `stay`; settings: **Account selection**)
 can replace that rotation for new conversations and failovers:
@@ -216,6 +223,23 @@ percent utilization. The pool answers with its own HTTP 429 only when no
 account can serve. Its `Retry-After`, the time in its message, and
 `provider-retry.v1.availability` count only refused windows, and `account list`
 and `status` report `exhausted` only for an account the provider refused.
+
+## Prefer the primary Claude account
+
+Set `bb pool config set claudeRoutingMode primary` to prefer the first eligible
+Claude account for new sessions. Set `bb pool config set switchThreshold 1` to
+keep preferring the primary until its quota is fully used rather than from the
+default 98 percent. Existing
+Claude sessions keep their account until it becomes unavailable or successfully
+compacts. Claude's awaited `PostCompact` callback notifies the authenticated pool;
+the next request rechecks eligibility for its model and prefers the first account.
+If that account is still unavailable the session retains its eligible fallback.
+The reconsideration survives a pool restart and applies only to that machine's
+session. New child sessions also prefer the primary. Codex remains
+sequential. Use `claudeRoutingMode sequential` to restore the default behavior.
+The UI exposes Prefer primary Claude account; SDK callers use the `config.set` plugin RPC.
+Nested pools forward compaction notifications to their parent. Failed notifications
+leave the current account in place; they never fail or repeat compaction.
 
 ## Extra usage and Codex credits
 

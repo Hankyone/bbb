@@ -635,6 +635,7 @@ describe("Account Pool config schema", () => {
       codexUpstreamBaseUrl: "https://chatgpt.com/backend-api/codex",
       switchThreshold: 0.98,
       accountSelection: "stay",
+      claudeRoutingMode: "sequential",
       parentMode: "proxy",
     });
     expect(
@@ -732,6 +733,7 @@ describe("Account Pool plugin", () => {
       }),
     );
     expect(updated).toEqual({
+      claudeRoutingMode: "sequential",
       anthropicUpstreamBaseUrl: "http://127.0.0.1:9000",
       codexUpstreamBaseUrl: "https://chatgpt.com/backend-api/codex",
       switchThreshold: 0.75,
@@ -4327,6 +4329,19 @@ describe("Account Pool plugin", () => {
               { accountId: fixture.account.id },
             ),
           ).account;
+      fixture.host.harness.sdk.stub("plugins.callRpc", async () => ({
+        ok: true,
+        channels: ["web"],
+      }));
+      const notifications = () =>
+        fixture.host.harness.sdk.callsTo("plugins.callRpc");
+      const usageStatus = async () =>
+        usageMeasurementSchema.parse(
+          await fixture.host.harness.behavior.callRpc(usageFetchMethod, {
+            resourceId: fixture.account.id,
+            refresh: false,
+          }),
+        ).usage.status;
 
       expect(await send()).toBe(401);
       expect(await send()).toBe(429);
@@ -4337,6 +4352,21 @@ describe("Account Pool plugin", () => {
       expect(stillRejected?.error).toBe(
         "OAuth refresh failed with HTTP 400. invalid_grant.",
       );
+      expect(await usageStatus()).toBe("expired");
+      expect(notifications()).toEqual([
+        [
+          expect.objectContaining({
+            pluginId: "push-notifications",
+            method: "notifications.send",
+            input: expect.objectContaining({
+              title: expect.stringContaining("sign-in expired"),
+              body: expect.stringContaining(
+                `bb pool account login ${fixture.account.id}`,
+              ),
+            }),
+          }),
+        ],
+      ]);
       expect(fixture.host.harness.inspection.logEntries).toContainEqual({
         level: "warn",
         message: expect.stringContaining(
@@ -4348,6 +4378,8 @@ describe("Account Pool plugin", () => {
       const recovered = await refresh();
       expect(refreshCalls).toBe(3);
       expect(recovered?.error).toBeNull();
+      expect(await usageStatus()).not.toBe("expired");
+      expect(notifications()).toHaveLength(1);
       expect(fixture.host.harness.inspection.logEntries).toContainEqual({
         level: "info",
         message: expect.stringContaining(
@@ -4672,14 +4704,18 @@ describe("Account Pool plugin", () => {
 
   describe("session affinity", () => {
     const sessionId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-    const claudeBody = (id: string, model = "claude-fable-5") =>
+    const claudeBody = (
+      id: string,
+      model = "claude-fable-5",
+      parentSessionId = "parent",
+    ) =>
       JSON.stringify({
         model,
         metadata: {
           user_id: JSON.stringify({
             account_uuid: "invalid-account-uuid",
             device_id: "device",
-            parent_session_id: "parent",
+            parent_session_id: parentSessionId,
             session_id: id,
           }),
         },
@@ -5181,6 +5217,271 @@ describe("Account Pool plugin", () => {
         }
       },
     );
+
+    it.each([false, true])(
+      "prefers primary Claude sessions and returns only after compaction (reload: %s)",
+      async (reload) => {
+        let now = 1_800_000_000_000;
+        let depleted = false;
+        const attempts: string[] = [];
+        const upstreamFetch: typeof fetch = async (_input, init) => {
+          const key = new Headers(init?.headers).get("x-api-key") ?? "";
+          attempts.push(key);
+          return Response.json(
+            {},
+            {
+              status: depleted && key === "sk-first" ? 429 : 200,
+              headers: {
+                "anthropic-ratelimit-unified-5h-utilization":
+                  key === "sk-first" ? (depleted ? "1" : "0.99") : "0",
+                "anthropic-ratelimit-unified-5h-reset": String(now / 1000 + 60),
+              },
+            },
+          );
+        };
+        const fixture = await affinityFixture(
+          "claude",
+          upstreamFetch,
+          () => now,
+        );
+        let host = fixture.host;
+        await host.harness.behavior.runCli([
+          "config",
+          "set",
+          "claudeRoutingMode",
+          "primary",
+        ]);
+        await host.harness.behavior.callRpc("config.set", {
+          switchThreshold: 1,
+        });
+        const send = async (id: string, parentSessionId = "parent") => {
+          const response = await host.harness.behavior.fetchHttp(
+            "POST",
+            "/v1/messages",
+            {
+              headers: authHeaders(fixture.key),
+              body: claudeBody(id, "claude-fable-5", parentSessionId),
+            },
+          );
+          expect(response.status).toBe(200);
+          await response.text();
+        };
+        const compact = async (token = fixture.key) =>
+          host.harness.behavior.fetchHttp("POST", "/session/compacted", {
+            headers: authHeaders(token),
+            body: JSON.stringify({ sessionId: "fallback" }),
+          });
+        await send("main");
+        await send("main");
+        expect(attempts).toEqual(["sk-first", "sk-first"]);
+        depleted = true;
+        await send("fallback");
+        expect(attempts.slice(-2)).toEqual(["sk-first", "sk-second"]);
+        expect((await compact()).status).toBe(204);
+        await send("fallback");
+        expect(attempts.at(-1)).toBe("sk-second");
+        depleted = false;
+        now += 60_000;
+        await send("new-after-reset");
+        expect(attempts.at(-1)).toBe("sk-first");
+        await send("new-child-after-reset", "fallback");
+        expect(attempts.at(-1)).toBe("sk-first");
+        await send("fallback");
+        expect(attempts.at(-1)).toBe("sk-second");
+        const otherHostToken = await resolveToken(fixture.host, "host-two");
+        expect((await compact(otherHostToken)).status).toBe(204);
+        await send("fallback");
+        expect(attempts.at(-1)).toBe("sk-second");
+        expect((await compact("invalid")).status).toBe(401);
+        expect((await compact()).status).toBe(204);
+        if (reload) {
+          fixture.service.controller.abort();
+          await fixture.service.done;
+          host = await host.harness.lifecycle.reload(
+            testPool({ fetch: upstreamFetch, now: () => now }),
+          );
+          const service = host.harness.behavior.runService("hub");
+          cleanups.push(async () => {
+            service.controller.abort();
+            await service.done;
+            await host.harness.lifecycle.dispose();
+          });
+          await vi.waitFor(async () =>
+            expect(
+              statusSchema.parse(
+                await host.harness.behavior.callRpc("status.get", null),
+              ).accepting,
+            ).toBe(true),
+          );
+        }
+        await send("fallback");
+        expect(attempts.at(-1)).toBe("sk-first");
+      },
+    );
+
+    it("starts a thread on its preferred account, falls back from it, and leaves other conversations alone", async () => {
+      let secondDepleted = false;
+      const attempts: string[] = [];
+      const upstreamHeaders: Headers[] = [];
+      const fixture = await affinityFixture("claude", async (_input, init) => {
+        const headers = new Headers(init?.headers);
+        const key = headers.get("x-api-key") ?? "";
+        attempts.push(key);
+        upstreamHeaders.push(headers);
+        return Response.json(
+          {},
+          { status: key === "sk-second" && secondDepleted ? 429 : 200 },
+        );
+      });
+      await fixture.host.harness.behavior.callRpc("config.set", {
+        claudeRoutingMode: "primary",
+      });
+      const accounts = (await fixture.host.harness.behavior.callRpc(
+        "account.list",
+        null,
+      )) as { id: string; priority: number }[];
+      const second = [...accounts].sort((a, b) => a.priority - b.priority)[1];
+      expect(
+        await fixture.host.harness.behavior.callRpc("preferredAccount.set", {
+          threadId: "thread-roon",
+          accountId: second?.id ?? "",
+        }),
+      ).toEqual({ threadId: "thread-roon", accountId: second?.id });
+      const hubHeaders = async (threadId: string) => {
+        const env = await fixture.host.harness.behavior.resolveProviderEnv(
+          "claude-code",
+          { threadId, projectId: "project-one", hostId: "host-one" },
+        );
+        const value = env.find(
+          (entry) => entry.name === "ANTHROPIC_CUSTOM_HEADERS",
+        )?.value;
+        return Object.fromEntries(
+          String(value)
+            .split("\n")
+            .map((line) => line.split(": ")),
+        ) as Record<string, string>;
+      };
+      const send = async (conversation: string, threadId: string) => {
+        const response = await fixture.host.harness.behavior.fetchHttp(
+          "POST",
+          "/v1/messages",
+          {
+            headers: {
+              ...authHeaders(fixture.key),
+              ...(await hubHeaders(threadId)),
+            },
+            body: claudeBody(conversation),
+          },
+        );
+        await response.text();
+      };
+
+      await send("other", "thread-one");
+      expect(attempts.at(-1)).toBe("sk-first");
+      await send("roon", "thread-roon");
+      expect(attempts.at(-1)).toBe("sk-second");
+      expect(upstreamHeaders.at(-1)?.has("x-bb-account-pool-account")).toBe(
+        false,
+      );
+      await send("another", "thread-two");
+      expect(attempts.at(-1)).toBe("sk-first");
+
+      secondDepleted = true;
+      await send("roon-two", "thread-roon");
+      expect(attempts.at(-1)).toBe("sk-first");
+
+      const off = await fixture.host.harness.behavior.runCli([
+        "prefer",
+        "thread-roon",
+        "--off",
+      ]);
+      expect(off.exitCode).toBe(0);
+      expect(await hubHeaders("thread-roon")).not.toHaveProperty(
+        "x-bb-account-pool-account",
+      );
+    });
+
+    it("does not let an older request undo a compaction handoff or use a spent model family", async () => {
+      let now = 1_800_000_000_000;
+      let depleted = true;
+      let finishOld: ((response: Response) => void) | undefined;
+      let blockOld = false;
+      const attempts: string[] = [];
+      const fixture = await affinityFixture(
+        "claude",
+        async (_input, init) => {
+          const key = new Headers(init?.headers).get("x-api-key") ?? "";
+          const body =
+            init?.body instanceof ArrayBuffer
+              ? new TextDecoder().decode(init.body)
+              : String(init?.body);
+          attempts.push(key);
+          if (key === "sk-second" && blockOld) {
+            blockOld = false;
+            return new Promise<Response>((resolve) => {
+              finishOld = resolve;
+            });
+          }
+          return Response.json(
+            {},
+            {
+              status: key === "sk-first" && depleted ? 429 : 200,
+              headers:
+                key === "sk-first"
+                  ? {
+                      "anthropic-ratelimit-unified-5h-utilization": depleted
+                        ? "1"
+                        : "0",
+                      "anthropic-ratelimit-unified-5h-reset": String(
+                        now / 1000 + 60,
+                      ),
+                      ...(body.includes("claude-opus")
+                        ? {
+                            "anthropic-ratelimit-unified-7d_opus-utilization":
+                              "1",
+                            "anthropic-ratelimit-unified-7d_opus-reset": String(
+                              now / 1000 + 3_600,
+                            ),
+                          }
+                        : {}),
+                    }
+                  : {},
+            },
+          );
+        },
+        () => now,
+      );
+      await fixture.host.harness.behavior.callRpc("config.set", {
+        claudeRoutingMode: "primary",
+        switchThreshold: 1,
+      });
+      const send = (model = "claude-opus-5") =>
+        fixture.host.harness.behavior.fetchHttp("POST", "/v1/messages", {
+          headers: authHeaders(fixture.key),
+          body: claudeBody("fallback", model),
+        });
+      const compact = () =>
+        fixture.host.harness.behavior.fetchHttp("POST", "/session/compacted", {
+          headers: authHeaders(fixture.key),
+          body: JSON.stringify({ sessionId: "fallback" }),
+        });
+      await (await send()).text();
+      now += 60_000;
+      depleted = false;
+      await compact();
+      await (await send()).text();
+      expect(attempts.at(-1)).toBe("sk-second");
+      blockOld = true;
+      const old = send();
+      await vi.waitFor(() => expect(finishOld).toBeDefined());
+      await compact();
+      await (await send("claude-sonnet-5")).text();
+      expect(attempts.at(-1)).toBe("sk-first");
+      finishOld?.(Response.json({}));
+      await (await old).text();
+      await (await send("claude-sonnet-5")).text();
+      expect(attempts.at(-1)).toBe("sk-first");
+    });
 
     it.each<{
       label: string;
@@ -9048,38 +9349,47 @@ describe("Account Pool nested proxy", () => {
     ).not.toBe(PARENT_TOKEN);
   });
 
-  it("forwards pooled traffic to the parent with the parent token", async () => {
-    const parent = await startParent({});
-    cleanups.push(parent.upstream.close);
-    const host = await createChild({ parentUrl: parent.upstream.url });
-    const entries = await host.harness.behavior.resolveProviderEnv(
-      "claude-code",
-      { threadId: "thread-one", projectId: "project-one", hostId: "host-one" },
-    );
-    const childToken = entries.find(
-      (entry) => entry.name === "ANTHROPIC_AUTH_TOKEN",
-    )?.value;
-    const response = await host.harness.behavior.fetchHttp(
-      "POST",
-      "/v1/messages",
-      {
+  it.each(["/v1/messages", "/session/compacted"])(
+    "forwards %s to the parent with the parent token",
+    async (route) => {
+      const parent = await startParent({});
+      cleanups.push(parent.upstream.close);
+      const host = await createChild({ parentUrl: parent.upstream.url });
+      const entries = await host.harness.behavior.resolveProviderEnv(
+        "claude-code",
+        {
+          threadId: "thread-one",
+          projectId: "project-one",
+          hostId: "host-one",
+        },
+      );
+      const childToken = entries.find(
+        (entry) => entry.name === "ANTHROPIC_AUTH_TOKEN",
+      )?.value;
+      const response = await host.harness.behavior.fetchHttp("POST", route, {
         headers: { authorization: `Bearer ${String(childToken)}` },
-        body: JSON.stringify({ model: "claude-opus-4", messages: [] }),
-      },
-    );
-    expect(response.status).toBe(200);
-    await response.text();
-    const forwarded = parent.records.filter(
-      (record) => record.url === "/v1/messages",
-    );
-    expect(forwarded).toHaveLength(1);
-    expect(forwarded[0]?.token).toBe(PARENT_TOKEN);
-    expect(forwarded[0]?.authorization).toBeNull();
-    expect(JSON.parse(forwarded[0]?.body ?? "{}")).toEqual({
-      model: "claude-opus-4",
-      messages: [],
-    });
-  });
+        body: JSON.stringify(
+          route === "/v1/messages"
+            ? { model: "claude-opus-4", messages: [] }
+            : { sessionId: "session-one" },
+        ),
+      });
+      expect(response.status).toBe(200);
+      await response.text();
+      const forwarded = parent.records.filter((record) => record.url === route);
+      expect(forwarded).toHaveLength(1);
+      expect(forwarded[0]?.token).toBe(PARENT_TOKEN);
+      expect(forwarded[0]?.authorization).toBeNull();
+      expect(JSON.parse(forwarded[0]?.body ?? "{}")).toEqual(
+        route === "/v1/messages"
+          ? {
+              model: "claude-opus-4",
+              messages: [],
+            }
+          : { sessionId: "session-one" },
+      );
+    },
+  );
 
   it("rejects pooled traffic that does not present the child's own token", async () => {
     const parent = await startParent({});

@@ -64,6 +64,7 @@ type CommandRouterTask = Promise<HostDaemonCommandResultForCommand>;
 export interface CommandRouterOptions {
   emitEnvironmentHookProgress?: CommandDispatchOptions["emitEnvironmentHookProgress"];
   desktopBrowserBroker?: CommandDispatchOptions["desktopBrowserBroker"];
+  readTerminalResourceUsage?: CommandDispatchOptions["readTerminalResourceUsage"];
   dataDir: CommandDispatchOptions["dataDir"];
   fetchProjectAttachment: CommandDispatchOptions["fetchProjectAttachment"];
   skillTreeTransport?: CommandDispatchOptions["skillTreeTransport"];
@@ -337,6 +338,7 @@ export class CommandRouter {
       pluginHost: this.options.pluginHostManager,
       runtimeManager: this.options.runtimeManager,
       desktopBrowserBroker: this.options.desktopBrowserBroker,
+      readTerminalResourceUsage: this.options.readTerminalResourceUsage,
       dataDir: this.options.dataDir,
       eventSink: this.options.eventSink,
       listModels: this.options.listModels,

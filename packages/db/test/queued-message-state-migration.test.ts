@@ -8,6 +8,7 @@ import {
   type DbConnection,
 } from "../src/index.js";
 import {
+  dropProjectHiddenColumn,
   dropThreadParentNotificationsColumn,
   dropQueuedMessageDeliveryColumns,
   dropPluginFailureLabelColumns,
@@ -78,6 +79,7 @@ function rewoundDatabase(): { db: DbConnection; threadId: string } {
   });
   rewindQueuedMessageStateMigration(db);
   dropThreadParentNotificationsColumn(db);
+  dropProjectHiddenColumn(db);
   dropQueuedMessageDeliveryColumns(db);
   dropThreadStatusChangedAtColumn(db);
   dropThreadRunStateTables(db);

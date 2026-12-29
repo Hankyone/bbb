@@ -310,6 +310,13 @@ export const BB_TELEMETRY_ENV = defineEnvVar<boolean>({
   parse: parseBooleanEnvValue,
 });
 
+export const BB_RELEASE_TAG_ENV = defineEnvVar<string>({
+  description:
+    "Public release this copy was installed from, such as v0.52.1-r1. Shown as the version, and stops bb from offering official npm releases that would replace it.",
+  name: "BB_RELEASE_TAG",
+  parse: parseNonEmptyStringEnvValue,
+});
+
 export const BB_FF_PLACEHOLDER_ENV = defineEnvVar<boolean>({
   description:
     "Permanent placeholder feature flag. Non-functional keep-alive so the flag system has at least one entry; do not gate behavior on it.",

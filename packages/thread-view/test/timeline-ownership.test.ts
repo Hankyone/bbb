@@ -120,7 +120,7 @@ describe("timeline source ownership", () => {
     ];
     const turn = render(events, "idle").turnRows[0];
     expect(turn.children).toHaveLength(1);
-    expect(turn.children?.[0]).toMatchObject({ title: "Reconnecting... 2/3" });
+    expect(turn.children?.[0]).toMatchObject({ title: "Connection retry 2/3" });
     const details = buildThreadTimelineTurnDetailsFromEvents({
       events: fromRows(events),
       options: {

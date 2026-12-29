@@ -89,6 +89,7 @@ export interface Environments {
   repos: EnvCall<"experimental_repos">;
   paths: EnvCall<"paths">;
   commit: EnvCall<"commit">;
+  push: EnvCall<"experimental_push">;
   cleanup: EnvCall<"experimental_cleanup">;
   archiveThreads: EnvCall<"archiveThreads">;
   delete: EnvCall<"delete">;

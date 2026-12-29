@@ -4,6 +4,7 @@ import type {
   ThreadActionDataInput,
   ThreadActionTarget,
 } from "@get-bb/plugin/ui";
+import type { WorkspaceStatus } from "../../contract.js";
 import { useGitWorkspaces, useShowCommitButton } from "../queries.js";
 import {
   closeCommitDialogUnlessShown,
@@ -15,10 +16,14 @@ export interface CommitActionData {
   environmentIdsWithChanges: ReadonlySet<string>;
 }
 
-function useCommitActionData({
-  threadIds,
-  threads,
-}: ThreadActionDataInput): CommitActionData {
+export interface HeaderGitWorkspaces {
+  showCommitButton: boolean;
+  workspaces: ReadonlyMap<string, WorkspaceStatus>;
+}
+
+export function useHeaderGitWorkspaces(
+  threads: ThreadActionDataInput["threads"],
+): HeaderGitWorkspaces {
   const showCommitButton = useShowCommitButton();
   const environmentIdsKey = [
     ...new Set(threads.flatMap((thread) => thread.environment?.id ?? [])),
@@ -28,6 +33,14 @@ function useCommitActionData({
     [environmentIdsKey],
   );
   const workspaces = useGitWorkspaces(showCommitButton ? environmentIds : []);
+  return { showCommitButton, workspaces };
+}
+
+function useCommitActionData({
+  threadIds,
+  threads,
+}: ThreadActionDataInput): CommitActionData {
+  const { showCommitButton, workspaces } = useHeaderGitWorkspaces(threads);
   useEffect(() => {
     closeCommitDialogUnlessShown(threadIds);
   }, [threadIds]);

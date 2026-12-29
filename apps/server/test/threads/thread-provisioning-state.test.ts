@@ -54,6 +54,7 @@ describe("thread provisioning state", () => {
     const { context, messageSequence } = requestThreadProvision(
       { db, hub },
       {
+        background: false,
         senderUserId: null,
         originPluginId: null,
         author: { initiator: "user", senderThreadId: null },

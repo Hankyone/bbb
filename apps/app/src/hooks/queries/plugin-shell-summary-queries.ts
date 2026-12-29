@@ -1,5 +1,6 @@
 import type { PluginShellSummary } from "@bb/server-contract";
 import { queryOptions, useQuery } from "@tanstack/react-query";
+import { fetchRevalidated } from "@/lib/revalidated-fetch";
 import {
   beginPluginShellSummaryRead,
   isPluginShellSummaryReadCurrent,
@@ -17,7 +18,7 @@ export function pluginShellSummaryQueryOptions() {
     queryFn: async ({ client, signal }) => {
       for (;;) {
         const ticket = beginPluginShellSummaryRead(client);
-        const plugins = await fetchPluginShellSummary(fetch, signal);
+        const plugins = await fetchPluginShellSummary(fetchRevalidated, signal);
         if (!isPluginShellSummaryReadCurrent(client, ticket)) continue;
         return keepNewerPluginShellSummary(
           client.getQueryData<PluginShellSummary[]>(

@@ -33,6 +33,7 @@ import type { SkillTreeTransport } from "./skill-trees.js";
 import type { HostDaemonLogger } from "./logger.js";
 import type { PluginHostManager } from "./plugin-host-manager.js";
 import type { ServerMoveService } from "./server-move/service.js";
+import type { TerminalResourceUsage } from "./terminals/terminal-manager.js";
 import {
   ensureCachedPluginHostArtifact,
   type FetchPluginHostArtifact,
@@ -50,6 +51,9 @@ export interface CommandDispatchOptions {
     message: EnvironmentHookProgressMessage,
   ) => void;
   desktopBrowserBroker?: DesktopBrowserBroker;
+  readTerminalResourceUsage?: (
+    terminalIds: readonly string[],
+  ) => Promise<TerminalResourceUsage[]>;
   dataDir: string;
   logger: Pick<HostDaemonLogger, "debug" | "warn">;
   fetchProjectAttachment: FetchProjectAttachment;

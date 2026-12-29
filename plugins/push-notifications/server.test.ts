@@ -170,6 +170,10 @@ function alertMessage(
   return message;
 }
 
+function dataOf(message: ExpoPushMessage | undefined) {
+  return message !== undefined && "data" in message ? message.data : undefined;
+}
+
 function pendingQuestion(threadId: string, prompt: string): PendingInteraction {
   return {
     id: `interaction-${threadId}`,
@@ -210,6 +214,7 @@ interface SetupOptions {
   expo?: FakeExpo;
   fetch?: PushSenderFetch;
   now?: () => number;
+  countUnread?: boolean;
 }
 
 async function setup(options: SetupOptions = {}) {
@@ -289,6 +294,20 @@ async function setup(options: SetupOptions = {}) {
         interactions: {
           list: async ({ threadId }) => interactions.get(threadId) ?? [],
         },
+        ...(options.countUnread
+          ? {
+              count: async ({ unread }: { unread?: boolean } = {}) => ({
+                total: [...threads.values()].filter(
+                  (thread) =>
+                    thread.deletedAt === null &&
+                    thread.archivedAt === null &&
+                    thread.visibility === "visible" &&
+                    (!unread ||
+                      (thread.lastReadAt ?? 0) < thread.latestAttentionAt),
+                ).length,
+              }),
+            }
+          : {}),
       },
     },
   });
@@ -572,6 +591,25 @@ describe("push subscription RPC and CLI", () => {
 });
 
 describe("push sender", () => {
+  it("sends nothing for a silent turn", async () => {
+    const host = await setup();
+    try {
+      await host.addSubscription();
+      const thread = host.setThread();
+
+      await host.harness.behavior.emitThreadEvent("thread.idle", {
+        thread,
+        lastAssistantText: null,
+        silent: true,
+      });
+      await new Promise((resolve) => setTimeout(resolve, COALESCE_MS * 5));
+
+      expect(host.expo.requests).toEqual([]);
+    } finally {
+      await host.cleanup();
+    }
+  });
+
   it("sends a root idle preview to each device and reads the relay setting at flush", async () => {
     const host = await setup();
     try {
@@ -602,9 +640,13 @@ describe("push sender", () => {
         channelId: "threads",
         priority: "high",
       });
-      expect(host.expo.requests[0]?.[0]?.data).not.toHaveProperty("serverUrl");
+      expect(dataOf(host.expo.requests[0]?.[0])).not.toHaveProperty(
+        "serverUrl",
+      );
       expect(
-        host.expo.requests[0]?.map((message) => message.data.subscriptionId),
+        host.expo.requests[0]?.map(
+          (message) => dataOf(message)?.subscriptionId,
+        ),
       ).toEqual(["subscription-1", "subscription-2"]);
       await vi.waitFor(async () => {
         const result = await host.harness.behavior.runCli(["status", "--json"]);
@@ -718,7 +760,7 @@ describe("push sender", () => {
       });
 
       await vi.waitFor(() => expect(host.expo.requests).toHaveLength(1));
-      expect(host.expo.requests[0]?.[0]?.data).toEqual({
+      expect(dataOf(host.expo.requests[0]?.[0])).toEqual({
         subscriptionId: "subscription-1",
         kind: "turn-finished",
         projectId: "project-1",
@@ -1707,7 +1749,7 @@ describe("sending notifications", () => {
         exitCode: 0,
         stdout: JSON.stringify({ ok: true, channels: ["mobile"] }),
       });
-      expect(host.expo.requests.at(-1)?.[0]?.data).toEqual({
+      expect(dataOf(host.expo.requests.at(-1)?.[0])).toEqual({
         subscriptionId: "subscription-1",
         kind: "message",
       });
@@ -1740,7 +1782,7 @@ describe("sending notifications", () => {
         title: "Review ready",
         threadId: thread.id,
       });
-      expect(host.expo.requests[0]?.[0]?.data).toEqual({
+      expect(dataOf(host.expo.requests[0]?.[0])).toEqual({
         subscriptionId: "subscription-1",
         kind: "message",
         projectId: "project-7",
@@ -2356,6 +2398,101 @@ describe("thread notification levels", () => {
         threadId: plainWorker.id,
         body: "Worker done again",
       });
+    } finally {
+      await host.cleanup();
+    }
+  });
+});
+
+describe("app icon badge", () => {
+  function badgeOnly(requests: readonly ExpoPushMessage[][]) {
+    return requests
+      .flat()
+      .filter((message) => !("title" in message || "data" in message));
+  }
+
+  it("carries the unread count on iPhone alerts and clears it silently once threads are read", async () => {
+    const host = await setup({ countUnread: true });
+    try {
+      await host.addSubscription();
+      await host.addSubscription(
+        "ExponentPushToken[pixel]",
+        "Pixel",
+        "android",
+      );
+      const finished = host.setThread({
+        lastReadAt: null,
+        latestAttentionAt: 100,
+      });
+      host.setThread({ lastReadAt: 50, latestAttentionAt: 100 });
+      host.setThread({ lastReadAt: 100, latestAttentionAt: 100 });
+
+      await host.harness.behavior.emitThreadEvent("thread.idle", {
+        thread: finished,
+        lastAssistantText: "Done",
+      });
+      await vi.waitFor(() => expect(host.expo.requests).toHaveLength(1));
+      const [phone, pixel] = host.expo.requests[0] ?? [];
+      expect(alertMessage(phone).badge).toBe(2);
+      expect(alertMessage(pixel)).not.toHaveProperty("badge");
+      await waitForCoalesce();
+      expect(badgeOnly(host.expo.requests)).toEqual([]);
+
+      for (const thread of host.threads.values()) {
+        host.threads.set(thread.id, { ...thread, lastReadAt: 200 });
+      }
+      await host.harness.behavior.emitThreadEvent("experimental_thread.read", {
+        thread: { ...finished, lastReadAt: 200 },
+      });
+      await vi.waitFor(() =>
+        expect(badgeOnly(host.expo.requests)).toEqual([
+          { to: "ExponentPushToken[phone]", badge: 0, priority: "normal" },
+        ]),
+      );
+
+      await host.harness.behavior.emitThreadEvent("experimental_thread.read", {
+        thread: { ...finished, lastReadAt: 200 },
+      });
+      await waitForCoalesce();
+      expect(badgeOnly(host.expo.requests)).toHaveLength(1);
+    } finally {
+      await host.cleanup();
+    }
+  });
+
+  it("raises the badge without an alert for a muted thread and lowers it when a thread is archived", async () => {
+    const host = await setup({ countUnread: true });
+    try {
+      await host.addSubscription();
+      const muted = host.setThread({
+        lastReadAt: null,
+        latestAttentionAt: 100,
+      });
+      await host.setLevel(muted.id, "muted");
+
+      await host.harness.behavior.emitThreadEvent("thread.idle", {
+        thread: muted,
+        lastAssistantText: "Done",
+      });
+      await vi.waitFor(() =>
+        expect(badgeOnly(host.expo.requests)).toEqual([
+          { to: "ExponentPushToken[phone]", badge: 1, priority: "normal" },
+        ]),
+      );
+      expect(host.expo.requests.flat()).toHaveLength(1);
+
+      const archived = { ...muted, archivedAt: 300 };
+      host.threads.set(muted.id, archived);
+      await host.harness.behavior.emitThreadEvent("thread.archived", {
+        thread: archived,
+      });
+      await vi.waitFor(() =>
+        expect(badgeOnly(host.expo.requests).at(-1)).toEqual({
+          to: "ExponentPushToken[phone]",
+          badge: 0,
+          priority: "normal",
+        }),
+      );
     } finally {
       await host.cleanup();
     }

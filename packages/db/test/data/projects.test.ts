@@ -335,6 +335,53 @@ describe("projects", () => {
     ]);
   });
 
+  it("lists projects by priority band, keeping manual order within a band", () => {
+    const { db, host } = setup();
+    const { project: firstProject } = createProject(db, noopNotifier, {
+      name: "first-project",
+      source: {
+        type: "local_path",
+        hostId: host.id,
+        path: "/tmp/first-project",
+      },
+    });
+    const { project: secondProject } = createProject(db, noopNotifier, {
+      name: "second-project",
+      source: {
+        type: "local_path",
+        hostId: host.id,
+        path: "/tmp/second-project",
+      },
+    });
+    const { project: thirdProject } = createProject(db, noopNotifier, {
+      name: "third-project",
+      source: {
+        type: "local_path",
+        hostId: host.id,
+        path: "/tmp/third-project",
+      },
+    });
+
+    updateProject(db, noopNotifier, secondProject.id, { priority: 1 });
+    updateProject(db, noopNotifier, thirdProject.id, { priority: 2 });
+
+    expect(
+      listPublicProjects(db).map((project) => [project.id, project.priority]),
+    ).toEqual([
+      [thirdProject.id, 2],
+      [secondProject.id, 1],
+      [firstProject.id, 0],
+    ]);
+
+    updateProject(db, noopNotifier, thirdProject.id, { priority: 0 });
+
+    expect(listPublicProjects(db).map((project) => project.id)).toEqual([
+      secondProject.id,
+      firstProject.id,
+      thirdProject.id,
+    ]);
+  });
+
   it("appends new projects after existing project order", () => {
     const { db, host } = setup();
     const { project: firstProject } = createProject(db, noopNotifier, {

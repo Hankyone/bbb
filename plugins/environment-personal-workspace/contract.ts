@@ -8,6 +8,17 @@ export const PersonalFolders = defineService(
       input: z.object({ pathKey: z.string().min(1) }).strict(),
       output: z.object({ path: z.string().min(1) }).strict(),
     }),
+    restore: method({
+      input: z
+        .object({
+          pathKey: z.string().min(1),
+          path: z.string().min(1).nullable(),
+        })
+        .strict(),
+      output: z
+        .object({ path: z.string().min(1), restored: z.boolean() })
+        .strict(),
+    }),
     remove: method({
       input: z
         .object({

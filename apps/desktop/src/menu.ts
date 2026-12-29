@@ -1,5 +1,5 @@
+import { EDITION } from "@bb/domain";
 import {
-  app,
   Menu,
   shell,
   type BaseWindow,
@@ -162,10 +162,10 @@ export function buildApplicationMenuTemplate(
 ): MenuItemConstructorOptions[] {
   return [
     {
-      label: app.name,
+      label: EDITION.name,
       submenu: [
         {
-          label: `About ${app.name}`,
+          label: `About ${EDITION.name}`,
           click() {
             args.openAbout();
           },

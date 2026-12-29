@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "9f028f13-e871-4131-bb39-5f242ffa3f92",
+  "id": "aab55f1e-f441-412e-bb4d-c6f6550cf84c",
   "prevId": "27c10ca3-a2ee-47a9-a994-add8034719a6",
   "tables": {
     "app_settings": {
@@ -2839,6 +2839,14 @@
           "notNull": false,
           "autoincrement": false
         },
+        "priority": {
+          "name": "priority",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
         "sort_key": {
           "name": "sort_key",
           "type": "text",
@@ -3664,59 +3672,6 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "thread_plugin_metadata": {
-      "name": "thread_plugin_metadata",
-      "columns": {
-        "thread_id": {
-          "name": "thread_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "plugin_id": {
-          "name": "plugin_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "metadata_json": {
-          "name": "metadata_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "thread_plugin_metadata_thread_id_threads_id_fk": {
-          "name": "thread_plugin_metadata_thread_id_threads_id_fk",
-          "tableFrom": "thread_plugin_metadata",
-          "tableTo": "threads",
-          "columnsFrom": [
-            "thread_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "thread_plugin_metadata_thread_id_plugin_id_pk": {
-          "columns": [
-            "thread_id",
-            "plugin_id"
-          ],
-          "name": "thread_plugin_metadata_thread_id_plugin_id_pk"
-        }
-      },
       "uniqueConstraints": {},
       "checkConstraints": {}
     },

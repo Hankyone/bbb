@@ -99,6 +99,7 @@ import type {
   PluginHttpHandler,
   PluginHosts,
   PluginSharedPortTunnelIdentity,
+  InternalDoNotUsePluginCheckoutState,
   PluginInteractionRequest,
   PluginInteractionResult,
   PluginKvStorage,
@@ -399,6 +400,8 @@ export interface FakePluginInspectionState {
     hostId: string;
     ports: number[];
   }>;
+  /** The last `bb.hosts.internal_DO_NOT_USE_setCheckoutStates` states. */
+  readonly internal_DO_NOT_USE_checkoutStates: readonly InternalDoNotUsePluginCheckoutState[];
   /** Calls made through bb.hosts.experimental_client, after input validation. */
   readonly experimental_hostRpcCalls: readonly ExperimentalFakeHostRpcCall[];
   readonly pendingInteractions: readonly (PluginInteractionRequest & {
@@ -1388,6 +1391,7 @@ function createFakePluginHostInternal(
 
   const sharedPortDeclarations: FakePluginHarness["sharedPortDeclarations"] =
     [];
+  let checkoutStates: InternalDoNotUsePluginCheckoutState[] = [];
   const hostRpcCalls: ExperimentalFakeHostRpcCall[] = [];
   const hostWorkerExitSubscriptions: FakeHostWorkerExitSubscription[] = [];
   const hostSignalSubscriptions: FakeHostSignalSubscription[] = [];
@@ -1535,9 +1539,14 @@ function createFakePluginHostInternal(
         sharedPortDeclarations[existingIndex] = replacement;
       }
     },
+    internal_DO_NOT_USE_setCheckoutStates(states) {
+      assertLive();
+      checkoutStates = structuredClone([...states]);
+    },
   };
   disposeHooks.push(() => {
     sharedPortDeclarations.length = 0;
+    checkoutStates = [];
   });
 
   const events: PluginEvents = {
@@ -1905,6 +1914,9 @@ function createFakePluginHostInternal(
       return requestedDrains;
     },
     sharedPortDeclarations,
+    get internal_DO_NOT_USE_checkoutStates() {
+      return checkoutStates;
+    },
     experimental_hostRpcCalls: hostRpcCalls,
     sdk: sdkHarness,
     registrations: {

@@ -99,6 +99,7 @@ export function postCoalescedSystemNotice<State>(
           payload: { kind: "inline" },
           systemNotice: next.notice,
           deliveryMode: "steer-if-supported",
+          background: false,
           coalesce: {
             key: args.coalesceKey,
             state: JSON.stringify(next.state),

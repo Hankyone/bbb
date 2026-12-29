@@ -122,6 +122,37 @@ function requireElement(container: ParentNode, selector: string): Element {
 }
 
 describe("MarkdownPreview", () => {
+  it("copies a quote as plain text without Markdown markers", async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal(
+      "navigator",
+      Object.assign(Object.create(navigator), { clipboard: { writeText } }),
+    );
+    render(
+      <MarkdownPreview
+        content={[
+          "> **Ship** it with `pnpm build`",
+          "> today.",
+          ">",
+          "> - first",
+          "> - second",
+          ">",
+          "> | Name | Size |",
+          "> | --- | --- |",
+          "> | a | 1 |",
+          "",
+          "After the quote.",
+        ].join("\n")}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Copy quote" }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        "Ship it with pnpm build today.\n\nfirst\nsecond\n\nName\tSize\na\t1",
+      ),
+    );
+  });
+
   it("shares one observer and observes content width only for table previews", () => {
     const { notifyResize, observed, observerCount } =
       mockResizeObserverDeliveries();

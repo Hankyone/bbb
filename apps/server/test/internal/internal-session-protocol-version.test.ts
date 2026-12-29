@@ -112,6 +112,85 @@ describe("internal session protocol version", () => {
     }
   });
 
+  it("records why a rejected daemon could not update and clears it once the daemon connects", async () => {
+    const server = await startTestServer();
+    try {
+      const hostId = "host-update-failure";
+      const hostKey = createTestDaemonHostKey({ hostId });
+      upsertHost(server.db, server.hub, { id: hostId, name: "Update Host" });
+      const openSession = (body: Record<string, unknown>) =>
+        fetch(`${server.baseUrl}/internal/session/open`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${hostKey}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            hostId,
+            instanceId: "instance-update-failure",
+            hostName: "Update Host",
+            hasMachineCredential: true,
+            platform: "linux",
+            dataDir: "/tmp/host-update-failure",
+            localApiPort: 38_888,
+            activeThreads: [],
+            openThreadWork: [],
+            undeliveredEventThreadIds: [],
+            loadedEnvironments: [],
+            ...body,
+          }),
+        });
+      const readHost = () =>
+        fetch(`${server.baseUrl}/api/v1/hosts/${hostId}`).then((result) =>
+          result.json(),
+        );
+      const failure =
+        "The new bb host package could not start: Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'node-datachannel'";
+
+      const rejected = await openSession({
+        protocolVersion: HOST_DAEMON_PROTOCOL_VERSION - 1,
+        updateFailure: failure,
+      });
+      expect(rejected.status).toBe(400);
+      await expect(readHost()).resolves.toMatchObject({
+        lastRejectedProtocolVersion: HOST_DAEMON_PROTOCOL_VERSION - 1,
+        lastUpdateFailure: failure,
+      });
+
+      const malformed = await openSession({
+        protocolVersion: HOST_DAEMON_PROTOCOL_VERSION - 1,
+        updateFailure: { unexpected: true },
+      });
+      expect(malformed.status).toBe(400);
+      expect(await malformed.json()).toMatchObject({
+        code: "protocol_version_mismatch",
+      });
+      await expect(readHost()).resolves.toMatchObject({
+        lastUpdateFailure: null,
+      });
+
+      const unavailableFeatures = [
+        {
+          feature: "direct-link",
+          reason: "Cannot find package 'node-datachannel'",
+        },
+      ];
+      const accepted = await openSession({
+        protocolVersion: HOST_DAEMON_PROTOCOL_VERSION,
+        updateFailure: null,
+        unavailableFeatures,
+      });
+      expect(accepted.status).toBe(201);
+      await expect(readHost()).resolves.toMatchObject({
+        lastRejectedProtocolVersion: null,
+        lastUpdateFailure: null,
+        unavailableFeatures,
+      });
+    } finally {
+      await server.close();
+    }
+  });
+
   it("rejects a session open whose protocol version does not match the server", async () => {
     const server = await startTestServer();
     try {
@@ -219,6 +298,8 @@ describe("internal session protocol version", () => {
           turnCommandThreadIds: [],
           undeliveredEventThreadIds: [],
           loadedEnvironments: [],
+          updateFailure: null,
+          unavailableFeatures: [],
           route: null,
         },
       });
@@ -260,6 +341,8 @@ describe("internal session protocol version", () => {
           turnCommandThreadIds: [],
           undeliveredEventThreadIds: [],
           loadedEnvironments: [],
+          updateFailure: null,
+          unavailableFeatures: [],
           route: null,
         },
       });
@@ -283,6 +366,8 @@ describe("internal session protocol version", () => {
           turnCommandThreadIds: [],
           undeliveredEventThreadIds: [],
           loadedEnvironments: [],
+          updateFailure: null,
+          unavailableFeatures: [],
           route: null,
         },
       });
@@ -306,6 +391,8 @@ describe("internal session protocol version", () => {
           turnCommandThreadIds: [],
           undeliveredEventThreadIds: [],
           loadedEnvironments: [],
+          updateFailure: null,
+          unavailableFeatures: [],
           route: null,
         },
       });
@@ -350,6 +437,8 @@ describe("internal session protocol version", () => {
             undeliveredEventThreadIds: [],
             loadedEnvironments: [],
             route: null,
+            updateFailure: null,
+            unavailableFeatures: [],
           },
         });
       const readHost = () =>

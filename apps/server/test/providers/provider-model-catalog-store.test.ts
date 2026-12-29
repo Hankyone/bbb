@@ -61,14 +61,36 @@ function setupCatalogHost(
   const { host, session } = seedHostSession(harness.deps, { id: args.id });
   let answer: ListModelsAnswer = (command) =>
     catalogAnswer(modelList(`${command.providerId}-model`));
+  let accountEmail: string | null = null;
   const connect = (sessionId: string) => {
     const responder = registerHostRpcResponder(harness, {
       hostId: host.id,
       sessionId,
       handle: (request) => {
         switch (request.command.type) {
-          case "provider.health":
-            return healthAnswer("not_installed");
+          case "provider.health": {
+            if (accountEmail === null) return healthAnswer("not_installed");
+            const ready = healthAnswer("ready");
+            return ready.ok
+              ? {
+                  ok: true,
+                  result: {
+                    supported: true,
+                    health: {
+                      status: "ready",
+                      statusMessage: null,
+                      accountEmail,
+                      planLabel: null,
+                      installedVersion: null,
+                      minimumSupportedVersion: null,
+                      canInstall: false,
+                      canUpdate: false,
+                      loginCommand: null,
+                    },
+                  },
+                }
+              : ready;
+          }
           case "provider.list_models":
             return answer(request.command);
           case "provider.installation.run":
@@ -108,6 +130,17 @@ function setupCatalogHost(
     listRequests: connect(session.id),
     setAnswer(next: ListModelsAnswer) {
       answer = next;
+    },
+    setAccount(email: string) {
+      accountEmail = email;
+    },
+    readPassively(providerId: string) {
+      return resolveSystemExecutionOptions(harness.deps, {
+        hostId: host.id,
+        providerId,
+        preferCached: "true",
+        passive: "true",
+      });
     },
     read(providerId: string, environmentId?: string, selectedModel?: string) {
       return resolveSystemExecutionOptions(
@@ -1150,6 +1183,95 @@ describe("provider model catalog store", () => {
           scopeKey: "",
         })?.modelsJson,
       ).toContain("model-two");
+    });
+  });
+
+  it("leaves the agent alone on passive reads until the list is four hours old", async () => {
+    await withTestHarness(async (harness) => {
+      const host = setupCatalogHost(harness, { id: "host-catalog-passive" });
+      await host.read("claude-code");
+
+      host.clock.now += 4 * 60 * MINUTE - 1;
+      expect(modelIds(await host.readPassively("claude-code"))).toEqual([
+        "claude-code-model",
+      ]);
+      await settleTimers();
+      expect(host.listRequests()).toHaveLength(1);
+
+      host.clock.now += 1;
+      await host.readPassively("claude-code");
+      await vi.waitFor(() => expect(host.listRequests()).toHaveLength(2));
+      await settleTimers();
+
+      host.clock.now += MINUTE;
+      await host.readPassively("claude-code");
+      await settleTimers();
+      expect(host.listRequests()).toHaveLength(2);
+      await host.read("claude-code");
+      await vi.waitFor(() => expect(host.listRequests()).toHaveLength(3));
+    });
+  });
+
+  it("recovers on a passive read after the user signs in", async () => {
+    await withTestHarness(async (harness) => {
+      const host = setupCatalogHost(harness, { id: "host-catalog-sign-in" });
+      host.setAnswer(() => errorAnswer("auth_required"));
+      const signedOut = await host.readPassively("claude-code");
+      expect(signedOut.modelLoadError?.code).toBe("auth_required");
+
+      host.setAnswer(() => catalogAnswer(modelList("signed-in")));
+      host.clock.now += 31 * SECOND;
+      expect(modelIds(await host.readPassively("claude-code"))).toEqual([
+        "signed-in",
+      ]);
+    });
+  });
+
+  it("refreshes a recent list on the next passive read after an update or an account change", async () => {
+    await withTestHarness(async (harness) => {
+      const host = setupCatalogHost(harness, { id: "host-catalog-events" });
+      const passiveModels = async () =>
+        modelIds(await host.readPassively("claude-code"));
+      const checkHealth = () =>
+        harness.app.request(
+          `/api/v1/system/providers/state?hostId=${host.hostId}&providerId=claude-code`,
+        );
+      await host.read("claude-code");
+      await settleTimers();
+      const pushes = capturePushes(harness);
+
+      host.setAnswer(() => catalogAnswer(modelList("after-update")));
+      const update = await harness.app.request(
+        `/api/v1/hosts/${host.hostId}/provider-clis/install`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            provider: "claude-code",
+            actionKind: "update",
+          }),
+        },
+      );
+      expect(await update.text()).toContain('"success":true');
+      await vi.waitFor(() => expect(pushes).toContain(host.hostId));
+      await vi.waitFor(async () =>
+        expect(await passiveModels()).toEqual(["after-update"]),
+      );
+
+      host.setAccount("first@example.com");
+      expect((await checkHealth()).status).toBe(200);
+      host.setAnswer(() => catalogAnswer(modelList("second-account")));
+      expect((await checkHealth()).status).toBe(200);
+      await settleTimers();
+      expect(await passiveModels()).toEqual(["after-update"]);
+
+      pushes.length = 0;
+      host.setAccount("second@example.com");
+      expect((await checkHealth()).status).toBe(200);
+      await vi.waitFor(() => expect(pushes).toContain(host.hostId));
+      await vi.waitFor(async () =>
+        expect(await passiveModels()).toEqual(["second-account"]),
+      );
     });
   });
 

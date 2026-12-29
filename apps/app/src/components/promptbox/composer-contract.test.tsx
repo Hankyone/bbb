@@ -98,6 +98,10 @@ vi.mock("@/components/ui/bottom-anchored-scroll-body.js", () => ({
   }),
 }));
 
+vi.mock("@/hooks/useThreadInputAvailability", () => ({
+  useThreadInputAvailability: () => null,
+}));
+
 vi.mock("@/components/promptbox/ExecutionControls", () => ({
   ExecutionControls: () => null,
 }));

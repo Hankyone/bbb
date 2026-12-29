@@ -475,6 +475,16 @@ describe("desktop auto-update service", () => {
     expect(updater.checkForUpdatesCalls).toBe(0);
     expect(updater.autoDownload).toBeNull();
   });
+
+  it("never auto-installs official releases over a private build", () => {
+    expect(
+      shouldEnableDesktopAutoUpdate({
+        env: { BB_DESKTOP_AUTO_UPDATE: "1" },
+        isPackaged: true,
+        privateBuild: true,
+      }),
+    ).toBe(false);
+  });
 });
 
 describe("native installer acceptance", () => {

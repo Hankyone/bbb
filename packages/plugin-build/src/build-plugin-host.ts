@@ -15,7 +15,7 @@ import {
   isPluginSdkImportProvided,
   PLUGIN_SDK_HOST_FALLBACK_SPECIFIER,
 } from "./plugin-sdk-runtime.js";
-import { renameIntoPlace } from "./rename-into-place.js";
+import { renameIntoPlace } from "@bb/process-utils";
 import { createPluginArtifactMeta } from "./plugin-artifact-meta.js";
 import { zodLocaleStubPlugin } from "./zod-locale-stub.mjs";
 import { zodResolutionPlugin } from "./zod-resolution.js";

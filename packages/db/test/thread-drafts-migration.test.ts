@@ -10,36 +10,12 @@ import {
   noopNotifier,
 } from "../src/index.js";
 import {
-  dropPluginEnabledFollowsDefaultColumn,
-  rewindPluginSourceInstalls,
-  dropIdleLifecycleIndexes,
-  rewindThreadPruningWork,
-  dropMarketplaceSourceGitSubdirectoryColumn,
-  dropThreadParentNotificationsColumn,
-  dropQueuedMessageDeliveryColumns,
-  dropPluginFailureLabelColumns,
-  dropAccessCredentialsTable,
+  dropColumnsAddedByLaterMigrations,
   dropUsersSchema,
-  dropPluginMarketplaceEnabledColumn,
-  rewindMachineTeardownRecoveryColumns,
-  dropEnvironmentHoldColumns,
-  dropForkHistoryCopyIndex,
-  dropQueuedMessageRecheckAtColumn,
-  dropProjectFolderSchema,
-  dropThreadSearchOrderIndex,
-  rewindThreadFailureKindColumn,
-  rewindHostOwnerThreadColumn,
-  rewindHostMachineKindColumns,
-  rewindThreadPurgeStartedColumn,
-  dropQueuedMessageSourcesAndCompactFirstColumns,
-  dropThreadRunStateTables,
-  dropServerAccessRouteTables,
-  dropThreadStatusChangedAtColumn,
-  dropQueuedMessageEditHeldUntilColumn,
 } from "./helpers/rewind.js";
-
 import { getOwnerUserId } from "../src/data/users.js";
-const THREAD_DRAFTS_MIGRATION_TIMESTAMP = 1790322211064;
+
+const THREAD_DRAFTS_MIGRATION_TIMESTAMP = 1791041423115;
 const originalMigration = readFileSync(
   new URL("./fixtures/0132_thread_drafts_original.sql", import.meta.url),
   "utf8",
@@ -73,6 +49,7 @@ it.each([false, true])(
         pluginId: string | null,
       ) =>
         createQueuedThreadMessage(db, noopNotifier, {
+          background: false,
           senderUserId: null,
           threadId,
           content,
@@ -139,31 +116,7 @@ it.each([false, true])(
         .all();
       expect(queueBefore).toHaveLength(alreadyMigrated ? 2 : 5);
 
-      dropIdleLifecycleIndexes(db);
-      rewindThreadPruningWork(db);
-      rewindPluginSourceInstalls(db);
-      dropPluginEnabledFollowsDefaultColumn(db);
-      dropQueuedMessageEditHeldUntilColumn(db);
-      dropMarketplaceSourceGitSubdirectoryColumn(db);
-      dropThreadParentNotificationsColumn(db);
-      dropQueuedMessageDeliveryColumns(db);
-      dropThreadStatusChangedAtColumn(db);
-      dropThreadRunStateTables(db);
-      dropServerAccessRouteTables(db);
-      dropPluginFailureLabelColumns(db);
-      rewindMachineTeardownRecoveryColumns(db);
-      dropAccessCredentialsTable(db);
-      dropPluginMarketplaceEnabledColumn(db);
-      dropQueuedMessageRecheckAtColumn(db);
-      dropProjectFolderSchema(db);
-      dropForkHistoryCopyIndex(db);
-      dropEnvironmentHoldColumns(db);
-      dropThreadSearchOrderIndex(db);
-      rewindThreadFailureKindColumn(db);
-      rewindHostOwnerThreadColumn(db);
-      rewindHostMachineKindColumns(db);
-      rewindThreadPurgeStartedColumn(db);
-      dropQueuedMessageSourcesAndCompactFirstColumns(db);
+      dropColumnsAddedByLaterMigrations(db);
       migrate(db);
       migrate(db);
 

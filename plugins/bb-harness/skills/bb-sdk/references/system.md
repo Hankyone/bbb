@@ -1,6 +1,6 @@
 # bb SDK: system
 
-36 methods of `system`: the server's settings, version and health.
+39 methods of `system`: the server's settings, version and health.
 Call one from a script with `await tools.bb({ method, args })`. Never pass `signal`.
 Generated from the SDK's types by `scripts/generate-sdk-catalog.mjs`; do not edit.
 
@@ -25,7 +25,7 @@ Returns: `{ activity: { phase: "idle"; } | { output: string[]; phase: "preparing
 }
 ```
 
-Returns: `{ selections: { "thread-title": { mode: "automatic"; } | { mode: "off"; } | { mode: "service"; pluginId: string; serviceId: string; }; "commit-message": { mode: "automatic"; } | { mode: "off"; } | { mode: "service"; pluginId: string; serviceId: string; }; voice: { mode: "automatic"; } | { mode: "of…`
+Returns: `{ selections: { "thread-title": { mode: "automatic"; } | { mode: "off"; } | { mode: "service"; pluginId: string; serviceId: string; }; "thread-retitle": { mode: "automatic"; } | { mode: "off"; } | { mode: "service"; pluginId: string; serviceId: string; }; "commit-message": { mode: "automatic"; } | …`
 
 ## system.applyAppUpdate
 
@@ -105,6 +105,7 @@ Returns: `{ builtInGit: { status: "logged in" | "not logged in" | "overridden" |
 {
   environmentId?: string;
   hostId?: string;
+  passive?: boolean;
   preferCached?: boolean;
   projectId?: string;
   providerId?: string;
@@ -112,7 +113,7 @@ Returns: `{ builtInGit: { status: "logged in" | "not logged in" | "overridden" |
 }
 ```
 
-Returns: `{ providers: { id: string; pluginId: string; displayName: string; logoUrl: string | null; maintenance: { health: boolean; usage: boolean; installation: boolean; }; capabilities: { supportsThreadArchive: boolean; supportsThreadRename: boolean; supportsServiceTier: boolean; supportsNativeUserQuestion…`
+Returns: `{ providers: { id: string; pluginId: string; displayName: string; logoUrl: string | null; maintenance: { health: boolean; usage: boolean; installation: boolean; }; capabilities: { supportsThreadArchive: boolean; supportsThreadRename: boolean; supportsCommandBackground: boolean; supportsServiceTier:…`
 
 ## system.experimental_cancelScheduledAppUpdate
 
@@ -136,6 +137,18 @@ Returns: `{ installedPath: string | null; onPath: boolean; shadowedBy: { path: s
 Takes no arguments.
 
 Returns: `{ installedPath: string | null; onPath: boolean; shadowedBy: { path: string; source: "machine" | "other" | "npm"; } | null; supported: boolean; }`
+
+## system.experimental_privateBuildUpdateDraft
+
+`args`:
+
+```ts
+{
+  version: string;
+}
+```
+
+Returns: `{ projectId: string; projectName: string; version: string; prompt: string; }`
 
 ## system.experimental_recordTelemetryEvent
 
@@ -306,6 +319,19 @@ Returns: `{ activity: { phase: "idle"; } | { output: string[]; phase: "preparing
 
 Returns: `{ results: ({ ok: true; hostId: string; hostName: string; installations: { name: string; path: string; }[]; } | { ok: false; hostId: string; hostName: string; errorMessage: string; })[]; }`
 
+## system.installPrivateBuild
+
+`args`:
+
+```ts
+{
+  hostId?: string;
+  installId: string;
+}
+```
+
+Returns: `{ started: true; }`
+
 ## system.machineEnvironment
 
 Takes no arguments.
@@ -323,6 +349,17 @@ Returns: `{ ios: string; android: string; }`
 Takes no arguments.
 
 Returns: `SystemMobileAppReleasesResponse`
+
+## system.privateBuild
+
+`args` (optional):
+
+```ts
+{
+}
+```
+
+Returns: `{ state: "ready" | "none" | "building"; version: string | null; builtAt: number | null; commit: string | null; baseCommit: string | null; changelog: string[]; updateProjectId: string | null; install: { id: string; version: string; phase: "failed" | "done" | "starting" | "stopping" | "plugins" | "re…`
 
 ## system.providerStates
 
@@ -383,11 +420,11 @@ Returns: `{ builtInGit: { status: "logged in" | "not logged in" | "overridden" |
     pluginId: string;
     serviceId: string;
   };
-  task: "commit-message" | "thread-title" | "voice";
+  task: "commit-message" | "thread-retitle" | "thread-title" | "voice";
 }
 ```
 
-Returns: `{ selections: { "thread-title": { mode: "automatic"; } | { mode: "off"; } | { mode: "service"; pluginId: string; serviceId: string; }; "commit-message": { mode: "automatic"; } | { mode: "off"; } | { mode: "service"; pluginId: string; serviceId: string; }; voice: { mode: "automatic"; } | { mode: "of…`
+Returns: `{ selections: { "thread-title": { mode: "automatic"; } | { mode: "off"; } | { mode: "service"; pluginId: string; serviceId: string; }; "thread-retitle": { mode: "automatic"; } | { mode: "off"; } | { mode: "service"; pluginId: string; serviceId: string; }; "commit-message": { mode: "automatic"; } | …`
 
 ## system.setMachineEnvironmentVariable
 
@@ -409,7 +446,7 @@ Returns: `{ builtInGit: { status: "logged in" | "not logged in" | "overridden" |
 
 ```ts
 {
-  task: "commit-message" | "thread-title";
+  task: "commit-message" | "thread-retitle" | "thread-title";
 }
 ```
 
@@ -593,9 +630,17 @@ Returns: `{ [x: string]: { [x: string]: unknown; status: "ok"; accountEmail: str
 }
 ```
 
-Returns: `{ currentCommit: string | null; installKind: "source" | "desktop" | "npm" | null; currentVersion: string; latestVersion: string | null; source: "npm"; updateAvailable: boolean; isDevelopment: boolean; upgradeCommand: string; }`
+Returns: `{ currentCommit: string | null; installKind: "source" | "desktop" | "npm" | null; currentVersion: string; releaseTag: string | null; latestVersion: string | null; source: "npm"; updateAvailable: boolean; isDevelopment: boolean; upgradeCommand: string; }`
 
 ## Types named above
+
+### ExperimentalSystemPrivateBuildUpdateDraftArgs
+
+```ts
+{
+  version: string;
+}
+```
 
 ### SystemAiServicesArgs
 
@@ -647,10 +692,18 @@ Returns: `{ currentCommit: string | null; installKind: "source" | "desktop" | "n
 {
   environmentId?: string;
   hostId?: string;
+  passive?: boolean;
   preferCached?: boolean;
   projectId?: string;
   providerId?: string;
   selectedModel?: string;
+}
+```
+
+### SystemPrivateBuildArgs
+
+```ts
+{
 }
 ```
 

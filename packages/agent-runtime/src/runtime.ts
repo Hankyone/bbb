@@ -209,6 +209,9 @@ type ProviderProcess = RuntimeProviderProcess;
 
 const threadGoalClearResultSchema = z.object({ cleared: z.boolean() }).strict();
 const THREAD_GOAL_CLEAR_EVENT_TIMEOUT_MS = 5_000;
+const threadCommandsBackgroundResultSchema = z
+  .object({ backgrounded: z.number().int().nonnegative() })
+  .passthrough();
 const PREPARED_THREAD_REWIND_TTL_MS = 5 * 60_000;
 const PREPARED_THREAD_REWIND_RETRY_MS = 30_000;
 
@@ -2572,6 +2575,35 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       });
     },
 
+    async backgroundThreadCommands({ threadId }) {
+      if (!threadRuntimeConfigs.has(threadId)) {
+        return { backgrounded: 0 };
+      }
+      return runThreadOperation({
+        threadId,
+        work: async () => {
+          const pid = threadIdentityRegistry.resolveProviderForThread(threadId);
+          const proc = requireProviderProcessForThread(threadId);
+          const plan = proc.adapter.buildCommandPlan({
+            type: "thread/commands/background",
+            threadId,
+            providerThreadId: requireProviderThreadId(threadId),
+          });
+          if (plan.kind !== "request") {
+            throw new Error(
+              `Provider "${pid}" cannot move commands to the background.`,
+            );
+          }
+          const result = await sendCommand({
+            proc,
+            message: plan,
+            resultSchema: threadCommandsBackgroundResultSchema,
+          });
+          return { backgrounded: result.backgrounded };
+        },
+      });
+    },
+
     async stopBackgroundTask({ threadId, itemId }) {
       return runThreadOperation({
         threadId,
@@ -2881,9 +2913,14 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       return threadIdentityRegistry.getProviderSession(threadId);
     },
 
-    async reapIdleProviderSessions({ idleForMs, nowMs, runThreadExclusive }) {
+    async reapIdleProviderSessions({
+      idleForMs,
+      nowMs,
+      runThreadExclusive,
+      threadIds,
+    }) {
       const reapedSessions: ReapedIdleProviderSession[] = [];
-      for (const threadId of [...threadRuntimeConfigs.keys()]) {
+      for (const threadId of threadIds ?? [...threadRuntimeConfigs.keys()]) {
         const release = async (): Promise<ReapedIdleProviderSession | null> => {
           const candidate = findReapableIdleProviderSession({
             idleForMs,

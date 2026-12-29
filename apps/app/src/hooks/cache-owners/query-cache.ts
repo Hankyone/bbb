@@ -1,7 +1,9 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import type {
   Thread,
+  ThreadExecutionState,
   ThreadListEntry,
+  ThreadRuntimeState,
   ThreadStatusChangeMetadata,
 } from "@bb/domain";
 import {
@@ -29,7 +31,7 @@ import {
   type ArchivedThreadsListFilters,
   type ThreadListQueryFilters,
 } from "../queries/query-keys";
-import { patchThreadEntity } from "./thread-entity-store";
+import { getThreadEntity, patchThreadEntity } from "./thread-entity-store";
 
 type TimelineRowsUpdater = (
   rows: readonly TimelineRow[],
@@ -600,6 +602,54 @@ export function updateCachedThreadStatusState(
     { status, runtime, latestAttentionAt, updatedAt },
     updatedAt,
   );
+}
+
+const PHASES_SHOWING_ELAPSED_TIME: ReadonlySet<ThreadExecutionState["phase"]> =
+  new Set(["waiting", "retrying", "compacting"]);
+
+function sameExecutionState(
+  current: ThreadExecutionState | undefined,
+  next: ThreadExecutionState | null,
+): boolean {
+  if (current === undefined || next === null) {
+    return current === undefined && next === null;
+  }
+  return (
+    current.phase === next.phase &&
+    (current.startedAt === next.startedAt ||
+      !PHASES_SHOWING_ELAPSED_TIME.has(next.phase)) &&
+    current.detail === next.detail &&
+    current.attempt === next.attempt &&
+    current.maxAttempts === next.maxAttempts &&
+    current.retryAt === next.retryAt &&
+    current.compactionStartedAt === next.compactionStartedAt
+  );
+}
+
+function withExecutionState<T extends { runtime: ThreadRuntimeState }>(
+  thread: T,
+  execution: ThreadExecutionState | null,
+): T {
+  if (sameExecutionState(thread.runtime.execution, execution)) {
+    return thread;
+  }
+  const { execution: _previous, ...runtime } = thread.runtime;
+  return {
+    ...thread,
+    runtime: execution === null ? runtime : { ...runtime, execution },
+  };
+}
+
+export function updateCachedThreadExecutionState(
+  queryClient: QueryClient,
+  threadId: string,
+  execution: ThreadExecutionState | null,
+): void {
+  const runtime = getThreadEntity(queryClient, threadId)?.thread.runtime;
+  if (runtime === undefined) return;
+  const next = withExecutionState({ runtime }, execution).runtime;
+  if (next === runtime) return;
+  patchThreadEntity(queryClient, threadId, { runtime: next });
 }
 
 export function getFetchingThreadListQueryKeys(

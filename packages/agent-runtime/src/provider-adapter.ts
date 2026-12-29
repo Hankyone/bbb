@@ -133,6 +133,11 @@ export type AdapterCommand =
       providerThreadId: string;
     }
   | {
+      type: "thread/commands/background";
+      threadId: string;
+      providerThreadId: string;
+    }
+  | {
       type: "thread/backgroundTask/stop";
       threadId: string;
       providerThreadId: string;

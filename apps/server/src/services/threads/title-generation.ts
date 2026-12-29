@@ -332,6 +332,7 @@ export async function generateThreadMetadataWithOutcome(
     label: "Thread title generation",
     log: { threadId: args.threadId },
     prompt,
+    quality: "fast",
   });
   if (!outcome.ok) {
     return complete(
@@ -357,7 +358,11 @@ export function applyGeneratedThreadTitle(
   }
 
   const currentThread = getThread(deps.db, args.threadId);
-  if (!currentThread || currentThread.title) {
+  if (
+    !currentThread ||
+    currentThread.deletedAt !== null ||
+    currentThread.title
+  ) {
     return false;
   }
 
@@ -452,6 +457,7 @@ export async function regenerateThreadTitle(
     label: "Thread title regeneration",
     log: { threadId: args.thread.id },
     prompt,
+    quality: "fast",
   });
   if (!outcome.ok) {
     throw titleRegenerationError(outcome.reason, outcome.message);

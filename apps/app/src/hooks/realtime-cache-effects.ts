@@ -19,6 +19,7 @@ import {
   invalidateRealtimeQueriesFetchedBeforeInitialConnect,
   refetchErroredRealtimeQueriesOnInitialConnect,
 } from "./cache-owners/system-cache-effects";
+import { THREAD_EXECUTION_EVENT_TYPES } from "@bb/thread-view";
 import { createBufferedEnvironmentInvalidator } from "./buffered-environment-invalidator";
 import {
   isDocumentVisible,
@@ -145,6 +146,12 @@ function mergeThreadChangeMetadata({
   const statusChange = statusChanged
     ? next.statusChange
     : (next.statusChange ?? current?.statusChange);
+  const execution =
+    next.execution !== undefined
+      ? next.execution
+      : next.eventTypes?.some((type) => THREAD_EXECUTION_EVENT_TYPES.has(type))
+        ? undefined
+        : current?.execution;
   const metadata: ThreadChangeMetadata = {};
   const sequences = [current?.timelineSequence, next.timelineSequence].filter(
     (sequence): sequence is number => sequence !== undefined,
@@ -166,6 +173,9 @@ function mergeThreadChangeMetadata({
   }
   if (statusChange !== undefined) {
     metadata.statusChange = statusChange;
+  }
+  if (execution !== undefined) {
+    metadata.execution = execution;
   }
   return metadata;
 }
@@ -209,6 +219,7 @@ function flushThreadInvalidations(
       context: {
         backgroundActivityChanged: undefined,
         eventTypes: undefined,
+        execution: undefined,
         timelineSequence: undefined,
         flushOnce,
         hasPendingInteraction: undefined,
@@ -228,6 +239,7 @@ function flushThreadInvalidations(
         context: {
           backgroundActivityChanged: metadata?.backgroundActivityChanged,
           eventTypes: metadata?.eventTypes,
+          execution: metadata?.execution,
           timelineSequence: metadata?.timelineSequence,
           flushOnce,
           hasPendingInteraction: metadata?.hasPendingInteraction,
@@ -270,6 +282,7 @@ function applyImmediateThreadChanges({
       context: {
         backgroundActivityChanged: merged?.backgroundActivityChanged,
         eventTypes: merged?.eventTypes,
+        execution: merged?.execution,
         timelineSequence: merged?.timelineSequence,
         flushOnce,
         hasPendingInteraction: merged?.hasPendingInteraction,
@@ -553,6 +566,7 @@ export function createRealtimeCacheEffects({
         catchUpTags(pluginTagScope(target.pluginId), null);
         return;
       case "thread-timeline":
+      case "thread-input":
       case "thread-list":
       case "project-list":
       case "project-detail":
@@ -617,6 +631,7 @@ export function createRealtimeCacheEffects({
         case "thread": {
           if (message.id) {
             applyRealtimeThreadPatches(message.changes, {
+              execution: message.metadata?.execution,
               hasPendingInteraction: message.metadata?.hasPendingInteraction,
               queryClient,
               statusChange: message.metadata?.statusChange,

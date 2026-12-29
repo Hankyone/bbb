@@ -230,6 +230,70 @@ describe("RemotePathBrowser new folder", () => {
 });
 
 describe("RemotePathBrowser entry list", () => {
+  it("filters to matching folders and hides files while filtering", async () => {
+    directory.mockResolvedValue({
+      directory: "/home/me",
+      parent: "/home",
+      entries: [
+        { kind: "directory" as const, name: "repo", path: "/home/me/repo" },
+        {
+          kind: "directory" as const,
+          name: "notes",
+          path: "/home/me/notes",
+        },
+        { kind: "file" as const, name: "repo.txt", path: "/home/me/repo.txt" },
+      ],
+      roots: [],
+    });
+    const { wrapper: Wrapper } = createQueryClientTestHarness();
+
+    render(
+      <Wrapper>
+        <RemotePathBrowser
+          hostId="host_atum"
+          allowCreateFolder={false}
+          onDirectoryChange={vi.fn()}
+        />
+      </Wrapper>,
+    );
+
+    await screen.findByText("repo");
+    expect(screen.getByText("repo.txt")).toBeTruthy();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Filter folders" }), {
+      target: { value: "rep" },
+    });
+
+    expect(screen.getByText("repo")).toBeTruthy();
+    expect(screen.queryByText("notes")).toBeNull();
+    expect(screen.queryByText("repo.txt")).toBeNull();
+  });
+
+  it("shows an empty state when no folder matches", async () => {
+    directory.mockResolvedValue(listing("/home/me", ["repo"]));
+    const { wrapper: Wrapper } = createQueryClientTestHarness();
+
+    render(
+      <Wrapper>
+        <RemotePathBrowser
+          hostId="host_atum"
+          allowCreateFolder={false}
+          onDirectoryChange={vi.fn()}
+        />
+      </Wrapper>,
+    );
+
+    await screen.findByText("repo");
+    fireEvent.change(screen.getByRole("textbox", { name: "Filter folders" }), {
+      target: { value: "zzz" },
+    });
+
+    expect(screen.getByText("No matching folders.")).toBeTruthy();
+    expect(screen.queryByText("repo")).toBeNull();
+  });
+});
+
+describe("RemotePathBrowser entry virtualization", () => {
   it("returns to the top when browsing into another large directory", async () => {
     const names = Array.from(
       { length: 4999 },

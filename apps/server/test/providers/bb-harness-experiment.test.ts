@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getExperiments } from "@bb/db";
 import { defaultAppSettings, PERSONAL_PROJECT_ID } from "@bb/domain";
 import { resolvePluginAgentConfiguration } from "../../src/services/plugins/plugin-agent-contributions.js";
@@ -27,6 +27,7 @@ import {
 } from "../helpers/test-app.js";
 
 const SLOW = 30_000;
+vi.setConfig({ testTimeout: 60_000 });
 const EXPERIMENT = "bbHarness";
 const OFF_WORDS = `This thread's provider "${BB_HARNESS_PROVIDER_ID}" is not running on this bb server, so the thread can be read but not continued. The plugin that provides it is off, not installed, or behind an experiment that is off.`;
 

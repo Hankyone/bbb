@@ -107,6 +107,7 @@ provider-recordings/raw/
 .builtin-host-test-*/
 
 /plugins/.bundled-stage-*/
+/customizations/plugins/.bundled-stage-*/
 /plugins/*/.bundled-runtime/
 
 .ci-health/

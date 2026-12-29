@@ -8,6 +8,8 @@ import {
   automationRunsInputSchema,
   automationsOverviewResponseSchema,
   createAutomationInputSchema,
+  dismissAutomationInputSchema,
+  failingAutomationsResponseSchema,
   listAutomationsInputSchema,
   projectAutomationInputSchema,
   runAutomationInputSchema,
@@ -26,6 +28,15 @@ export const Automations = defineService(
     overview: method({
       alias: "automations_overview",
       output: automationsOverviewResponseSchema,
+    }),
+    failing: method({
+      alias: "automations_failing",
+      output: failingAutomationsResponseSchema,
+    }),
+    dismiss: method({
+      alias: "automations_dismiss",
+      input: dismissAutomationInputSchema,
+      output: v.strictObject({ dismissed: v.boolean() }),
     }),
     list: method({
       alias: "automations_list",

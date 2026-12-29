@@ -338,6 +338,34 @@ export class PoolOperations {
     return { ...token, hostName: host.name };
   }
 
+  async setPreferredAccount(
+    threadId: string,
+    selector: string | null,
+  ): Promise<{ threadId: string; accountId: string | null }> {
+    let accountId: string | null = null;
+    if (selector !== null) {
+      const claude = (await this.accounts.list()).filter(
+        (account) => account.provider === "claude",
+      );
+      const matches = claude.filter(
+        (account) =>
+          account.id === selector ||
+          account.label === selector ||
+          account.email === selector,
+      );
+      if (matches.length !== 1) {
+        throw new Error(
+          matches.length === 0
+            ? `Claude account ${selector} does not exist.`
+            : `Claude account ${selector} matches more than one account; use its id.`,
+        );
+      }
+      accountId = matches[0]?.id ?? null;
+    }
+    await this.routing.setPreferredAccount(threadId, accountId);
+    return { threadId, accountId };
+  }
+
   async setBypass(
     threadId: string,
     bypassed: boolean,

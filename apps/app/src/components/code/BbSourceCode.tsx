@@ -2,6 +2,7 @@ import { SourceLoadingSkeleton } from "@/components/code/code-loading-skeletons"
 import {
   type CSSProperties,
   type ReactNode,
+  type UIEvent,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -273,7 +274,6 @@ function BbSourceCode({
   const [workerPoolStats, setWorkerPoolStats] =
     useState<SourceCodeWorkerPoolStats | null>(null);
   const [workerPoolVersion, setWorkerPoolVersion] = useState(0);
-  const fileIdentity = fileCacheKey;
   const truncation = useMemo(() => truncateSourceCode(content), [content]);
   const [fullFileRequestedFor, setFullFileRequestedFor] = useState<
     string | null
@@ -334,7 +334,7 @@ function BbSourceCode({
     : null;
   const showsFullFile =
     truncation === null ||
-    fullFileRequestedFor === fileIdentity ||
+    fullFileRequestedFor === path ||
     (targetLineNumber !== null &&
       targetLineNumber > truncation.renderedLineCount);
   const renderedFile = useMemo<PierreFileContents>(() => {
@@ -351,30 +351,27 @@ function BbSourceCode({
     showsFullFile || truncation === null
       ? fileCacheKey
       : `${fileCacheKey}:head`;
-  const pendingViewportScrollTopRef = useRef<number | null>(null);
-  const handleLoadFullFile = () => {
-    const viewport =
-      containerRef.current === null
-        ? null
-        : findVirtualizedViewport(containerRef.current);
-    pendingViewportScrollTopRef.current = viewport?.scrollTop ?? null;
-    setFullFileRequestedFor(fileIdentity);
+  const viewportPlaceRef = useRef<ViewportPlace | null>(null);
+  const shownTargetRef = useRef<ShownTarget | null>(null);
+  const handleScrollCapture = (event: UIEvent<HTMLDivElement>) => {
+    const viewport = findVirtualizedViewport(event.currentTarget);
+    if (viewport === null || event.target !== viewport) return;
+    viewportPlaceRef.current = { path, scrollTop: viewport.scrollTop };
   };
   useLayoutEffect(() => {
-    const scrollTop = pendingViewportScrollTopRef.current;
-    if (scrollTop === null) return;
-    pendingViewportScrollTopRef.current = null;
+    const place = viewportPlaceRef.current;
     const viewport =
       containerRef.current === null
         ? null
         : findVirtualizedViewport(containerRef.current);
-    if (viewport === null) return;
+    if (place === null || place.path !== path || viewport === null) return;
+    const { scrollTop } = place;
     viewport.scrollTop = scrollTop;
     const frame = window.requestAnimationFrame(() => {
       viewport.scrollTop = scrollTop;
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [renderedFileMountKey]);
+  }, [path, renderedFileMountKey]);
 
   if (!workerPool && workerPoolStats !== null) {
     setWorkerPoolStats(null);
@@ -429,6 +426,19 @@ function BbSourceCode({
     const cleanupContainer = containerRef.current;
     let animationFrame: number | null = null;
     let attempts = 0;
+    const shownTarget = shownTargetRef.current;
+    const keepsPlace =
+      shownTarget !== null &&
+      shownTarget.path === path &&
+      shownTarget.lineNumber === targetLineNumber &&
+      shownTarget.mountKey !== renderedFileMountKey;
+    if (!keepsPlace) {
+      shownTargetRef.current = {
+        path,
+        lineNumber: targetLineNumber,
+        mountKey: renderedFileMountKey,
+      };
+    }
 
     function scheduleRetry() {
       animationFrame = window.requestAnimationFrame(scrollToLine);
@@ -444,10 +454,12 @@ function BbSourceCode({
       if (line) {
         line.setAttribute("data-bb-source-code-target-line", "");
         line.setAttribute("data-selected-line", "single");
+        if (keepsPlace) return;
         scrollTargetLine(container, line);
         return;
       }
 
+      if (keepsPlace) return;
       approachVirtualizedTargetLine(container, targetLineNumber);
       attempts += 1;
       if (attempts < TARGET_LINE_MAX_ATTEMPTS) {
@@ -465,6 +477,7 @@ function BbSourceCode({
       }
     };
   }, [
+    path,
     highlightedLines,
     renderedFile.contents,
     renderedFile.name,
@@ -484,6 +497,7 @@ function BbSourceCode({
       className={cn("flex min-h-0 flex-1 flex-col", className)}
       style={SOURCE_VIEW_STYLE}
       data-bb-source-code-line-number={targetLineNumber ?? undefined}
+      onScrollCapture={handleScrollCapture}
       onPointerDownCapture={lineSelectionActions.onPointerDownCapture}
       onPointerMoveCapture={lineSelectionActions.onPointerMoveCapture}
       onPointerUpCapture={lineSelectionActions.onPointerUpCapture}
@@ -501,7 +515,7 @@ function BbSourceCode({
           {truncation !== null && !showsFullFile ? (
             <SourceCodeTruncationNotice
               truncation={truncation}
-              onLoadFullFile={handleLoadFullFile}
+              onLoadFullFile={() => setFullFileRequestedFor(path)}
             />
           ) : null}
         </SourceCodeViewport>
@@ -509,6 +523,17 @@ function BbSourceCode({
       {lineSelectionActions.menu}
     </div>
   );
+}
+
+interface ViewportPlace {
+  path: string;
+  scrollTop: number;
+}
+
+interface ShownTarget {
+  path: string;
+  lineNumber: number | null;
+  mountKey: string;
 }
 
 interface WorkerPoolRender {

@@ -1226,6 +1226,38 @@ export function AccountPoolSettings() {
                 }
               />
             </CardRow>
+            <CardRow dimmed={proxying}>
+              <SettingsWithControl
+                label="Prefer primary Claude account"
+                description="New Claude sessions use the first available account. Existing sessions reconsider after compaction."
+              >
+                <Switch
+                  aria-label="Prefer primary Claude account"
+                  disabled={
+                    config === null || pending.has("config-claudeRoutingMode")
+                  }
+                  checked={switchValue(
+                    "config-claudeRoutingMode",
+                    config?.claudeRoutingMode === "primary",
+                  )}
+                  onCheckedChange={(enabled) =>
+                    void run(
+                      "config-claudeRoutingMode",
+                      async () => {
+                        applyConfig(
+                          await pool.setConfig({
+                            claudeRoutingMode: enabled
+                              ? "primary"
+                              : "sequential",
+                          }),
+                        );
+                      },
+                      enabled,
+                    )
+                  }
+                />
+              </SettingsWithControl>
+            </CardRow>
           </div>
           <div
             className={cn("pt-3", proxying && "opacity-50")}

@@ -26,6 +26,7 @@ import {
   makeEnvironment,
   makeThreadListEntry,
 } from "@bb/test-helpers/domain-fixtures";
+import { RouteNavigationProvider } from "@/components/ui/app-route-anchor";
 import { CompactViewportOverrideProvider } from "@bb/shared-ui/hooks/use-compact-viewport";
 import { appToast } from "@/components/ui/app-toast";
 import {
@@ -326,13 +327,17 @@ function renderSurface(
     <QueryClientProvider client={queryClient}>
       <Provider store={store}>
         <MemoryRouter initialEntries={[route]}>
-          <CompactViewportOverrideProvider isCompactViewport={surface.compact}>
-            <ThreadActionCollectors
-              coreRegistrations={CORE_THREAD_ACTIONS}
-              requestRename={defaultRequestRename}
-            />
-            {surface.render(options)}
-          </CompactViewportOverrideProvider>
+          <RouteNavigationProvider>
+            <CompactViewportOverrideProvider
+              isCompactViewport={surface.compact}
+            >
+              <ThreadActionCollectors
+                coreRegistrations={CORE_THREAD_ACTIONS}
+                requestRename={defaultRequestRename}
+              />
+              {surface.render(options)}
+            </CompactViewportOverrideProvider>
+          </RouteNavigationProvider>
         </MemoryRouter>
       </Provider>
     </QueryClientProvider>,

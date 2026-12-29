@@ -159,6 +159,7 @@ import {
   readPluginSettingsValues,
   writePluginSettingsUpdate,
 } from "./plugin-settings.js";
+import { checkoutStatesSchema } from "../projects/project-host-ranking.js";
 
 export type {
   BbPluginApi,
@@ -611,6 +612,7 @@ export function createPluginApi(options: {
     ports: readonly number[],
   ) => readonly number[];
   declareSharedPorts: PluginHosts["declareSharedPorts"];
+  setCheckoutStates: PluginHosts["internal_DO_NOT_USE_setCheckoutStates"];
   replaceDeclaredSharedPorts: (
     declarations: readonly {
       hostId: string;
@@ -658,6 +660,7 @@ export function createPluginApi(options: {
     ensureSharedPortTunnel,
     validateSharedPortDeclaration,
     declareSharedPorts,
+    setCheckoutStates,
     replaceDeclaredSharedPorts,
     callPluginHost,
     registerProvider,
@@ -1268,6 +1271,10 @@ export function createPluginApi(options: {
           validateSharedPortDeclaration(hostId, ports),
         );
       }
+    },
+    internal_DO_NOT_USE_setCheckoutStates(states) {
+      assertLive();
+      setCheckoutStates(checkoutStatesSchema.parse(states));
     },
   };
   const events: PluginEvents = {

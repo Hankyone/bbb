@@ -39,6 +39,7 @@ import type { CodexDeviceLogin } from "./codex-device-login.js";
 const DESCRIPTION = [
   "accountSelection decides where new conversations and failovers go. stay (the default) keeps the current account until it nears the switch threshold or fails, then moves down the list in priority order and does not go back when earlier accounts recover. first always starts on the first eligible account in priority order. spread starts on the eligible account with the fewest conversations from the last hour, then the most weekly quota left relative to the time until it resets. expiring-first starts on the eligible account whose longest limit window resets soonest; unknown resets sort last. Ties keep the list order. Except with stay, an account that just failed with a server error or connection failure goes last for one minute. Active marks the account new conversations start on; with spread, every account they are spread across.",
   "switchThreshold is a preference, not a cutoff: new conversations go to accounts below it first, existing conversations keep their account past it, and accounts at or above it keep serving until the provider refuses them. Status shows exhausted only for an account the provider refused.",
+  "claudeRoutingMode=primary prefers the first available Claude account for new sessions and after successful compaction.",
   "When this bb server runs inside another bb server's thread, parent proxy routes its pooled traffic through that parent; isolate neutralises the inherited routing.",
   "Reorder includes every account for the provider and changes the next failover sequence; existing conversations stay pinned.",
 ].join("\n");
@@ -187,6 +188,7 @@ function formatConfig(config: AccountPoolConfig): string {
     `codexUpstreamBaseUrl: ${config.codexUpstreamBaseUrl}`,
     `switchThreshold: ${config.switchThreshold}`,
     `accountSelection: ${config.accountSelection}`,
+    `claudeRoutingMode: ${config.claudeRoutingMode}`,
     `parentMode: ${config.parentMode}`,
   ].join("\n");
 }
@@ -228,8 +230,11 @@ function parseConfigUpdate(
   if (key === "parentMode") {
     return accountPoolConfigSetInputSchema.parse({ parentMode: value });
   }
+  if (key === "claudeRoutingMode") {
+    return accountPoolConfigSetInputSchema.parse({ claudeRoutingMode: value });
+  }
   throw new CliError(
-    "Config key must be anthropicUpstreamBaseUrl, codexUpstreamBaseUrl, switchThreshold, accountSelection, or parentMode.",
+    "Config key must be anthropicUpstreamBaseUrl, codexUpstreamBaseUrl, switchThreshold, accountSelection, claudeRoutingMode, or parentMode.",
     { code: "invalid_value" },
   );
 }
@@ -735,13 +740,13 @@ export function registerPoolCli(
             {
               name: "key",
               description:
-                "anthropicUpstreamBaseUrl, codexUpstreamBaseUrl, switchThreshold, accountSelection, or parentMode",
+                "anthropicUpstreamBaseUrl, codexUpstreamBaseUrl, switchThreshold, accountSelection, claudeRoutingMode, or parentMode",
               required: true,
             },
             {
               name: "value",
               description:
-                "HTTP(S) URL for the upstream keys, a number above 0 and at most 1 for switchThreshold (the quota fraction from which other accounts are preferred), stay, first, spread, or expiring-first for accountSelection, proxy or isolate for parentMode",
+                "HTTP(S) URL for the upstream keys, a number above 0 and at most 1 for switchThreshold (the quota fraction from which other accounts are preferred), stay, first, spread, or expiring-first for accountSelection, sequential or primary for claudeRoutingMode, proxy or isolate for parentMode",
               required: true,
             },
           ],
@@ -816,6 +821,44 @@ export function registerPoolCli(
               stdout: input.options.json
                 ? json({ ok: true, token })
                 : `Rotated the Account Pooler token for ${token.hostName ?? token.hostId}.\n`,
+            };
+          },
+        }),
+        prefer: cliCommand({
+          summary: "Use one Claude account first for one thread",
+          positionals: [
+            { name: "thread-id", description: "Thread to set", required: true },
+            {
+              name: "account",
+              description:
+                "Claude account id, label, or email; the other accounts stay its fallbacks",
+            },
+          ],
+          options: {
+            off: {
+              type: "boolean",
+              description: "Return the thread to the usual account order",
+            },
+            json: JSON_OPTION,
+          },
+          run: async (input) => {
+            const { "thread-id": threadId, account } = input.positionals;
+            if ((account === undefined) === !input.options.off) {
+              throw new CliError("Pass either an account or --off.", {
+                code: "invalid_arguments",
+              });
+            }
+            const result = await operations.setPreferredAccount(
+              threadId,
+              account ?? null,
+            );
+            return {
+              exitCode: 0,
+              stdout: input.options.json
+                ? json({ ok: true, ...result })
+                : result.accountId === null
+                  ? `${threadId} uses the usual account order.\n`
+                  : `${threadId} uses ${account} first, from its next session start.\n`,
             };
           },
         }),

@@ -86,7 +86,7 @@ describe("host file routes", () => {
     });
   });
 
-  it("streams preview files, revalidating media while keeping sandboxed HTML uncached", async () => {
+  it("streams preview files, checking kept copies and sandboxing HTML every time", async () => {
     await withTestHarness(async (harness) => {
       const { host, session } = seedHostSession(harness.deps);
       seedPrimaryHost(harness.deps, host.id);
@@ -160,6 +160,16 @@ describe("host file routes", () => {
       ) {
         throw new Error("Preview response missing baseUrl");
       }
+      const previewUrl = async (rootPath: string) =>
+        await readJson(
+          await harness.app.request(
+            ...postJson("/api/v1/files/previews", { rootPath, ttlMs: 60_000 }),
+          ),
+        );
+      expect(await previewUrl("/notes")).toEqual(lease);
+      expect(await previewUrl("/other")).not.toMatchObject({
+        baseUrl: lease.baseUrl,
+      });
 
       const image = await harness.app.request(`${lease.baseUrl}/chart.png`, {
         headers: { "if-none-match": `W/"file-${revision}"` },
@@ -167,12 +177,23 @@ describe("host file routes", () => {
       expect(image.status).toBe(304);
       expect(image.headers.get("cache-control")).toBe("private, no-cache");
 
-      const content = await harness.app.request(
+      const unchanged = await harness.app.request(
         `${lease.baseUrl}/report.html`,
         { headers: { "if-none-match": `W/"file-${revision}"` } },
       );
+      expect(unchanged.status).toBe(304);
+      expect(unchanged.headers.get("cache-control")).toBe("private, no-cache");
+      expect(unchanged.headers.get("content-security-policy")).toBe(
+        "sandbox allow-scripts",
+      );
+      expect(unchanged.headers.get("x-content-type-options")).toBe("nosniff");
+
+      const content = await harness.app.request(
+        `${lease.baseUrl}/report.html`,
+        { headers: { "if-none-match": `W/"file-${"0".repeat(64)}"` } },
+      );
       expect(content.status).toBe(200);
-      expect(content.headers.get("cache-control")).toBe("no-store");
+      expect(content.headers.get("cache-control")).toBe("private, no-cache");
       expect(content.headers.get("content-security-policy")).toBe(
         "sandbox allow-scripts",
       );

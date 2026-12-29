@@ -125,6 +125,7 @@ function executionOptionsResponse(): SystemExecutionOptionsResponse {
         capabilities: {
           supportsThreadArchive: true,
           supportsThreadRename: true,
+          supportsCommandBackground: false,
           supportsServiceTier: true,
           supportsNativeUserQuestion: true,
           supportsFork: true,
@@ -142,6 +143,7 @@ function executionOptionsResponse(): SystemExecutionOptionsResponse {
         capabilities: {
           supportsThreadArchive: true,
           supportsThreadRename: true,
+          supportsCommandBackground: false,
           supportsServiceTier: true,
           supportsNativeUserQuestion: true,
           supportsFork: true,
@@ -261,6 +263,7 @@ function claudeExecutionOptionsResponse(): SystemExecutionOptionsResponse {
         capabilities: {
           supportsThreadArchive: true,
           supportsThreadRename: true,
+          supportsCommandBackground: false,
           supportsServiceTier: true,
           supportsNativeUserQuestion: true,
           supportsFork: true,
@@ -337,6 +340,61 @@ afterEach(() => {
 });
 
 describe("useThreadCreationOptions", () => {
+  it.each([
+    ["codex", "Codex"],
+    ["claude-code", "Claude Code"],
+  ])("defaults new %s threads to Full Access", async (id, displayName) => {
+    const base = executionOptionsResponse();
+    const templateProvider = base.providers[0];
+    if (templateProvider === undefined) {
+      throw new Error("execution-options fixture has no provider");
+    }
+    vi.mocked(sdk.system.executionOptions).mockResolvedValue({
+      ...base,
+      providers: [{ ...templateProvider, id, displayName }],
+    });
+
+    const { result } = renderHook(
+      () =>
+        useThreadCreationOptions({
+          scope: "new-thread",
+          initialProviderId: id,
+        }),
+      { wrapper: createQueryClientTestHarness().wrapper },
+    );
+
+    await waitFor(() => {
+      expect(result.current.selectedProviderId).toBe(id);
+      expect(result.current.permissionMode).toBe("full");
+    });
+  });
+
+  it("preserves an explicit Codex permission mode", async () => {
+    const base = executionOptionsResponse();
+    const templateProvider = base.providers[0];
+    if (templateProvider === undefined) {
+      throw new Error("execution-options fixture has no provider");
+    }
+    vi.mocked(sdk.system.executionOptions).mockResolvedValue({
+      ...base,
+      providers: [{ ...templateProvider, id: "codex", displayName: "Codex" }],
+    });
+
+    const { result } = renderHook(
+      () =>
+        useThreadCreationOptions({
+          scope: "new-thread",
+          initialProviderId: "codex",
+          initialPermissionMode: "auto",
+        }),
+      { wrapper: createQueryClientTestHarness().wrapper },
+    );
+
+    await waitFor(() => {
+      expect(result.current.permissionMode).toBe("auto");
+    });
+  });
+
   it("reports reasoning as loading for an unprobed selection until its actual ladder arrives", async () => {
     const discovery = createDeferredPromise<SystemExecutionOptionsResponse>();
     const catalog = executionOptionsResponse();

@@ -62,6 +62,7 @@ import type {
   EventProjectionWorkflowMessage,
   EventProjection,
 } from "./event-projection-types.js";
+import type { EventProjectionTurnRequest } from "./event-projection-message.js";
 import { getMessageStartedAt } from "./format-helpers.js";
 import {
   createProjectionState,
@@ -347,6 +348,39 @@ function buildRejectedClientRequestIds(
   return requestIds;
 }
 
+function buildRetryStatusByOriginalRequestId(
+  events: ThreadEventWithMeta[],
+  acceptedClientRequestById: ReadonlyMap<string, unknown>,
+): ReadonlyMap<string, EventProjectionTurnRequest["status"]> {
+  const rejectedRequestIds = new Set<string>();
+  for (const { event } of events) {
+    if (event.type === "client/turn/rejected") {
+      rejectedRequestIds.add(event.requestId);
+    }
+  }
+  const statusByOriginalRequestId = new Map<
+    string,
+    EventProjectionTurnRequest["status"]
+  >();
+  for (const { event } of events) {
+    if (
+      event.type !== "client/turn/requested" ||
+      event.retryOfRequestId === undefined
+    ) {
+      continue;
+    }
+    statusByOriginalRequestId.set(
+      event.retryOfRequestId,
+      acceptedClientRequestById.has(event.requestId)
+        ? "accepted"
+        : rejectedRequestIds.has(event.requestId)
+          ? "rejected"
+          : "pending",
+    );
+  }
+  return statusByOriginalRequestId;
+}
+
 function buildSelectedStartedTurnIds(
   events: ThreadEventWithMeta[],
 ): ReadonlySet<string> {
@@ -451,7 +485,7 @@ function shouldUseExplicitEventParentToolCallId({
 function getCompactionTurnFinalization(
   decoded: ThreadEvent,
 ): CompactionTurnFinalization | undefined {
-  if (decoded.type === "provider/error") {
+  if (decoded.type === "provider/error" && decoded.willRetry !== true) {
     return {
       status: "error",
       detail: decoded.detail ?? decoded.message,
@@ -486,6 +520,10 @@ export interface ProjectionFoldLookups {
   acceptedRootClientTurnIds: ReadonlySet<string>;
   clientRequestById: Map<string, ClientTurnRequestedWithMeta>;
   rejectedClientRequestIds: ReadonlySet<string>;
+  retryStatusByOriginalRequestId: ReadonlyMap<
+    string,
+    EventProjectionTurnRequest["status"]
+  >;
   selectedStartedTurnIds: ReadonlySet<string>;
 }
 
@@ -517,6 +555,10 @@ function createProjectionFoldLookups(
       orderedEvents,
       acceptedClientRequestById,
     ),
+    retryStatusByOriginalRequestId: buildRetryStatusByOriginalRequestId(
+      orderedEvents,
+      acceptedClientRequestById,
+    ),
     selectedStartedTurnIds: buildSelectedStartedTurnIds(orderedEvents),
   };
 }
@@ -533,6 +575,7 @@ export function foldProjectionEvent(
     acceptedRootClientTurnIds,
     clientRequestById,
     rejectedClientRequestIds,
+    retryStatusByOriginalRequestId,
     selectedStartedTurnIds,
   } = lookups;
   const eventType = decoded.type;
@@ -660,6 +703,8 @@ export function foldProjectionEvent(
         requestMeta: clientRequest.meta,
         meta,
         options: options,
+        requestStatus:
+          retryStatusByOriginalRequestId.get(decoded.requestId) ?? "rejected",
       })) {
         appendProjectedUserMessage(state, rejectedMessage);
       }

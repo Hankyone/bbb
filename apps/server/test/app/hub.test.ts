@@ -777,6 +777,105 @@ describe("NotificationHub events-appended thread-list coalescing", () => {
     expect(listSocket.messages).toHaveLength(3);
   });
 
+  it("carries the latest reported execution state into the coalesced frame and drops it when a later change leaves it unreported", () => {
+    vi.useFakeTimers();
+    const hub = new NotificationHub();
+    const listSocket = createMockHubSocket();
+    hub.subscribe(listSocket, { kind: "thread-list" });
+    const execution = (phase: "thinking" | "working", startedAt: number) => ({
+      phase,
+      startedAt,
+      detail: null,
+      attempt: null,
+      maxAttempts: null,
+      retryAt: null,
+      compactionStartedAt: null,
+    });
+
+    hub.notifyThread("thread-1", ["events-appended"], {
+      eventTypes: ["item/started"],
+      execution: execution("thinking", 1),
+    });
+    hub.notifyThread("thread-1", ["events-appended"], {
+      eventTypes: ["item/completed"],
+      execution: execution("working", 2),
+    });
+    hub.notifyThread("thread-1", ["events-appended"], {
+      eventTypes: ["thread/contextWindowUsage/updated"],
+    });
+    vi.advanceTimersByTime(1_000);
+
+    expect(listSocket.messages.map((message) => JSON.parse(message))).toEqual(
+      [
+        expect.objectContaining({
+          metadata: expect.objectContaining({
+            execution: execution("thinking", 1),
+          }),
+        }),
+        expect.objectContaining({
+          metadata: expect.objectContaining({
+            execution: execution("working", 2),
+          }),
+        }),
+      ],
+    );
+
+    hub.notifyThread("thread-1", ["events-appended"], {
+      eventTypes: ["item/started"],
+      execution: execution("thinking", 3),
+    });
+    hub.notifyThread("thread-1", ["events-appended"], {
+      eventTypes: ["system/thread/interrupted"],
+    });
+    vi.advanceTimersByTime(1_000);
+
+    const trailing = JSON.parse(listSocket.messages[3] ?? "{}");
+    expect(trailing.metadata.eventTypes).toContain(
+      "system/thread/interrupted",
+    );
+    expect(trailing.metadata).not.toHaveProperty("execution");
+  });
+
+  it("reads the execution state of an unwatched thread once per coalesced frame", () => {
+    vi.useFakeTimers();
+    const hub = new NotificationHub();
+    const listSocket = createMockHubSocket();
+    hub.subscribe(listSocket, { kind: "thread-list" });
+    let startedAt = 0;
+    const resolveExecution = vi.fn(() => ({
+      phase: "working" as const,
+      startedAt: ++startedAt,
+      detail: null,
+      attempt: null,
+      maxAttempts: null,
+      retryAt: null,
+      compactionStartedAt: null,
+    }));
+    const append = () =>
+      hub.notifyThread(
+        "thread-1",
+        ["events-appended"],
+        { eventTypes: ["item/agentMessage/delta"] },
+        resolveExecution,
+      );
+
+    for (let count = 0; count < 20; count += 1) append();
+    expect(resolveExecution).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1_000);
+    expect(resolveExecution).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(listSocket.messages[1] ?? "{}")).toMatchObject({
+      metadata: { execution: { startedAt: 2 } },
+    });
+
+    hub.subscribe(listSocket, { kind: "thread-detail", threadId: "thread-1" });
+    for (let count = 0; count < 3; count += 1) append();
+    expect(resolveExecution).toHaveBeenCalledTimes(5);
+
+    hub.unregisterClient(listSocket);
+    vi.advanceTimersByTime(1_000);
+    expect(resolveExecution).toHaveBeenCalledTimes(5);
+  });
+
   it("bypasses coalescing when metadata carries a list-relevant signal or another change kind", () => {
     vi.useFakeTimers();
     const hub = new NotificationHub();

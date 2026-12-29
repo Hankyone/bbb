@@ -57,6 +57,7 @@ function provider(
     capabilities: {
       supportsThreadArchive: true,
       supportsThreadRename: true,
+      supportsCommandBackground: false,
       supportsServiceTier: false,
       supportsNativeUserQuestion: true,
       supportsFork: true,

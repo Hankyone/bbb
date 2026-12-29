@@ -30,7 +30,7 @@ export async function acceptThreadSendRequest(
     input: args.payload.input,
     providerId: args.thread.providerId,
   });
-  const { compactFirst, ...request } = args.payload;
+  const { compactFirst, background = false, ...request } = args.payload;
   if (isStandaloneBuiltinClearCommand(request.input)) {
     if (compactFirst) throwInvalidCompactFirst("cannot clear the context");
     await clearThreadContextOnRequest(deps, args.thread);
@@ -68,6 +68,7 @@ export async function acceptThreadSendRequest(
         originPluginId: payload.originPluginId ?? null,
         senderUserId: args.senderUserId,
         startedOnBehalfOf: null,
+        background,
         trigger: "user",
       }),
   );

@@ -108,6 +108,7 @@ It lists primary and selected-only models. Use `--selected-model <model-id>` to 
 - `bb machine show`
 - `bb machine reconnect`
 - `bb machine rename`
+- `bb machine icon`
 - `bb machine set`
 - `bb machine remove`
 - `bb machine suspend`
@@ -115,6 +116,7 @@ It lists primary and selected-only models. Use `--selected-model <model-id>` to 
 - `bb machine reconcile`
 - `bb machine retry-cleanup`
 - `bb machine retry-update`
+- `bb machine fix`
 - `bb machine provider-cli`
 - `bb machine provider-cli status`
 - `bb machine provider-cli install`
@@ -143,6 +145,8 @@ It lists primary and selected-only models. Use `--selected-model <model-id>` to 
 
 - `bb updates`
 - `bb updates status`
+- `bb updates private`
+- `bb updates draft`
 - `bb updates apply`
 - `bb updates app`
 - `bb updates app status`
@@ -168,6 +172,7 @@ It lists primary and selected-only models. Use `--selected-model <model-id>` to 
 - `bb terminal rename`
 - `bb terminal restart`
 - `bb terminal close`
+- `bb terminal usage`
 - `bb terminal stop`
 
 ## thread
@@ -197,9 +202,11 @@ It lists primary and selected-only models. Use `--selected-model <model-id>` to 
 - `bb thread section delete`
 - `bb thread search`
 - `bb thread history`
+- `bb thread input-availability`
 - `bb thread read`
 - `bb thread unread`
 - `bb thread reorder-pinned`
+- `bb thread move`
 - `bb thread count`
 - `bb thread queue`
 - `bb thread queue list`
@@ -220,6 +227,7 @@ It lists primary and selected-only models. Use `--selected-model <model-id>` to 
 - `bb thread import`
 - `bb thread pin`
 - `bb thread unpin`
+- `bb thread retitle`
 - `bb thread regenerate-title`
 - `bb thread delete`
 - `bb thread edit-message`
@@ -228,6 +236,8 @@ It lists primary and selected-only models. Use `--selected-model <model-id>` to 
 - `bb thread send`
 - `bb thread retry`
 - `bb thread stop`
+- `bb thread release`
+- `bb thread background`
 - `bb thread compact`
 - `bb thread context`
 - `bb thread commands`
@@ -265,6 +275,7 @@ It lists primary and selected-only models. Use `--selected-model <model-id>` to 
 - `bb environment paths`
 - `bb environment update`
 - `bb environment commit`
+- `bb environment push`
 - `bb environment archive-threads`
 
 ## file

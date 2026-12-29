@@ -50,6 +50,8 @@ const HOST_FILE_LIST_LIMIT_DEFAULT = 1000;
 
 const FILE_PREVIEW_TTL_MS = 10 * 60 * 1000;
 const REVISION_REF_PATTERN = /^(?:HEAD|[0-9a-f]{4,40})$/iu;
+const FULL_COMMIT_PATTERN = /^[0-9a-f]{40}$/iu;
+const CONTENT_ENTITY_TAG_PATTERN = /^(?:W\/)?"([a-f0-9]{64})"$/u;
 
 interface FilePreviewLease {
   hostId: string;
@@ -98,6 +100,13 @@ function parseRevisionRef(ref: string): string {
   return ref;
 }
 
+function knownContentHashes(request: Request): string[] {
+  return (request.headers.get("if-none-match") ?? "")
+    .split(",")
+    .map((tag) => CONTENT_ENTITY_TAG_PATTERN.exec(tag.trim())?.[1])
+    .filter((sha256) => sha256 !== undefined);
+}
+
 async function serveRootedFile(
   deps: AppDeps,
   request: Request,
@@ -113,8 +122,10 @@ async function serveRootedFile(
       createRawFileHeaders,
     );
   }
+  const known = knownContentHashes(request);
   const result = await callHostRetryableOnlineRpc(deps, {
     hostId: root.hostId,
+    signal: request.signal,
     timeoutMs: COMMAND_TIMEOUT_MS,
     command: {
       type: "host.read_file",
@@ -122,11 +133,17 @@ async function serveRootedFile(
       path: filePath,
       rootPath: root.rootPath,
       ref: root.ref,
+      ...(known.length === 0
+        ? {}
+        : { ifNoneMatch: { kind: "sha256", values: known } }),
     },
   }).catch(remapDaemonFileRouteError);
-  const content = requireDaemonFileContentResult(result);
-  return createDaemonFileContentResponse(content, {
-    headers: createRawFileHeaders(content),
+  const headers = createRawFileHeaders(result);
+  if (FULL_COMMIT_PATTERN.test(root.ref) && !headers.has("cache-control")) {
+    headers.set("cache-control", "private, max-age=31536000, immutable");
+  }
+  return createDaemonFileContentResponse(result, {
+    headers,
     ifNoneMatch: request.headers.get("if-none-match") ?? undefined,
   });
 }
@@ -329,11 +346,16 @@ export function registerFileRoutes(app: Hono, deps: AppDeps): void {
     const hostId = resolveHostId(payload.hostId);
     const rootPath = requireAbsoluteHostRoot(payload.rootPath);
     const now = Date.now();
-    for (const [id, lease] of previewLeases) {
-      if (lease.expiresAtMs <= now) previewLeases.delete(id);
+    let id: string = randomUUID();
+    let expiresAtMs = now + (payload.ttlMs ?? FILE_PREVIEW_TTL_MS);
+    for (const [leaseId, lease] of previewLeases) {
+      if (lease.expiresAtMs <= now) {
+        previewLeases.delete(leaseId);
+      } else if (lease.hostId === hostId && lease.rootPath === rootPath) {
+        id = leaseId;
+        expiresAtMs = Math.max(expiresAtMs, lease.expiresAtMs);
+      }
     }
-    const id = randomUUID();
-    const expiresAtMs = now + (payload.ttlMs ?? FILE_PREVIEW_TTL_MS);
     previewLeases.set(id, { hostId, rootPath, expiresAtMs });
     return context.json({
       baseUrl: `/api/v1/file-previews/${encodeURIComponent(id)}`,

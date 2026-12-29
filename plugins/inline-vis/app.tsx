@@ -8,6 +8,7 @@ import {
 } from "@get-bb/plugin/ui";
 import {
   type CodeFenceRendererProps,
+  FileLink,
   FilePreview,
   WideBlock,
   useExperiment,
@@ -303,55 +304,78 @@ function newPageClickHint(): string {
   return /Mac|iPhone|iPad/.test(platform) ? "⌘-click" : "Ctrl-click";
 }
 
+function openInExternalBrowser(pageUrl: string): void {
+  window.open(
+    new URL(pageUrl, window.location.href).toString(),
+    "_blank",
+    "noopener,noreferrer",
+  );
+}
+
 function OpenPreviewAction({
   file,
+  target,
   pageUrl,
-  onOpenPreview,
+  onOpenSidebar,
+  onOpenOutside,
   icon,
   className,
 }: {
   file: string;
+  target: PreviewTarget;
   pageUrl: string | null;
-  onOpenPreview: () => void;
+  onOpenSidebar: () => void;
+  onOpenOutside: () => void;
   icon: "PanelRight" | "Maximize2";
   className: string;
 }) {
-  const glyph = (
-    <Icon
-      name={icon}
-      aria-hidden
-      className={pageUrl === null ? "size-3.5" : "size-3"}
-    />
-  );
-  if (pageUrl === null) {
-    return (
-      <button
-        type="button"
-        aria-label={`Open ${file} in sidebar`}
-        title="Open in sidebar"
-        className={className}
-        onClick={onOpenPreview}
-      >
-        {glyph}
-      </button>
-    );
-  }
+  const openOutside = (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    onOpenOutside();
+  };
   return (
-    <a
-      href={pageUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={`Open ${file} in sidebar`}
-      title={`Open in sidebar\n${newPageClickHint()} to open in the browser`}
-      className={className}
-      onClick={(event) => {
-        if (event.defaultPrevented || isModifiedClick(event)) return;
-        event.preventDefault();
-        onOpenPreview();
-      }}
-    >
-      {glyph}
-    </a>
+    <>
+      {pageUrl === null ? null : (
+        <button
+          type="button"
+          aria-label={`Open ${file} in your browser`}
+          title="Open in your browser"
+          className={className}
+          onClick={() => openInExternalBrowser(pageUrl)}
+        >
+          <Icon name="Globe" aria-hidden className="size-3" />
+        </button>
+      )}
+      <FileLink
+        target={target}
+        aria-label={`Open ${file} in sidebar`}
+        title={`Open in sidebar\n${newPageClickHint()} or middle-click to open ${
+          pageUrl === null ? "externally" : "in the browser"
+        }\nRight-click for more`}
+        className={className}
+        onClick={(event: ReactMouseEvent<HTMLAnchorElement>) => {
+          if (event.defaultPrevented) return;
+          if (isModifiedClick(event)) {
+            openOutside(event);
+            return;
+          }
+          event.preventDefault();
+          onOpenSidebar();
+        }}
+        onMouseDown={(event: ReactMouseEvent<HTMLAnchorElement>) => {
+          if (event.button === 1) event.preventDefault();
+        }}
+        onAuxClick={(event: ReactMouseEvent<HTMLAnchorElement>) => {
+          if (event.button === 1) openOutside(event);
+        }}
+      >
+        <Icon
+          name={icon}
+          aria-hidden
+          className={pageUrl === null ? "size-3.5" : "size-3"}
+        />
+      </FileLink>
+    </>
   );
 }
 
@@ -527,7 +551,7 @@ function HtmlFrame({
             setContentHeight(reported);
           }}
         />
-        <div className="absolute right-2 top-2 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/inline-vis:opacity-100 pointer-coarse:opacity-100">
+        <div className="absolute right-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/inline-vis:opacity-100 pointer-coarse:opacity-100">
           {action}
         </div>
       </div>
@@ -719,8 +743,10 @@ function InlineVisDirective({
         action={
           <OpenPreviewAction
             file={state.file}
+            target={state.target}
             pageUrl={state.url}
-            onOpenPreview={openPreview}
+            onOpenSidebar={openPreview}
+            onOpenOutside={() => openInExternalBrowser(state.url)}
             icon="Maximize2"
             className={FRAME_OPEN_ACTION_CLASS}
           />
@@ -738,8 +764,15 @@ function InlineVisDirective({
       actions={
         <OpenPreviewAction
           file={state.file}
+          target={state.target}
           pageUrl={null}
-          onOpenPreview={openPreview}
+          onOpenSidebar={openPreview}
+          onOpenOutside={() => {
+            navigate.openFileExternally({
+              target: state.target,
+              location: null,
+            });
+          }}
           icon="PanelRight"
           className={DOCUMENT_ACTION_CLASS}
         />

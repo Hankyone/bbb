@@ -15,7 +15,7 @@ import {
   threadConversationOutlineQueryKey,
   threadDefaultExecutionOptionsQueryKey,
   threadDetailBootstrapQueryKey,
-  threadHostFilePreviewQueryKey,
+  fileVersionQueryKey,
   threadPendingInteractionsQueryKey,
   threadPromptHistoryQueryKey,
   threadQueryKey,
@@ -119,10 +119,9 @@ describe("system cache effects", () => {
     });
     const defaultExecutionOptionsKey =
       threadDefaultExecutionOptionsQueryKey("thread-1");
-    const threadHostFilePreviewKey = threadHostFilePreviewQueryKey(
-      "thread-1",
-      "env-1",
-      "/tmp/log.txt",
+    const fileVersionKey = fileVersionQueryKey(
+      { kind: "thread", id: "thread-1" },
+      "/api/v1/threads/thread-1/host-files/tmp/log.txt",
     );
     const executionOptionsKey = scopedSystemExecutionOptionsKey({
       environmentId: "env-1",
@@ -147,13 +146,7 @@ describe("system cache effects", () => {
       defaultExecutionOptionsKey,
       EMPTY_EXECUTION_OPTIONS,
     );
-    queryClient.setQueryData(threadHostFilePreviewKey, {
-      kind: "text",
-      path: "/tmp/log.txt",
-      url: "/api/v1/threads/thread-1/host-files/tmp/log.txt",
-      mimeType: "text/plain",
-      content: "old",
-    });
+    queryClient.setQueryData(fileVersionKey, { version: "old" });
     queryClient.setQueryData(executionOptionsKey, EMPTY_EXECUTION_OPTIONS);
     queryClient.setQueryData(terminalsKey, { sessions: [] });
     queryClient.setQueryData(sidebarNavigationKey, {
@@ -189,9 +182,7 @@ describe("system cache effects", () => {
     expect(
       queryClient.getQueryState(defaultExecutionOptionsKey)?.isInvalidated,
     ).toBe(true);
-    expect(
-      queryClient.getQueryState(threadHostFilePreviewKey)?.isInvalidated,
-    ).toBe(true);
+    expect(queryClient.getQueryState(fileVersionKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(executionOptionsKey)?.isInvalidated).toBe(
       true,
     );
@@ -212,6 +203,7 @@ describe("system cache effects", () => {
       source: "npm",
       updateAvailable: true,
       isDevelopment: false,
+      releaseTag: null,
       upgradeCommand: "npx bb-app@latest",
     });
 
@@ -374,5 +366,4 @@ describe("system cache effects", () => {
     expect(queryClient.getQueryState(providersKey)?.isInvalidated).toBe(false);
     expect(queryClient.getQueryState(neverFetchedKey)).toBeUndefined();
   });
-
 });

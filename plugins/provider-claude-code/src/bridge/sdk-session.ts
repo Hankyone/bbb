@@ -19,12 +19,31 @@ import {
   isProviderBridgeRecording,
   recordProviderChildIo,
 } from "@get-bb/plugin/provider-bridge";
+import { z } from "zod";
 import type { ClaudePermissionMode } from "../interactive-contract.js";
 import {
   isMissingClaudeCliMessage,
   missingClaudeCliGuidance,
   translateMissingClaudeCliError,
 } from "./missing-cli-error.js";
+
+const claudeTaskOutputSchema = z.object({
+  output: z.string(),
+  total_bytes: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+});
+
+export interface ClaudeTaskOutputTail {
+  output: string;
+  totalBytes: number;
+  truncated: boolean;
+}
+
+function canReadTaskOutput(
+  query: Query,
+): query is Query & { getTaskOutput: (taskId: string) => Promise<unknown> } {
+  return "getTaskOutput" in query && typeof query.getTaskOutput === "function";
+}
 
 export interface SdkSessionOptions {
   cwd: string;
@@ -221,6 +240,27 @@ export class SdkSession {
     settings: Pick<Settings, "sandbox" | "permissions">,
   ): Promise<void> {
     await this.query?.applyFlagSettings(settings);
+  }
+
+  async backgroundCommand(toolUseId: string): Promise<boolean> {
+    return this.query ? this.query.backgroundTasks(toolUseId) : false;
+  }
+
+  async readTaskOutput(taskId: string): Promise<ClaudeTaskOutputTail | null> {
+    const query = this.query;
+    if (query === undefined || !canReadTaskOutput(query)) {
+      return null;
+    }
+    const parsed = claudeTaskOutputSchema.safeParse(
+      await query.getTaskOutput(taskId),
+    );
+    return parsed.success
+      ? {
+          output: parsed.data.output,
+          totalBytes: parsed.data.total_bytes,
+          truncated: parsed.data.truncated,
+        }
+      : null;
   }
 
   async supportedCommands(): Promise<SlashCommand[]> {

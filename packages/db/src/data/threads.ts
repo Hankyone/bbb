@@ -22,12 +22,14 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
+import { runBatchQuery } from "./sqlite-variable-batches.js";
 import type {
   EnvironmentHostLifecycle,
   EnvironmentStatus,
   JsonObject,
   ReasoningLevel,
   ThreadChangeKind,
+  ThreadEventType,
   ThreadFailureKind,
   ThreadOriginKind,
   ThreadParentNotifications,
@@ -55,6 +57,8 @@ import {
 import { createThreadId } from "../ids.js";
 import { createOrderKeyBetween } from "./order-keys.js";
 import { insertThreadPluginMetadata } from "./thread-plugin-metadata.js";
+import { eventData, unpackedEventDataSql } from "./event-data.js";
+import { storedEventSearchText, TEXT_IN_EVENT } from "./thread-search-text.js";
 
 type ThreadWriteConnection = DbConnection | DbTransaction;
 
@@ -155,6 +159,7 @@ interface ListThreadSearchMatchRowsArgs {
 
 interface ThreadSearchMatchRow {
   archived: number;
+  data: string | null;
   segmentOrder: number;
   sourceKind: string;
   sourceSeq: number | null;
@@ -162,6 +167,7 @@ interface ThreadSearchMatchRow {
   threadId: string;
   threadOrder: number;
   total: number;
+  type: ThreadEventType | null;
 }
 
 interface HydrateThreadSearchGroupArgs {
@@ -250,7 +256,63 @@ export function upsertThreadSearchSegments(
   }
 }
 
-export function upsertThreadSearchSegmentBatch(
+export type ThreadMessageKind = Extract<
+  ThreadSearchSourceKind,
+  "user_message" | "assistant_message"
+>;
+
+export interface ThreadMessageText {
+  kind: ThreadMessageKind;
+  seq: number;
+  text: string;
+}
+
+const eventHoldingSegmentText = and(
+  eq(threadSearchSegments.text, TEXT_IN_EVENT),
+  eq(events.threadId, threadSearchSegments.threadId),
+  eq(events.sequence, threadSearchSegments.sourceSeq),
+);
+
+function threadSearchSegmentText(row: {
+  data: string | null;
+  text: string;
+  type: ThreadEventType | null;
+}): string {
+  return row.text === TEXT_IN_EVENT && row.data !== null && row.type !== null
+    ? storedEventSearchText({ data: row.data, type: row.type })
+    : row.text;
+}
+
+export function listLatestThreadMessageTexts(
+  db: DbQueryConnection,
+  args: { threadId: string; kind: ThreadMessageKind; limit: number },
+): ThreadMessageText[] {
+  return db
+    .select({
+      data: sql<string | null>`${eventData}`,
+      seq: threadSearchSegments.sourceSeq,
+      text: threadSearchSegments.text,
+      type: events.type,
+    })
+    .from(threadSearchSegments)
+    .leftJoin(events, eventHoldingSegmentText)
+    .where(
+      and(
+        eq(threadSearchSegments.threadId, args.threadId),
+        eq(threadSearchSegments.sourceKind, args.kind),
+      ),
+    )
+    .orderBy(desc(threadSearchSegments.sourceSeq))
+    .limit(args.limit)
+    .all()
+    .map((row) => ({
+      kind: args.kind,
+      seq: row.seq ?? 0,
+      text: threadSearchSegmentText(row),
+    }));
+}
+
+export function indexThreadEventSearchSegments(
   db: ThreadWriteConnection,
   args: {
     segments: readonly UpsertThreadSearchSegmentInput[];
@@ -275,6 +337,7 @@ export function upsertThreadSearchSegmentBatch(
   if (segments.length === 0) {
     return;
   }
+  const segmentsJson = JSON.stringify(segments);
   db.run(sql`INSERT INTO thread_search_segments
     (id, thread_id, source_kind, source_key, source_seq, text, created_at, updated_at)
     SELECT
@@ -283,10 +346,10 @@ export function upsertThreadSearchSegmentBatch(
       segment.value ->> '$.sourceKind',
       segment.value ->> '$.sourceKey',
       segment.value ->> '$.sourceSeq',
-      segment.value ->> '$.text',
+      ${TEXT_IN_EVENT},
       ${args.updatedAt},
       ${args.updatedAt}
-    FROM json_each(${JSON.stringify(segments)}) AS segment
+    FROM json_each(${segmentsJson}) AS segment
     WHERE true
     ORDER BY segment.key
     ON CONFLICT (id) DO UPDATE SET
@@ -295,6 +358,12 @@ export function upsertThreadSearchSegmentBatch(
       source_seq = excluded.source_seq,
       text = excluded.text,
       updated_at = excluded.updated_at`);
+  db.run(sql`INSERT OR REPLACE INTO thread_search_segments_fts (rowid, text)
+    SELECT stored.rowid, segment.value ->> '$.text'
+    FROM json_each(${segmentsJson}) AS segment
+    CROSS JOIN thread_search_segments AS stored
+      ON stored.id = segment.value ->> '$.id'
+    ORDER BY segment.key`);
 }
 
 function upsertThreadTitleSearchSegments(
@@ -531,6 +600,7 @@ export interface ListThreadsOptions {
   limit?: number;
   offset?: number;
   includeHidden?: boolean;
+  sort?: "recent";
 }
 
 type ThreadRow = typeof threads.$inferSelect;
@@ -787,6 +857,7 @@ interface ListThreadsShape {
   hasSourceThreadId: boolean;
   hasThreadIds: boolean;
   includeHidden: boolean;
+  sortRecent: boolean;
   unsectioned: boolean;
 }
 
@@ -816,6 +887,7 @@ function listThreadsShape(options: ListThreadsOptions): ListThreadsShape {
     hasSourceThreadId: Boolean(options.sourceThreadId),
     hasThreadIds: options.threadIds !== undefined,
     includeHidden: options.includeHidden === true,
+    sortRecent: options.sort === "recent",
     unsectioned: options.unsectioned === true,
   };
 }
@@ -891,6 +963,9 @@ function buildPinnedThreadOrderBy() {
 }
 
 function buildListThreadsOrderBy(shape: ListThreadsShape) {
+  if (shape.sortRecent) {
+    return [desc(threads.updatedAt), desc(threads.id)];
+  }
   if (shape.archived === "archived") {
     return [desc(threads.archivedAt), desc(threads.id)];
   }
@@ -1396,7 +1471,7 @@ function listThreadSearchMatchRows(
         ) AS segmentOrder,
         segment.source_kind AS sourceKind,
         segment.source_seq AS sourceSeq,
-        segment.text AS text,
+        segment.rowid AS segmentRowid,
         segment.thread_id AS threadId
       FROM page_segments
       CROSS JOIN thread_search_segments AS segment
@@ -1409,9 +1484,17 @@ function listThreadSearchMatchRows(
       segmentOrder,
       sourceKind,
       sourceSeq,
-      text,
+      segment.text AS text,
+      ${unpackedEventDataSql({ data: sql`event.data`, id: sql`event.id` })} AS data,
+      event.type AS type,
       threadId
     FROM ranked_segments
+    CROSS JOIN thread_search_segments AS segment
+      ON segment.rowid = ranked_segments.segmentRowid
+    LEFT JOIN events AS event
+      ON segment.text = ${TEXT_IN_EVENT}
+      AND event.thread_id = ranked_segments.threadId
+      AND event.sequence = ranked_segments.sourceSeq
     WHERE isTitle = 1
       OR segmentOrder <= ${THREAD_SEARCH_MESSAGE_MATCHES_PER_THREAD}
     ORDER BY archived ASC, threadOrder ASC, isTitle DESC, segmentOrder ASC
@@ -1437,15 +1520,16 @@ function hydrateThreadSearchGroup(
     }
     const matches = matchesByThreadId.get(row.threadId) ?? [];
     const sourceKind = threadSearchSourceKindSchema.parse(row.sourceKind);
+    const text = threadSearchSegmentText(row);
     const snippet = isThreadSearchTitleSourceKind(sourceKind)
       ? {
-          text: row.text,
+          text,
           highlightRanges: findHighlightRanges({
-            text: row.text,
+            text,
             tokens: args.tokens,
           }),
         }
-      : buildThreadSearchSnippet({ text: row.text, tokens: args.tokens });
+      : buildThreadSearchSnippet({ text, tokens: args.tokens });
     matches.push({
       sourceKind,
       text: snippet.text,
@@ -1533,6 +1617,8 @@ export interface CountThreadsOptions {
   includeArchived?: boolean;
   /** Hidden rows are excluded unless this is true. */
   includeHidden?: boolean;
+  /** Only threads whose latest attention is newer than their last read. */
+  unread?: boolean;
 }
 
 export interface ThreadCountGroupRow {
@@ -1556,6 +1642,7 @@ interface CountThreadsShape {
   includeArchived: boolean;
   includeHidden: boolean;
   parent: "any" | "root" | "id";
+  unread: boolean;
 }
 
 function countThreadsShapeKey(shape: CountThreadsShape): string {
@@ -1568,6 +1655,7 @@ function countThreadsShapeKey(shape: CountThreadsShape): string {
     shape.includeArchived,
     shape.includeHidden,
     shape.parent,
+    shape.unread,
   ].join(":");
 }
 
@@ -1590,6 +1678,9 @@ function countThreadsFilters(shape: CountThreadsShape) {
         : undefined,
     shape.hasHostId
       ? eq(environments.hostId, placeholder("hostId"))
+      : undefined,
+    shape.unread
+      ? sql`coalesce(${threads.lastReadAt}, 0) < ${threads.latestAttentionAt}`
       : undefined,
   );
 }
@@ -1651,6 +1742,7 @@ export function countThreads(
     includeArchived: options.includeArchived === true,
     includeHidden: options.includeHidden === true,
     parent: options.parent?.kind ?? "any",
+    unread: options.unread === true,
   };
   const values = {
     hostId: options.hostId,
@@ -2149,20 +2241,28 @@ export function listThreadEnvironmentAssignmentsOnHost(
     return [];
   }
 
-  return db
-    .select({
-      threadId: threads.id,
-      environmentId: environments.id,
-    })
-    .from(threads)
-    .innerJoin(environments, eq(threads.environmentId, environments.id))
-    .where(
-      and(
-        inArray(threads.id, [...args.threadIds]),
-        sql`+${environments.hostId} = ${args.hostId}`,
-      ),
-    )
-    .all();
+  return runBatchQuery(
+    db,
+    "threads.environmentAssignmentsOnHost",
+    [args.hostId, ...args.threadIds],
+    (connection, [hostId, ...threadIds]) =>
+      connection
+        .select({
+          threadId: threads.id,
+          environmentId: environments.id,
+        })
+        .from(threads)
+        .innerJoin(environments, eq(threads.environmentId, environments.id))
+        .where(
+          and(
+            sql`${threads.id} IN (${sql.join(
+              threadIds.map((threadId) => sql`${threadId}`),
+              sql`, `,
+            )})`,
+            sql`+${environments.hostId} = ${hostId}`,
+          ),
+        ),
+  );
 }
 
 export function listExistingThreadIds(
@@ -2919,6 +3019,195 @@ export function isThreadAwaitingTurnStartPastDeadline(
   );
 }
 
+export interface ThreadMovePlan {
+  threads: Array<{
+    id: string;
+    projectId: string;
+    environmentId: string | null;
+  }>;
+  environments: Array<{
+    id: string;
+    hostId: string;
+    path: string | null;
+    environmentProviderId: string | null;
+  }>;
+  workspaceSharers: Array<{
+    threadId: string;
+    title: string | null;
+    environmentId: string;
+  }>;
+  pathConflicts: Array<{ environmentId: string; path: string | null }>;
+  attachments: Array<{ sourceProjectId: string; storedPath: string }>;
+}
+
+export function planThreadMove(
+  db: DbQueryConnection,
+  threadIds: readonly string[],
+  targetProjectId: string,
+): ThreadMovePlan {
+  const empty: ThreadMovePlan = {
+    threads: [],
+    environments: [],
+    workspaceSharers: [],
+    pathConflicts: [],
+    attachments: [],
+  };
+  if (threadIds.length === 0) return empty;
+  const treeIds = deletionThreadTreeIds(
+    sql`SELECT id FROM threads WHERE ${inArray(threads.id, [...threadIds])}`,
+  );
+  const moving = db
+    .select({
+      id: threads.id,
+      projectId: threads.projectId,
+      environmentId: threads.environmentId,
+    })
+    .from(threads)
+    .where(
+      and(
+        inArray(threads.id, treeIds),
+        isNull(threads.deletedAt),
+        sql`${threads.projectId} <> ${targetProjectId}`,
+      ),
+    )
+    .all();
+  if (moving.length === 0) return empty;
+  const movingIds = moving.map((thread) => thread.id);
+  const environmentIds = [
+    ...new Set(
+      moving.flatMap((thread) =>
+        thread.environmentId === null ? [] : [thread.environmentId],
+      ),
+    ),
+  ];
+  const movedEnvironments =
+    environmentIds.length === 0
+      ? []
+      : db
+          .select({
+            id: environments.id,
+            hostId: environments.hostId,
+            path: environments.path,
+            environmentProviderId: environments.environmentProviderId,
+          })
+          .from(environments)
+          .where(inArray(environments.id, environmentIds))
+          .all();
+  const workspaceSharers =
+    environmentIds.length === 0
+      ? []
+      : db
+          .select({
+            threadId: threads.id,
+            title: threads.title,
+            environmentId: sql<string>`${threads.environmentId}`,
+          })
+          .from(threads)
+          .where(
+            and(
+              inArray(threads.environmentId, environmentIds),
+              isNull(threads.deletedAt),
+              sql`${threads.id} NOT IN (${sql.join(
+                movingIds.map((id) => sql`${id}`),
+                sql`, `,
+              )})`,
+            ),
+          )
+          .all();
+  const pathConflicts = movedEnvironments.flatMap((environment) => {
+    if (environment.path === null) return [];
+    const clash = db
+      .select({ id: environments.id })
+      .from(environments)
+      .where(
+        and(
+          eq(environments.projectId, targetProjectId),
+          eq(environments.hostId, environment.hostId),
+          eq(environments.path, environment.path),
+        ),
+      )
+      .get();
+    return clash ? [{ environmentId: environment.id, path: environment.path }] : [];
+  });
+  const attachments = db.all<{ sourceProjectId: string; storedPath: string }>(
+    sql`SELECT DISTINCT pa.project_id AS sourceProjectId, pa.stored_path AS storedPath
+      FROM project_attachment_threads pat
+      JOIN project_attachments pa ON pa.id = pat.attachment_id
+      WHERE pat.thread_id IN (${sql.join(
+        movingIds.map((id) => sql`${id}`),
+        sql`, `,
+      )}) AND pa.project_id <> ${targetProjectId}`,
+  );
+  return {
+    threads: moving,
+    environments: movedEnvironments,
+    workspaceSharers,
+    pathConflicts,
+    attachments,
+  };
+}
+
+export function applyThreadMove(
+  db: DbConnection,
+  notifier: DbNotifier,
+  plan: Pick<ThreadMovePlan, "threads" | "environments">,
+  targetProjectId: string,
+): void {
+  if (plan.threads.length === 0) return;
+  const now = Date.now();
+  const threadIds = plan.threads.map((thread) => thread.id);
+  const environmentIds = plan.environments.map((environment) => environment.id);
+  const idList = sql.join(
+    threadIds.map((id) => sql`${id}`),
+    sql`, `,
+  );
+  db.transaction(
+    (tx) => {
+      tx.update(threads)
+        .set({ projectId: targetProjectId, updatedAt: now })
+        .where(inArray(threads.id, threadIds))
+        .run();
+      if (environmentIds.length > 0) {
+        tx.update(environments)
+          .set({ projectId: targetProjectId, updatedAt: now })
+          .where(inArray(environments.id, environmentIds))
+          .run();
+      }
+      tx.run(sql`INSERT OR IGNORE INTO project_attachment_threads (attachment_id, thread_id)
+        SELECT target.id, pat.thread_id
+        FROM project_attachment_threads pat
+        JOIN project_attachments source ON source.id = pat.attachment_id
+        JOIN project_attachments target
+          ON target.project_id = ${targetProjectId}
+          AND target.stored_path = source.stored_path
+          AND target.ready_at IS NOT NULL
+          AND target.deletion_claimed_at IS NULL
+        WHERE pat.thread_id IN (${idList}) AND source.project_id <> ${targetProjectId}`);
+      tx.run(sql`DELETE FROM project_attachment_threads
+        WHERE thread_id IN (${idList})
+        AND attachment_id IN (
+          SELECT id FROM project_attachments WHERE project_id <> ${targetProjectId}
+        )`);
+    },
+    { behavior: "immediate" },
+  );
+  for (const thread of plan.threads) {
+    notifier.notifyThread(thread.id, ["parent-changed", "environment-changed"], {
+      projectId: targetProjectId,
+    });
+  }
+  for (const environmentId of environmentIds) {
+    notifier.notifyEnvironment(environmentId, ["metadata-changed"]);
+  }
+  const projectIds = new Set([
+    targetProjectId,
+    ...plan.threads.map((thread) => thread.projectId),
+  ]);
+  for (const projectId of projectIds) {
+    notifier.notifyProject(projectId, ["threads-changed"]);
+  }
+}
+
 export const FORK_HISTORY_COPY_MARK = "copying";
 
 const prepareGetThreadStatus = (db: DbQueryConnection) =>
@@ -2973,7 +3262,7 @@ export function markThreadProvisioningStartupContextDispatched(
 ): void {
   db.update(threads)
     .set({
-      startupContext: sql`json_set(${threads.startupContext}, '$.kind', 'dispatched')`,
+      startupContext: sql`json_object('kind', 'dispatched', 'fork', json_extract(${threads.startupContext}, '$.request.fork'))`,
     })
     .where(
       and(

@@ -1118,11 +1118,18 @@ describe("createAgentRuntime process lifecycle", () => {
         nowMs: Date.now() + 29 * 60 * 1000,
       });
       expect(belowThresholdResult.reapedSessions).toEqual([]);
+      const otherThreadResult = await runtime.reapIdleProviderSessions({
+        threadIds: ["other-thread"],
+        idleForMs: 0,
+        nowMs: Date.now() + 60 * 60 * 1000,
+      });
+      expect(otherThreadResult.reapedSessions).toEqual([]);
       expect(runtime.hasThread("t1")).toBe(true);
       expect(processExits).toHaveLength(0);
 
       const result = await runtime.reapIdleProviderSessions({
         idleForMs: 30 * 60 * 1000,
+        threadIds: ["t1"],
         nowMs: Date.now() + 31 * 60 * 1000,
       });
       const reapedSession = result.reapedSessions[0];

@@ -711,7 +711,7 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "PluginFileOpenerSource",
           "experimental_matchFileName",
         ],
-        firstParty: ["Docs", "File Editor", "PDF preview"],
+        firstParty: ["Docs", "File Editor"],
       },
       {
         id: "app-overlay",
@@ -845,9 +845,12 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "Show only on new threads, open threads, or queued messages",
           "Add a segment to an open thread's context row, with details below it",
           "Draw a collapsible card like bb's Plan card, with a dismiss button",
+          "Replace the empty prompt box's hint text with its own content, such as a thread recap",
         ],
         apiSymbols: [
           "ComposerCustomization",
+          "ComposerCustomization.experimental_placeholder",
+          "ExperimentalComposerContributions.Placeholder",
           "PluginComposerScope",
           "PluginAppSlots.experimental_threadContextSegment",
           "experimental_THREAD_CONTEXT_SEGMENT_GROUPS",
@@ -952,7 +955,7 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "Provide an agent people can pick in bb's model picker. With this, a plugin can:",
         bullets: [
           "Bring any CLI agent into bb, with its own models and icon",
-          "Run every thread started with it through a bridge the plugin ships",
+          "Run its threads through a bridge the plugin ships, checking session ownership before prompts",
           "Report context usage, service tiers, and install status",
           "Distinguish unknown reasoning from confirmed models with no selectable levels",
         ],
@@ -1183,6 +1186,8 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "background",
           "wire",
           "thread-events",
+          "idle-session-release",
+          "command-backgrounding",
           "dispatch-hook",
           "delete-finalize-hook",
           "environment-providers",
@@ -1479,6 +1484,32 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "Tasks",
           "Workflows",
         ],
+      },
+      {
+        id: "idle-session-release",
+        title: "Idle session handoff",
+        summary:
+          "Use bb to release an idle provider session so another app can take it over. With this, a plugin can:",
+        bullets: [
+          "Release a thread's idle session and learn whether it was released",
+          "Keep active turns, pending submissions, and background work running",
+          "Resume the same provider session, with its history, on the next prompt",
+        ],
+        apiSymbols: ["PluginBbSdk.threads.experimental_release"],
+        experimental: true,
+      },
+      {
+        id: "command-backgrounding",
+        title: "Background running commands",
+        summary:
+          "Use bb to unblock an agent that is waiting on a long shell command. With this, a plugin can:",
+        bullets: [
+          "Move a thread's running shell commands to the background",
+          "Let the agent read new messages while the commands keep running",
+          "Learn how many commands moved, or that the agent cannot do this",
+        ],
+        apiSymbols: ["PluginBbSdk.threads.experimental_backgroundCommands"],
+        experimental: true,
       },
       {
         id: "dispatch-hook",
@@ -1898,7 +1929,7 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
         summary:
           "Use bb's own API from plugin server code. With this, a plugin can:",
         bullets: [
-          "Create threads attributed to the plugin, send messages, and manage projects and machines",
+          "Create plugin threads, send messages, manage projects and machines, and read private build notes",
           "Run plugin updates and provider CLI installs in the background and follow them to the end",
           "Find plugin releases outside the saved version range and change the range to take one",
           "Retry failed environment cleanup with recover: true after inspecting processes using the folder",
@@ -1916,6 +1947,8 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
         apiSymbols: [
           "BbPluginApi",
           "PluginServerApi",
+          "ExperimentalSystemPrivateBuildUpdateDraftArgs",
+          "ExperimentalSystemPrivateBuildUpdateDraftResult",
           "experimental_normalizeHostPath",
           "experimental_resolveHostPath",
           "experimental_isHostPathWithin",
@@ -1933,6 +1966,7 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "PluginBbSdk.hosts.experimental_discoverRepos",
           "PluginBbSdk.experimental_promptHistory.list",
           "PluginBbSdk.environments.experimental_cleanup",
+          "PluginBbSdk.environments.experimental_push",
           "PluginBbSdk.plugins.experimental_getSafeMode",
           "PluginBbSdk.plugins.experimental_setSafeMode",
           "PluginBbSdk.plugins.experimental_pruneCache",
@@ -2211,7 +2245,6 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "Keep Awake",
           "Memory",
           "Modal Sandbox [Experimental]",
-          "PDF preview",
           "Personal folder",
           "Pi provider",
           "Project checkout",

@@ -86,6 +86,10 @@ vi.mock("@/hooks/queries/file-preview-queries", () => ({
     previewQuery(path),
 }));
 
+vi.mock("@/hooks/queries/file-version-query", () => ({
+  useFileVersion: () => ({ data: undefined, dataUpdatedAt: 0 }),
+}));
+
 vi.mock("@/hooks/queries/thread-panel-queries", () => ({
   useThreadStorageLocation: () => ({ data: undefined }),
 }));

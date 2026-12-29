@@ -420,6 +420,14 @@ export const projectAutomationInputSchema = v.strictObject({
   automationId: nonempty,
 });
 
+export const dismissAutomationInputSchema = v.strictObject({
+  ...projectAutomationInputSchema.entries,
+  runId: nonempty,
+});
+export type DismissAutomationInput = v.InferOutput<
+  typeof dismissAutomationInputSchema
+>;
+
 export const listAutomationsInputSchema = v.union([
   v.strictObject({ projectId: nonempty }),
   v.strictObject({ targetThreadId: nonempty }),
@@ -528,4 +536,18 @@ export const automationsOverviewResponseSchema = v.strictObject({
 });
 export type AutomationsOverviewResponse = v.InferOutput<
   typeof automationsOverviewResponseSchema
+>;
+
+export const failingAutomationsResponseSchema = v.strictObject({
+  automations: v.array(
+    v.strictObject({
+      id: v.string(),
+      projectId: v.string(),
+      name: v.string(),
+      runId: v.string(),
+    }),
+  ),
+});
+export type FailingAutomationsResponse = v.InferOutput<
+  typeof failingAutomationsResponseSchema
 >;

@@ -65,8 +65,13 @@ async function startOrigin(): Promise<number> {
   return address.port;
 }
 
-function openDownload(tunnel: FakeTunnel, port: number): TunnelSession {
+function openDownload(
+  tunnel: FakeTunnel,
+  port: number,
+  sendBufferHighWaterBytes?: number,
+): TunnelSession {
   const session = new TunnelSession({
+    sendBufferHighWaterBytes,
     tunnel: tunnel as unknown as NodeWebSocket,
     log: { warn: () => {} },
     resolveOrigin: () => ({
@@ -113,6 +118,26 @@ describe("tunnel response backpressure", () => {
     expect(tunnel.frames.some((frame) => frame.type === "body-end")).toBe(
       false,
     );
+
+    tunnel.bufferedAmount = 0;
+    await vi.waitFor(() => {
+      expect(tunnel.frames.at(-1)).toMatchObject({ type: "body-end" });
+    });
+    expect(tunnel.bodyBytes()).toBe(CHUNK_BYTES * CHUNK_COUNT);
+    session.dispose();
+  });
+
+  it("keeps a shorter queue when the transport asks for one", async () => {
+    const port = await startOrigin();
+    const tunnel = new FakeTunnel();
+    tunnel.bufferedAmount = 512 * 1024;
+    const session = openDownload(tunnel, port, 256 * 1024);
+
+    await vi.waitFor(() => {
+      expect(tunnel.bodyBytes()).toBeGreaterThan(0);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(tunnel.bodyBytes()).toBeLessThan(CHUNK_BYTES * CHUNK_COUNT);
 
     tunnel.bufferedAmount = 0;
     await vi.waitFor(() => {

@@ -15,6 +15,7 @@ export type LifecycleErrorOperation =
   | "load_git_status"
   | "load_thread_storage"
   | "open_terminal"
+  | "push"
   | "queue_message"
   | "reorder_queued_message"
   | "resolve_interaction"
@@ -105,6 +106,8 @@ function operationTitle(operation: LifecycleErrorOperation): string {
       return "Failed to load thread storage";
     case "open_terminal":
       return "Failed to open terminal";
+    case "push":
+      return "Push failed";
     case "queue_message":
       return "Failed to queue message";
     case "reorder_queued_message":

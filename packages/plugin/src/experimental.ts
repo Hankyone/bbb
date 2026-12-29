@@ -177,6 +177,11 @@ export type {
 } from "@get-bb/plugin-sdk/internal/graph-types";
 export type {
   PluginAiCompleteOptions as AiCompleteOptions,
+  PluginAiCompleteQuality as AiCompleteQuality,
+  ExperimentalHostStartFixThreadArgs as HostStartFixThreadArgs,
+  ExperimentalHostStartFixThreadResult as HostStartFixThreadResult,
+  ExperimentalSystemPrivateBuildUpdateDraftArgs as SystemPrivateBuildUpdateDraftArgs,
+  ExperimentalSystemPrivateBuildUpdateDraftResult as SystemPrivateBuildUpdateDraftResult,
   PluginAiServiceDeclaration as AiServiceDeclaration,
   PluginAiServiceStatus as AiServiceStatus,
   PluginAiTranscribeOptions as AiTranscribeOptions,

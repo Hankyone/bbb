@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type {
   ActiveThinking,
+  ThreadExecutionState,
   ActiveTurnDisplay,
   ThreadRuntimeDisplayStatus,
 } from "@bb/domain";
@@ -32,6 +33,7 @@ import type { PluginMessageActionSlot } from "@/lib/plugin-slots";
 import { TimelineStatusIndicator } from "./TimelineStatusIndicator.js";
 import type { TimelineTitleActionResolver } from "./TimelineTitleView.js";
 import { TimelineReasoningExpansionProvider } from "./TimelineReasoningExpansion.js";
+import { rowsWithoutLiveStatusDuplicates } from "./live-status-rows.js";
 import {
   TimelineWorkingIndicator,
   workingIndicatorLabel,
@@ -68,6 +70,7 @@ export interface ThreadTimelineSurfaceProps {
   resolveMentionLink?: PromptMentionLinkResolver;
   showOngoingIndicator: boolean;
   ongoingIndicatorLabel?: string;
+  execution?: ThreadExecutionState;
   isStopping?: boolean;
   stoppingAnchorAt?: number;
   timelineErrorClassName?: string;
@@ -161,6 +164,7 @@ export function ThreadTimelineSurface({
   resolveMentionLink,
   showOngoingIndicator,
   ongoingIndicatorLabel,
+  execution,
   isStopping = false,
   stoppingAnchorAt = 0,
   timelineErrorClassName = "mt-6 text-destructive",
@@ -176,7 +180,9 @@ export function ThreadTimelineSurface({
     !timelineError &&
     !showOngoingIndicator;
   const showActiveThinking =
-    activeThinking !== null && ongoingIndicatorLabel === undefined;
+    activeThinking !== null &&
+    ongoingIndicatorLabel === undefined &&
+    (!execution || execution.phase === "thinking");
   const activeThinkingText = activeThinking?.text.trim() ?? "";
   const activeThinkingDetails =
     showActiveThinking && activeThinkingText.length > 0
@@ -200,13 +206,28 @@ export function ThreadTimelineSurface({
   const ongoingIndicatorKey =
     showActiveThinking && activeThinking
       ? activeThinking.id
-      : (ongoingIndicatorLabel ?? "working");
+      : (execution?.phase ?? ongoingIndicatorLabel ?? "working");
   const timelineRowsWithPendingStop = useTimelineRowsWithPendingStop({
     rows: timelineRows,
     isStopping,
     stoppingAnchorAt,
     threadId,
   });
+  const visibleRows = useMemo(
+    () =>
+      showOngoingIndicator && ongoingIndicatorLabel === undefined
+        ? rowsWithoutLiveStatusDuplicates(
+            timelineRowsWithPendingStop,
+            execution,
+          )
+        : timelineRowsWithPendingStop,
+    [
+      showOngoingIndicator,
+      ongoingIndicatorLabel,
+      timelineRowsWithPendingStop,
+      execution,
+    ],
+  );
   const isOngoingIndicatorSustained = useSustainedFlag(
     showOngoingIndicator,
     SHORT_LIVED_STATUS_DELAY_MS,
@@ -232,6 +253,7 @@ export function ThreadTimelineSurface({
           : null));
   const ongoingIndicatorText = workingIndicatorLabel({
     label: ongoingIndicatorLabel ?? trailingReasoningLabel ?? undefined,
+    execution,
     isThinking: showActiveThinking,
     details: activeThinkingDetails,
   });
@@ -282,7 +304,7 @@ export function ThreadTimelineSurface({
             rollUpIdleLabel={
               showOngoingIndicator ? ongoingIndicatorText : undefined
             }
-            timelineRows={timelineRowsWithPendingStop}
+            timelineRows={visibleRows}
             threadId={threadId}
             threadRuntimeDisplayStatus={threadRuntimeDisplayStatus}
             unreadDividerAutoScroll={unreadDividerAutoScroll}
@@ -303,7 +325,12 @@ export function ThreadTimelineSurface({
             <HeightTransition visible={isOngoingIndicatorVisible}>
               <TimelineWorkingIndicator
                 key={ongoingIndicatorKey}
-                details={activeThinkingDetails}
+                execution={execution}
+                details={
+                  execution?.phase === "retrying"
+                    ? (execution.detail ?? undefined)
+                    : activeThinkingDetails
+                }
                 reasoningId={activeThinking?.id}
                 isThinking={showActiveThinking}
                 label={ongoingIndicatorLabel}

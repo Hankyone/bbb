@@ -20,14 +20,6 @@ const workspaceRoot = resolve(packageRoot, "..", "..");
 const hostPackageRoot = resolve(packageRoot, "host-package");
 const hostDaemonSource = resolve(workspaceRoot, "apps", "host-daemon", "dist");
 const hostDaemonTarget = resolve(hostPackageRoot, "host-daemon", "dist");
-const dependencyNames = [
-  "@parcel/watcher",
-  "fs-native-extensions",
-  "node-pty",
-  "pino",
-  "pino-pretty",
-  "pino-roll",
-];
 const hostDaemonFiles = [
   "bb-parcel-watcher-child.mjs",
   "bb-plugin-host-worker.mjs",
@@ -38,6 +30,13 @@ const hostDaemonFiles = [
 const sourcePackageJson = JSON.parse(
   await readFile(resolve(packageRoot, "package.json"), "utf8"),
 );
+const dependencyNames = sourcePackageJson.bbHostDependencies;
+if (
+  !Array.isArray(dependencyNames) ||
+  !dependencyNames.every((name) => typeof name === "string")
+) {
+  throw new Error("bb-app package.json must list bbHostDependencies");
+}
 const dependencies = Object.fromEntries(
   dependencyNames.map((name) => {
     const version = sourcePackageJson.dependencies?.[name];
@@ -120,6 +119,7 @@ await writeFile(
       files: ["dist", "host-daemon", "README.md"],
       engines: sourcePackageJson.engines,
       dependencies,
+      bbHostDependencies: dependencyNames,
     },
     null,
     2,

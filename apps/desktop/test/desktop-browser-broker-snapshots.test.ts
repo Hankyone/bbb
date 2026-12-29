@@ -33,14 +33,22 @@ function nativeTab(tabId: string, threadId: string): DesktopBrowserNativeTab {
   };
 }
 
-function createFakeWindow() {
+function createFakeWindow(id = 7) {
+  let destroyed = false;
+  const webContents = {
+    id,
+    isDestroyed: () => destroyed,
+    send: vi.fn(),
+  };
   return {
-    webContents: {
-      id: 7,
-      isDestroyed: () => false,
-      send: vi.fn(),
+    get webContents() {
+      if (destroyed) throw new TypeError("Object has been destroyed");
+      return webContents;
     },
-    isDestroyed: () => false,
+    destroy() {
+      destroyed = true;
+    },
+    isDestroyed: () => destroyed,
     isFocused: () => true,
     once: () => undefined,
     focus: () => undefined,
@@ -56,6 +64,68 @@ function createFakeWindow() {
 }
 
 describe("desktop browser broker snapshots", () => {
+  it("releases a destroyed window and its leases without disrupting another window", async () => {
+    let notifyTabsChanged: () => void = () => undefined;
+    const manager: Pick<
+      DesktopBrowserViewManager,
+      "listTabs" | "subscribeAutomationTabs" | "setTabLeased"
+    > = {
+      listTabs: ({ hostWebContentsId }) =>
+        hostWebContentsId === 7 ? [nativeTab("thread-tab", THREAD_ID)] : [],
+      subscribeAutomationTabs: (listener) => {
+        notifyTabsChanged = listener;
+        return () => undefined;
+      },
+      setTabLeased: vi.fn(),
+    };
+    const broker = createDesktopBrowserBroker({
+      manager: manager as DesktopBrowserViewManager,
+      product: "Chrome/1",
+    });
+    const window = createFakeWindow();
+    const otherWindow = createFakeWindow(8);
+    broker.registerWindow(window);
+    broker.registerWindow(otherWindow);
+    broker.setHostId("host_local");
+    const target = broker.getTarget(7)!;
+    const otherTarget = broker.getTarget(8);
+    await broker.execute({
+      type: "desktop.browser.acquire_control",
+      ...target,
+      threadId: THREAD_ID,
+      tabIds: ["thread-tab"],
+      leaseId: "test-lease",
+      controllerLabel: "Test",
+      expiresAt: Date.now() + 60_000,
+    });
+    const events: DesktopBrowserChanged[] = [];
+    broker.subscribe((event) => events.push(event));
+    const registryChanged = vi.fn();
+    broker.subscribeInstances(registryChanged);
+    const send = window.webContents.send;
+    send.mockClear();
+    window.destroy();
+
+    expect(() => notifyTabsChanged()).not.toThrow();
+    expect(() => broker.releaseWindow(7)).not.toThrow();
+    expect(() => broker.releaseWindow(7)).not.toThrow();
+    expect(broker.getTarget(7)).toBeNull();
+    expect(broker.getTarget(8)).toEqual(otherTarget);
+    expect(broker.listInstances()).toHaveLength(1);
+    expect(registryChanged).toHaveBeenCalledTimes(1);
+    expect(send).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
+    await expect(
+      broker.execute({
+        type: "desktop.browser.release_control",
+        ...target,
+        threadId: THREAD_ID,
+        leaseId: "test-lease",
+      }),
+    ).rejects.toThrow("Desktop instance is unavailable");
+    broker.dispose();
+  });
+
   it("publishes live tab closure but preserves saved tabs during window teardown", () => {
     let tabs = [nativeTab("thread-tab", THREAD_ID)];
     let notifyTabsChanged: () => void = () => undefined;

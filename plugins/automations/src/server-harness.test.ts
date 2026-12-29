@@ -135,6 +135,8 @@ const rpcMethods = [
   "automations_create",
   "automations_update",
   "automations_delete",
+  "automations_dismiss",
+  "automations_failing",
   "automations_pause",
   "automations_resume",
   "automations_run",
@@ -2630,3 +2632,55 @@ describe("automations server plugin harness", () => {
     );
   });
 });
+
+it("lists and dismisses a failure from the CLI and tells open windows", async () => {
+  const { harness } = await bootAutomationsPlugin();
+  try {
+    const created = v.parse(
+      automationDetailResponseSchema,
+      await harness.callRpc("automations_create", {
+        projectId: PROJECT_ID,
+        name: "Broken check",
+        trigger: {
+          triggerType: "schedule",
+          cron: "0 9 * * *",
+          timezone: "UTC",
+        },
+        execution: {
+          mode: "script",
+          script: "process.exit(3)",
+          interpreter: "node",
+          timeoutMs: 30_000,
+          workingDirectory: { type: "automation-storage" },
+        },
+        origin: "human",
+      }),
+    );
+    const target = [created.id, "--project", PROJECT_ID, "--json"];
+    await harness.runCli(["run", ...target]);
+    const failed = async () =>
+      JSON.parse(
+        (await harness.runCli(["list", "--failed", "--json"])).stdout ?? "",
+      );
+    await vi.waitFor(
+      async () => expect(await failed()).toHaveLength(1),
+      20_000,
+    );
+    expect(await failed()).toMatchObject([
+      { id: created.id, projectId: PROJECT_ID, name: "Broken check" },
+    ]);
+    const signals = () =>
+      harness.realtimeSignals.filter(({ channel }) => channel === "automations")
+        .length;
+    const before = signals();
+
+    const dismiss = async () =>
+      JSON.parse((await harness.runCli(["dismiss", ...target])).stdout ?? "");
+    expect(await dismiss()).toEqual({ dismissed: true });
+    expect(signals()).toBe(before + 1);
+    expect(await failed()).toEqual([]);
+    expect(await dismiss()).toEqual({ dismissed: false });
+  } finally {
+    await harness.dispose();
+  }
+}, 30_000);

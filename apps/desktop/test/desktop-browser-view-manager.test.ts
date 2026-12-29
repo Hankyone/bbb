@@ -3558,6 +3558,37 @@ describe("DesktopBrowserViewManager", () => {
     },
   );
 
+  it.each(["releaseWindow", "destroyAll", "destroyed"] as const)(
+    "cleans up through %s after the host window is destroyed",
+    (operation) => {
+      const { manager, hostWindow, view } = createRendererRecoveryFixture(91);
+      const changed = vi.fn();
+      manager.subscribeAutomationTabs(changed);
+      hostWindow.destroyed = true;
+      Object.defineProperty(hostWindow, "webContents", {
+        get() {
+          throw new TypeError("Object has been destroyed");
+        },
+      });
+
+      if (operation === "releaseWindow") manager.releaseWindow(91);
+      if (operation === "destroyAll") manager.destroyAll();
+      if (operation === "destroyed") view.webContents.close();
+
+      expect(view.webContents.isDestroyed()).toBe(true);
+      expect(
+        manager.getAutomationTabs({
+          hostWebContentsId: 91,
+          threadId: "thread-1",
+        }),
+      ).toEqual([]);
+      expect(hostWindow.contentView.removedViews).toEqual([]);
+      expect(changed).toHaveBeenCalledTimes(1);
+      manager.destroyAll();
+      expect(changed).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("forwards resolved browser shortcuts and suppresses the untrusted page", () => {
     const dispatchAppCommand = vi.fn();
     const focusHostWebContents = vi.fn();

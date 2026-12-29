@@ -165,6 +165,7 @@ describe("GET /api/v1/system/usage-limits", () => {
             capabilities: {
               supportsThreadArchive: false,
               supportsThreadRename: false,
+              supportsCommandBackground: false,
               supportsServiceTier: false,
               supportsNativeUserQuestion: false,
               supportsFork: false,

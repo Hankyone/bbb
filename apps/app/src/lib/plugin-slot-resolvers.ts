@@ -127,6 +127,26 @@ export function resolveComposerBanners(
   return resolved;
 }
 
+export interface ResolvedComposerPlaceholder extends ResolvedComposerContribution {
+  component: NonNullable<ComposerCustomization["experimental_placeholder"]>;
+}
+
+export function resolveComposerPlaceholder(
+  customizations: readonly PluginComposerCustomizationSlot[],
+  scopeKind: PluginComposerScope["kind"],
+): ResolvedComposerPlaceholder | null {
+  for (const customization of customizations) {
+    if (!composerCustomizationApplies(customization, scopeKind)) continue;
+    const component = customization.experimental_placeholder;
+    if (component === undefined) continue;
+    return {
+      ...resolvedComposerContribution(customization, "placeholder"),
+      component,
+    };
+  }
+  return null;
+}
+
 export function resolveComposerPlusMenuItems(
   customizations: readonly PluginComposerCustomizationSlot[],
   scopeKind: PluginComposerScope["kind"],

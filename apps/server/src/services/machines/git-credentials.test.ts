@@ -31,6 +31,9 @@ async function gitEnv() {
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_GLOBAL: join(home, "gitconfig"),
     GIT_TERMINAL_PROMPT: "0",
+    GIT_ASKPASS: "",
+    SSH_ASKPASS: "",
+    GCM_INTERACTIVE: "never",
   };
   for (const entry of entries) {
     if (typeof entry.value !== "string") throw new Error("Unresolved entry");
@@ -102,16 +105,22 @@ describe("machine Git environment", () => {
   });
 
   it("returns no credentials and safe health for gh failure or malformed identity", async () => {
-    for (const run of [
-      async () => {
-        throw new Error("private-token-in-stderr");
-      },
-      async () => "invalid-json",
-    ]) {
+    for (const [run, statusMessage] of [
+      [
+        async () => {
+          throw new Error("private-token-in-stderr");
+        },
+        "gh is not logged in on the server",
+      ],
+      [
+        async () => "invalid-json",
+        "Could not reach GitHub to confirm the server's gh login.",
+      ],
+    ] as const) {
       expect(await resolveGitCredentials(run)).toEqual([]);
       expect(await machineGitHealth(run)).toEqual({
         status: "not configured",
-        statusMessage: "gh is not logged in on the server",
+        statusMessage,
       });
     }
   });
@@ -314,6 +323,45 @@ describe("server Git credential refresh", () => {
     expect(await resolveGitCredentials(run)).toEqual([]);
     run.mockImplementation(gh());
     expect((await machineGitHealth(run)).status).toBe("ready");
+    expect(await resolveGitCredentials(run)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: "GH_TOKEN" })]),
+    );
+  });
+
+  it("keeps the last good credentials when GitHub cannot be reached, and drops them only on logout", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const run = gh();
+    const good = await resolveGitCredentials(run);
+    expect(good).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: "GH_TOKEN" })]),
+    );
+    run.mockImplementation(async (args) => {
+      if (args[0] === "auth") return "test-private-token";
+      throw new Error("getaddrinfo ENOTFOUND api.github.com");
+    });
+    vi.advanceTimersByTime(60_000);
+    expect(await resolveGitCredentials(run)).toEqual(good);
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(4));
+    expect(await resolveGitCredentials(run)).toEqual(good);
+    expect(await machineGitHealth(run)).toEqual({
+      status: "ready",
+      statusMessage: "Could not reach GitHub to confirm the server's gh login.",
+    });
+    expect(await resolveGitCredentials(run)).toEqual(good);
+    run.mockRejectedValue(new Error("not logged in"));
+    await vi.waitFor(async () =>
+      expect((await machineGitHealth(run)).status).toBe("not configured"),
+    );
+    expect(await resolveGitCredentials(run)).toEqual([]);
+  });
+
+  it("does not cache a failed first lookup", async () => {
+    const run = gh();
+    run.mockImplementationOnce(async () => "test-private-token");
+    run.mockImplementationOnce(async () => {
+      throw new Error("timeout");
+    });
+    expect(await resolveGitCredentials(run)).toEqual([]);
     expect(await resolveGitCredentials(run)).toEqual(
       expect.arrayContaining([expect.objectContaining({ name: "GH_TOKEN" })]),
     );

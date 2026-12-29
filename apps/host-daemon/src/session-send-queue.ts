@@ -15,8 +15,8 @@ export function sessionSendStreamKey(
     case "terminal.exited":
       return `terminal\u0000${message.terminalId}`;
     case "host-rpc.response":
-      return message.commandType === "host.read_file_chunk"
-        ? `file-chunk\u0000${message.requestId}`
+      return message.commandType === "host.read_file_chunk" && message.ok
+        ? `file\u0000${message.result.path}`
         : null;
     default:
       return null;
@@ -56,6 +56,18 @@ export class SessionSendQueue<TPayload extends QueuedSessionPayload> {
       return;
     }
     this.streams.set(stream, [payload]);
+  }
+
+  dropFromStreams(isUnwanted: (payload: TPayload) => boolean): void {
+    for (const [key, queue] of this.streams) {
+      const kept = queue.filter((payload) => {
+        if (!isUnwanted(payload)) return true;
+        this.queuedBytes -= payload.bytes;
+        return false;
+      });
+      if (kept.length === 0) this.streams.delete(key);
+      else this.streams.set(key, kept);
+    }
   }
 
   takeControl(): TPayload | undefined {

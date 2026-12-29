@@ -5,10 +5,12 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import type { BbDesktopInfo } from "@bb/desktop-contract";
-import type { ProviderInfo } from "@bb/domain";
+import { EDITION, type HostFeature, type ProviderInfo } from "@bb/domain";
+import { AboutSection } from "./AboutSection";
 import type {
   SystemAppUpdateResult,
   SystemAppUpdateStatus,
@@ -74,7 +76,6 @@ import {
 } from "@/components/app-update/app-update-presentation";
 import { SplitButton } from "@/components/ui/split-button";
 import { appToast } from "@/components/ui/app-toast";
-import { BbLogo } from "@/components/ui/bb-logo";
 import {
   SettingsSection,
   SettingsWithControl,
@@ -89,7 +90,10 @@ import {
   useSetAutoAppUpdate,
 } from "@/hooks/mutations/app-update-mutations";
 import { useAppUpdateStatus } from "@/hooks/queries/app-update-queries";
-import { useRetryHostUpdate } from "@/hooks/mutations/host-mutations";
+import {
+  useRetryHostUpdate,
+  useStartHostFixThread,
+} from "@/hooks/mutations/host-mutations";
 import { useStartPluginUpdates } from "@/hooks/useStartPluginUpdates";
 import { useStartAppUpdate } from "@/components/app-update/useStartAppUpdate";
 import {
@@ -100,7 +104,10 @@ import {
 } from "@/hooks/useUpdateInventory";
 import { usePluginUpdateCheck } from "@/hooks/queries/plugin-management-queries";
 import { Link } from "react-router-dom";
-import { getPluginDetailRoutePath } from "@/lib/route-paths";
+import {
+  getPluginDetailRoutePath,
+  getThreadLocationPath,
+} from "@/lib/route-paths";
 import {
   isActivePluginUpdateJob,
   usePluginUpdateJobs,
@@ -112,13 +119,16 @@ import { copyToClipboardWithToast } from "@/lib/clipboard";
 import {
   hostCanRetryUpdate,
   hostNeedsUpdate,
+  hostUnavailableFeatures,
   hostUpdateIsStalled,
 } from "@/lib/host-update-status";
 import { ProviderIcon } from "@/components/plugin/ProviderIcon";
 import {
+  usePrivateBuildStatus,
   useSystemConfig,
   useSystemProviders,
 } from "@/hooks/queries/system-queries";
+import { usePrivateBuildUpdateDraft } from "@/hooks/usePrivateBuildUpdateDraft";
 import { useMobileAppReleases } from "@/hooks/queries/system-settings-queries";
 import { sdk } from "@/lib/sdk";
 import {
@@ -567,6 +577,10 @@ export function BbAppUpdateRows({
   isChecking = false,
   releaseNotes = null,
 }: BbAppUpdateRowsProps) {
+  const privateBuild = usePrivateBuildStatus();
+  const updateDraft = usePrivateBuildUpdateDraft();
+  const publicVersion =
+    desktopInfo?.latestVersion ?? systemVersion?.latestVersion;
   const notesLink =
     releaseNotes === null ? null : (
       <ReleaseNotesToggleButton {...releaseNotes} />
@@ -586,29 +600,52 @@ export function BbAppUpdateRows({
         onClick={onRetryAppCheck}
       />
     );
-  const row: BbAppRowRenderer = (metadata, indicator, caption, description) => (
-    <UpdatesRow
-      name={rowName}
-      leading={
-        <span data-bb-update-role="app" aria-hidden>
-          <BbLogo className="size-4 -translate-y-px" />
-        </span>
-      }
-      actions={<RowActions>{indicator}</RowActions>}
-    >
-      <span className="flex min-w-0 flex-col">
-        <span className="flex min-w-0 flex-col gap-1 @min-[32rem]/update-row:flex-row @min-[32rem]/update-row:flex-wrap @min-[32rem]/update-row:items-baseline @min-[32rem]/update-row:gap-x-2">
-          {metadata}
-          {caption}
-        </span>
-        {description === undefined ? null : (
-          <span className="mt-0.5 text-xs leading-snug text-muted-foreground">
-            {description}
+  const namedRow =
+    (name: string): BbAppRowRenderer =>
+    (metadata, indicator, caption, description) => (
+      <UpdatesRow
+        name={name}
+        leading={
+          <span data-bb-update-role="app" aria-hidden>
+            <img src="/favicon-32x32.png" alt="" className="size-4" />
           </span>
-        )}
-      </span>
-    </UpdatesRow>
-  );
+        }
+        actions={<RowActions>{indicator}</RowActions>}
+      >
+        <span className="flex min-w-0 flex-col">
+          <span className="flex min-w-0 flex-col gap-1 @min-[32rem]/update-row:flex-row @min-[32rem]/update-row:flex-wrap @min-[32rem]/update-row:items-baseline @min-[32rem]/update-row:gap-x-2">
+            {metadata}
+            {caption}
+          </span>
+          {description === undefined ? null : (
+            <span className="mt-0.5 text-xs leading-snug text-muted-foreground">
+              {description}
+            </span>
+          )}
+        </span>
+      </UpdatesRow>
+    );
+  const row = namedRow(rowName);
+  if (
+    rowName === "Server" &&
+    privateBuild.data?.updateProjectId != null &&
+    publicVersion != null &&
+    (isDesktop ? desktopInfo?.updateAvailable : systemVersion?.updateAvailable)
+  ) {
+    return namedRow("Public BB")(
+      <RowMetadata
+        current={desktopInfo?.version ?? systemVersion?.currentVersion ?? null}
+        latest={publicVersion}
+        trailing={notesLink}
+      />,
+      <RowStateControl
+        state={updateDraft.isPending ? "in-progress" : "update-available"}
+        buttonLabel="Prepare update"
+        actionLabel={`Prepare public BB ${publicVersion} update`}
+        onClick={() => updateDraft.mutate(publicVersion)}
+      />,
+    );
+  }
   if (isDesktop && desktopInfo === null) {
     return row(
       <RowMetadata current={null} latest={null} trailing={notesLink} />,
@@ -737,6 +774,19 @@ export function BbAppUpdateRows({
         trailing={notesLink}
       />,
       null,
+    );
+  }
+
+  if (systemVersion.releaseTag !== null) {
+    return row(
+      <RowMetadata
+        current={systemVersion.releaseTag}
+        latest={null}
+        trailing={notesLink}
+      />,
+      null,
+      undefined,
+      `To check for a newer release, tell any agent "update ${EDITION.name}".`,
     );
   }
 
@@ -982,13 +1032,18 @@ function InAppUpdateRow({
   );
 }
 
+const HOST_FEATURE_LABELS: Record<HostFeature, string> = {
+  "direct-link": "direct link",
+};
+
 function machineHasRelevantHealthStatus(
   machine: UpdateInventoryMachine,
 ): boolean {
   return (
     machine.statusError ||
     machine.canRetryDaemonUpdate ||
-    machine.host.status !== "connected"
+    machine.host.status !== "connected" ||
+    hostUnavailableFeatures(machine.host).length > 0
   );
 }
 
@@ -1046,7 +1101,8 @@ function machineNeedsAttention(
   return (
     (daemon !== null && daemon !== "offline") ||
     machine.statusError ||
-    visibleProviderUpdateIssues(machine).length > 0
+    visibleProviderUpdateIssues(machine).length > 0 ||
+    hostUnavailableFeatures(machine.host).length > 0
   );
 }
 
@@ -1418,6 +1474,17 @@ function MachineRowNote({
       </>
     );
   }
+  const unavailableFeatures = hostUnavailableFeatures(host);
+  const [firstUnavailable] = unavailableFeatures;
+  if (firstUnavailable !== undefined) {
+    return (
+      <RowStateCaption state="failed">
+        {unavailableFeatures.length === 1
+          ? `Running without ${HOST_FEATURE_LABELS[firstUnavailable.feature]}`
+          : `Running without ${unavailableFeatures.length} features`}
+      </RowStateCaption>
+    );
+  }
   const manual = items.filter((item) => item.issue?.action === null).length;
   if (manual > 0) {
     return (
@@ -1437,6 +1504,72 @@ function MachineRowNote({
     );
   }
   return null;
+}
+
+function machineProblemDetail(
+  machine: UpdateInventoryMachine,
+  daemon: MachineDaemonState | null,
+): string | null {
+  if (daemon === "stalled") {
+    return (
+      machine.host.lastUpdateFailure ??
+      "It hasn't reported why. It may have crashed while updating or gone offline."
+    );
+  }
+  if (daemon !== null) {
+    return null;
+  }
+  const unavailableFeatures = hostUnavailableFeatures(machine.host);
+  return unavailableFeatures.length === 0
+    ? null
+    : unavailableFeatures.map((unavailable) => unavailable.reason).join(" ");
+}
+
+function MachineProblemStrip({
+  hostId,
+  hostName,
+  detail,
+}: {
+  hostId: string;
+  hostName: string;
+  detail: string;
+}) {
+  const navigate = useNavigate();
+  const startFixThread = useStartHostFixThread();
+  return (
+    <div
+      data-machine-problem
+      className="flex min-w-0 items-start gap-3 pr-4 pb-2.5 pl-[3.25rem]"
+    >
+      <p className="line-clamp-3 min-w-0 flex-1 text-xs break-words text-muted-foreground">
+        {detail}
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-7 shrink-0 px-2.5 text-xs"
+        disabled={startFixThread.isPending}
+        onClick={() =>
+          startFixThread.mutate(hostId, {
+            onSuccess: (thread) =>
+              navigate(
+                getThreadLocationPath({
+                  projectId: thread.projectId,
+                  threadId: thread.id,
+                }),
+              ),
+            onError: (error) =>
+              appToast.error(`Couldn't start a fix for ${hostName}`, {
+                description: checkErrorDescription(error),
+              }),
+          })
+        }
+      >
+        {startFixThread.isPending ? "Starting…" : "Fix with agent"}
+      </Button>
+    </div>
+  );
 }
 
 export function MachineUpdateRow({
@@ -1463,6 +1596,7 @@ export function MachineUpdateRow({
   const outdated = items.filter((item) => item.issue !== null);
   const startable = items.filter(itemIsStartable);
   const daemon = machineDaemonState(machine, now);
+  const problemDetail = machineProblemDetail(machine, daemon);
   const expandable = items.length > 0;
   const detailId = `updates-machine-detail-${host.id}`;
   const providerInfoFor = (provider: string) =>
@@ -1537,6 +1671,13 @@ export function MachineUpdateRow({
           )}
         </span>
       </div>
+      {problemDetail === null ? null : (
+        <MachineProblemStrip
+          hostId={host.id}
+          hostName={host.name}
+          detail={problemDetail}
+        />
+      )}
       {expanded && expandable ? (
         <div
           id={detailId}
@@ -1702,7 +1843,7 @@ export function MobileAppUpdateRow({
 export function BbUpdatesCard({ children }: { children: ReactNode }) {
   return (
     <section aria-label="bb" data-updates-domain="bb">
-      <SettingsSection title="bb" bodyClassName="overflow-hidden p-0">
+      <SettingsSection title={EDITION.name} bodyClassName="overflow-hidden p-0">
         <div className="divide-y divide-border">{children}</div>
       </SettingsSection>
     </section>
@@ -2440,6 +2581,7 @@ export function UpdatesSettingsSection() {
 
   return (
     <div className="space-y-6">
+      <AboutSection systemVersion={inventory.systemVersion} />
       <BbUpdatesCard>
         {serverRunsSeparately && desktopRowNeedsAttention(desktopInfo) ? (
           <>

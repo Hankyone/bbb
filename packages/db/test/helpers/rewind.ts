@@ -1,13 +1,21 @@
 import type { DbConnection } from "../../src/index.js";
 
-export function dropPluginEnabledFollowsDefaultColumn(db: DbConnection): void {
+function dropColumnIfPresent(
+  db: DbConnection,
+  table: string,
+  column: string,
+): void {
   dropUsersSchema(db);
   const columns = db.$client
-    .prepare<[], { name: string }>("PRAGMA table_info(plugins)")
+    .prepare<[], { name: string }>(`PRAGMA table_info(${table})`)
     .all();
-  if (columns.some((column) => column.name === "enabled_follows_default")) {
-    db.$client.exec("ALTER TABLE plugins DROP COLUMN enabled_follows_default");
+  if (columns.some((candidate) => candidate.name === column)) {
+    db.$client.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
   }
+}
+
+export function dropPluginEnabledFollowsDefaultColumn(db: DbConnection): void {
+  dropColumnIfPresent(db, "plugins", "enabled_follows_default");
 }
 
 export function rewindPluginSourceInstalls(db: DbConnection): void {
@@ -35,15 +43,24 @@ export function rewindThreadPruningWork(db: DbConnection): void {
   dropUsersSchema(db);
   db.$client.exec(`
     DROP TABLE IF EXISTS thread_pruning_work;
-    DELETE FROM __drizzle_migrations WHERE created_at >= 1791399370294;
+    DELETE FROM __drizzle_migrations WHERE created_at >= 1791647568353;
   `);
-  const columns = db.$client
-    .prepare<[], { name: string }>("PRAGMA table_info(thread_pruning_cursors)")
-    .all();
-  if (columns.some((column) => column.name === "work_revision"))
-    db.$client.exec(
-      "ALTER TABLE thread_pruning_cursors DROP COLUMN work_revision",
-    );
+  dropColumnIfPresent(db, "thread_pruning_cursors", "work_revision");
+  dropColumnIfPresent(db, "queued_thread_messages", "access_mode");
+}
+
+export function dropQueuedMessageEditHeldUntilColumn(db: DbConnection): void {
+  dropColumnIfPresent(db, "queued_thread_messages", "edit_held_until");
+}
+
+export function dropHostProblemColumns(db: DbConnection): void {
+  dropColumnIfPresent(db, "hosts", "last_update_failure");
+  dropColumnIfPresent(db, "hosts", "unavailable_features");
+}
+
+export function dropHostPlatformAndIconColumns(db: DbConnection): void {
+  dropColumnIfPresent(db, "hosts", "platform");
+  dropColumnIfPresent(db, "hosts", "icon");
 }
 
 export function dropIdleLifecycleIndexes(db: DbConnection): void {
@@ -56,43 +73,52 @@ export function dropIdleLifecycleIndexes(db: DbConnection): void {
   }
 }
 
-export function dropQueuedMessageEditHeldUntilColumn(db: DbConnection): void {
-  dropUsersSchema(db);
-  const columns = db.$client
-    .prepare<[], { name: string }>("PRAGMA table_info(queued_thread_messages)")
-    .all();
-  if (columns.some((column) => column.name === "edit_held_until")) {
-    db.$client.exec(
-      "ALTER TABLE queued_thread_messages DROP COLUMN edit_held_until",
-    );
-  }
+export function dropColumnsAddedByLaterMigrations(db: DbConnection): void {
+  dropIdleLifecycleIndexes(db);
+  rewindThreadPruningWork(db);
+  rewindPluginSourceInstalls(db);
+  dropPluginEnabledFollowsDefaultColumn(db);
+  dropQueuedMessageEditHeldUntilColumn(db);
+  dropHostProblemColumns(db);
+  dropHostPlatformAndIconColumns(db);
+  dropMarketplaceSourceGitSubdirectoryColumn(db);
+  dropThreadParentNotificationsColumn(db);
+  dropProjectHiddenColumn(db);
+  dropQueuedMessageDeliveryColumns(db);
+  dropThreadStatusChangedAtColumn(db);
+  dropThreadRunStateTables(db);
+  dropServerAccessRouteTables(db);
+  dropPluginFailureLabelColumns(db);
+  rewindMachineTeardownRecoveryColumns(db);
+  dropAccessCredentialsTable(db);
+  dropPluginMarketplaceEnabledColumn(db);
+  dropQueuedMessageRecheckAtColumn(db);
+  dropProjectFolderSchema(db);
+  dropForkHistoryCopyIndex(db);
+  dropEnvironmentHoldColumns(db);
+  dropThreadSearchOrderIndex(db);
+  rewindThreadFailureKindColumn(db);
+  rewindHostOwnerThreadColumn(db);
+  rewindHostMachineKindColumns(db);
+  rewindThreadPurgeStartedColumn(db);
+  dropQueuedMessageSourcesAndCompactFirstColumns(db);
+}
+
+export function dropProjectHiddenColumn(db: DbConnection): void {
+  dropColumnIfPresent(db, "projects", "hidden");
 }
 
 export function dropMarketplaceSourceGitSubdirectoryColumn(
   db: DbConnection,
 ): void {
-  dropUsersSchema(db);
-  const columns = db.$client
-    .prepare<[], { name: string }>("PRAGMA table_info(plugin_marketplaces)")
-    .all();
-  if (columns.some((column) => column.name === "source_git_subdirectory")) {
-    db.$client.exec(
-      "ALTER TABLE plugin_marketplaces DROP COLUMN source_git_subdirectory",
-    );
-  }
+  dropColumnIfPresent(db, "plugin_marketplaces", "source_git_subdirectory");
 }
 
 export function dropThreadParentNotificationsColumn(db: DbConnection): void {
-  dropUsersSchema(db);
-  const columns = db.$client
-    .prepare<[], { name: string }>("PRAGMA table_info(threads)")
-    .all();
-  if (columns.some((column) => column.name === "parent_notifications")) {
-    db.$client.exec("ALTER TABLE threads DROP COLUMN parent_notifications");
-  }
+  dropColumnIfPresent(db, "threads", "parent_notifications");
 }
 
-export const QUEUED_MESSAGE_STATE_MIGRATION_WHEN = 1792010323040;
+export const QUEUED_MESSAGE_STATE_MIGRATION_WHEN = 1792088911155;
 
 interface QueuedTableColumn {
   dflt_value: string | null;
@@ -292,7 +318,7 @@ function restoreThreadsBeforeUsers(db: DbConnection): void {
   }
 }
 
-const USERS_MIGRATION_WHEN = 1796793724467;
+const USERS_MIGRATION_WHEN = 1797004114320;
 
 export function dropThreadTimelineTables(db: DbConnection): void {
   db.$client.exec(`
@@ -306,6 +332,9 @@ export function dropUsersSchema(db: DbConnection): void {
   db.$client
     .prepare("DELETE FROM __drizzle_migrations WHERE created_at >= ?")
     .run(USERS_MIGRATION_WHEN);
+  db.$client.exec(
+    "DROP TABLE IF EXISTS event_payloads; DROP TABLE IF EXISTS event_payload_dictionaries; DROP TABLE IF EXISTS thread_compactions;",
+  );
   restoreThreadsBeforeUsers(db);
   rebuildWithoutUserColumn(db, "access_credentials", "user_id");
   rebuildWithoutUserColumn(db, "queued_thread_messages", "sender_user_id");
@@ -342,7 +371,7 @@ export function dropPluginMarketplaceEnabledColumn(db: DbConnection): void {
   }
 }
 
-const QUEUED_MESSAGE_RECHECK_AT_MIGRATION_TIMESTAMP = 1795210022396;
+const QUEUED_MESSAGE_RECHECK_AT_MIGRATION_TIMESTAMP = 1796237234453;
 
 export function rewindQueuedMessageRecheckAtMigration(db: DbConnection): void {
   dropUsersSchema(db);

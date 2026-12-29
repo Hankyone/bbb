@@ -19,15 +19,23 @@ import {
   FollowUpPromptBox,
   type FollowUpSubmitMode,
 } from "@/components/promptbox/FollowUpPromptBox";
+import {
+  composerDraft,
+  composerDraftStore,
+} from "@/test/fixtures/composer-draft";
 import { PromptStackCard } from "@/components/promptbox/banner/PromptStackCard";
 import { QUEUED_MESSAGES_COLLAPSED_HEIGHT } from "@/components/promptbox/banner/queued-messages-layout";
-import { composerDraftStore } from "@/test/fixtures/composer-draft";
 import { makePluginRegistrationSet } from "@/test/fixtures/plugins";
 import { createInertScrollPositionKeeper } from "@/test/scroll-position-keeper";
 import { testTypeaheadConfig } from "@/test/fixtures/composer-search";
 
+vi.mock("@/hooks/useThreadInputAvailability", () => ({
+  useThreadInputAvailability: () => mocks.inputBlockedReason,
+}));
+
 const mocks = vi.hoisted(() => {
   const values = {
+    inputBlockedReason: null as string | null,
     executionControls: vi.fn(),
     isCompactViewport: false,
     isPointerCoarse: false,
@@ -1082,6 +1090,26 @@ describe("FollowUpPromptBox", () => {
     );
   });
 
+  it("keeps an empty mobile composer small on focus until the user types", () => {
+    mocks.isCompactViewport = true;
+    const props = createFollowUpPromptBoxProps({ kind: "ready" });
+    const draft = composerDraftStore();
+    props.composer!.draft = draft;
+    render(<FollowUpPromptBox {...props} />);
+    const promptBox = screen.getByTestId("prompt-box");
+
+    act(() =>
+      screen.getByRole("textbox", { name: "Follow-up prompt" }).focus(),
+    );
+    expect(promptBox.getAttribute("data-compact")).toBe("true");
+
+    act(() => draft.setDraft(composerDraft("H")));
+    expect(promptBox.getAttribute("data-compact")).toBe("false");
+
+    act(() => draft.setDraft(composerDraft("")));
+    expect(promptBox.getAttribute("data-compact")).toBe("true");
+  });
+
   it("does not move the mobile input before the first tap can focus it", () => {
     mocks.isCompactViewport = true;
     mocks.isPointerCoarse = true;
@@ -1466,4 +1494,23 @@ describe("FollowUpPromptBox", () => {
 
     expect(screen.getByTestId("prompt-box")).toBe(initialPromptBox);
   });
+});
+
+it("disables a locked composer and restores the same draft after release", () => {
+  const props = createFollowUpPromptBoxProps({ kind: "ready" });
+  mocks.inputBlockedReason = "This session is open in another app.";
+  const { container, rerender } = render(<FollowUpPromptBox {...props} />);
+  expect(screen.getByRole("status").textContent).toBe(mocks.inputBlockedReason);
+  expect(container.querySelector("fieldset")?.disabled).toBe(true);
+  const draftBeforeRelease = props.composer?.draft.getCurrent();
+  mocks.inputBlockedReason = null;
+  rerender(
+    <FollowUpPromptBox
+      {...props}
+      composer={props.composer ? { ...props.composer } : null}
+    />,
+  );
+  expect(container.querySelector("fieldset")?.disabled).toBe(false);
+  expect(props.composer?.draft.getCurrent().text).toBe("Follow up");
+  expect(props.composer?.draft.getCurrent()).toBe(draftBeforeRelease);
 });

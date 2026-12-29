@@ -44,6 +44,13 @@ function providerUsageCache(deps: AppDeps) {
   return cache;
 }
 
+function usageAccount(result: UsageResult): string | null {
+  if (!result.supported || result.usage.status === "error") return null;
+  return result.usage.status === "ok"
+    ? JSON.stringify(["ok", result.usage.accountEmail, result.usage.planLabel])
+    : JSON.stringify([result.usage.status]);
+}
+
 export async function getProviderUsageLimits(
   deps: AppDeps,
   query: SystemUsageLimitsQuery,
@@ -64,8 +71,8 @@ export async function getProviderUsageLimits(
       try {
         const result = await providerUsageCache(deps).run(
           `${hostId} ${provider.id} ${deps.providerRegistry.getRegistrationRevision()} ${JSON.stringify(bridgeLaunch)}`,
-          () =>
-            callHostRetryableOnlineRpc(deps, {
+          async () => {
+            const usage = await callHostRetryableOnlineRpc(deps, {
               hostId,
               timeoutMs: COMMAND_TIMEOUT_MS,
               command: {
@@ -73,7 +80,14 @@ export async function getProviderUsageLimits(
                 providerId: provider.id,
                 bridgeLaunch,
               },
-            }),
+            });
+            deps.lifecycleDedupers.providerModelCatalogs.noteAccount(
+              deps,
+              { source: "usage", hostId, providerId: provider.id },
+              usageAccount(usage),
+            );
+            return usage;
+          },
           { refresh: query.refresh === "true" },
         );
         return result.supported ? [provider.id, result.usage] : null;

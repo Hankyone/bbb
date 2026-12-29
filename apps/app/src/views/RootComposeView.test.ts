@@ -38,6 +38,8 @@ import {
   buildReuseThreadOptions,
   resolveHostEnvironmentProvider,
   resolveNewThreadHostEnvironmentProvider,
+  resolveProjectMachineHostId,
+  resolveProjectSourceHostId,
   resolveRootComposeEffectiveEnvironmentValue,
 } from "./root-compose-environment-selection";
 
@@ -704,6 +706,115 @@ describe("hasSingleUseRootComposeTargetState", () => {
   });
 });
 
+describe("resolveProjectSourceHostId", () => {
+  const source = (hostId: string, isDefault: boolean): ProjectSource => ({
+    ...makeProjectSource(hostId),
+    id: `src_${hostId}`,
+    isDefault,
+  });
+
+  it("prefers the default source, then the primary host, and skips unknown machines", () => {
+    const knownHostIds = new Set(["host_primary", "host_mac", "host_wsl"]);
+    expect(
+      resolveProjectSourceHostId({
+        knownHostIds,
+        primaryHostId: "host_primary",
+        projectSources: [
+          source("host_primary", false),
+          source("host_mac", true),
+        ],
+      }),
+    ).toBe("host_mac");
+    expect(
+      resolveProjectSourceHostId({
+        knownHostIds,
+        primaryHostId: "host_primary",
+        projectSources: [
+          source("host_wsl", false),
+          source("host_primary", false),
+        ],
+      }),
+    ).toBe("host_primary");
+    expect(
+      resolveProjectSourceHostId({
+        knownHostIds,
+        primaryHostId: "host_primary",
+        projectSources: [source("host_gone", true), source("host_wsl", false)],
+      }),
+    ).toBe("host_wsl");
+    expect(
+      resolveProjectSourceHostId({
+        knownHostIds,
+        primaryHostId: "host_primary",
+        projectSources: [],
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("resolveProjectMachineHostId", () => {
+  const usableHostIds = new Set(["host_windows", "host_mac", "host_wsl"]);
+  const resolve = ({
+    projectHostRanking,
+    rememberedHostId = null,
+  }: {
+    projectHostRanking: { hostId: string; behind: boolean }[];
+    rememberedHostId?: string | null;
+  }) =>
+    resolveProjectMachineHostId({
+      isUsable: (hostId) => hostId !== null && usableHostIds.has(hostId),
+      knownHostIds: usableHostIds,
+      primaryHostId: "host_windows",
+      projectHostRanking,
+      projectSources: [
+        { ...makeProjectSource("host_mac"), id: "src_mac", isDefault: true },
+        {
+          ...makeProjectSource("host_windows"),
+          id: "src_windows",
+          isDefault: false,
+        },
+      ],
+      rememberedHostId,
+    });
+  const macBehind = [
+    { hostId: "host_offline", behind: false },
+    { hostId: "host_windows", behind: false },
+    { hostId: "host_mac", behind: true },
+  ];
+
+  it("starts on the best usable machine in the ranking instead of the default source", () => {
+    expect(resolve({ projectHostRanking: macBehind })).toBe("host_windows");
+  });
+
+  it("follows the ranking over a remembered machine it ranks, so the last-used machine wins on every device", () => {
+    expect(
+      resolve({ projectHostRanking: macBehind, rememberedHostId: "host_mac" }),
+    ).toBe("host_windows");
+    expect(
+      resolve({
+        projectHostRanking: [
+          { hostId: "host_mac", behind: false },
+          { hostId: "host_windows", behind: false },
+        ],
+        rememberedHostId: "host_windows",
+      }),
+    ).toBe("host_mac");
+  });
+
+  it("keeps a remembered machine the ranking does not cover", () => {
+    expect(
+      resolve({ projectHostRanking: macBehind, rememberedHostId: "host_wsl" }),
+    ).toBe("host_wsl");
+  });
+
+  it("falls back to the default source before the ranking loads", () => {
+    expect(resolve({ projectHostRanking: [] })).toBe("host_mac");
+    expect(
+      resolve({ projectHostRanking: [], rememberedHostId: "host_offline" }),
+    ).toBe("host_mac");
+  });
+});
+
 describe("resolveRootComposeEffectiveEnvironmentValue", () => {
   const checkoutProvider = makeProjectProvider("project-checkout");
   const worktreeProvider = makeProjectProvider("git-worktree");
@@ -724,18 +835,27 @@ describe("resolveRootComposeEffectiveEnvironmentValue", () => {
     ).toBe("provider:project-checkout");
   });
 
-  it("does not invent a checkout for a standard project without a source on the primary host", () => {
+  it("falls back to the checkout on whichever known machine holds the project", () => {
+    const args = {
+      selectedReuseEnvironment: null,
+      environmentSelectionValue: "",
+      environmentProviders: [checkoutProvider],
+      isProjectless: false,
+      primaryHostId: "host_1",
+      projectSources: [makeProjectSource("host_2")],
+      reuseThreadOptions: [],
+      reuseThreadOptionsLoading: false,
+    };
     expect(
       resolveRootComposeEffectiveEnvironmentValue({
-        selectedReuseEnvironment: null,
+        ...args,
         knownHostIds: new Set(["host_1", "host_2"]),
-        environmentSelectionValue: "",
-        environmentProviders: [checkoutProvider],
-        isProjectless: false,
-        primaryHostId: "host_1",
-        projectSources: [makeProjectSource("host_2")],
-        reuseThreadOptions: [],
-        reuseThreadOptionsLoading: false,
+      }),
+    ).toBe("provider:project-checkout");
+    expect(
+      resolveRootComposeEffectiveEnvironmentValue({
+        ...args,
+        knownHostIds: new Set(["host_1"]),
       }),
     ).toBe("");
   });

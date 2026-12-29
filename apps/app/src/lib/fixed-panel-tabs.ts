@@ -17,6 +17,7 @@ import {
   closeSecondaryPanelTabInState,
   setSecondaryPanelTabsInState,
   reconcileFixedPanelViewTabsInState,
+  isSecondaryFileTab,
 } from "@bb/client-core";
 import {
   EMPTY_FIXED_PANEL_TABS_STATE,
@@ -208,7 +209,10 @@ function openFixedSecondaryPanelState(
   if (
     hasSecondaryPanelTab(current.secondary.tabs, current.secondary.activeTabId)
   ) {
-    if (current.secondary.isOpen) {
+    if (
+      current.secondary.isOpen &&
+      current.secondary.openedForContent === undefined
+    ) {
       return current;
     }
     return {
@@ -216,6 +220,7 @@ function openFixedSecondaryPanelState(
       secondary: {
         ...current.secondary,
         isOpen: true,
+        openedForContent: undefined,
       },
     };
   }
@@ -551,12 +556,14 @@ export function useRemoveFixedRightTerminalTab(
   panelStateId: FixedPanelTabsPanelStateId,
   syncThreadId: FixedPanelTabsSyncThreadId,
   onCloseLastTab?: () => void,
+  onCloseLastContentTab?: () => void,
 ): FixedPanelTerminalIdRemover {
   const updateState = useUpdateFixedPanelTabsState(panelStateId, syncThreadId);
   return useCallback(
     (terminalId: string) => {
       const result: { removed: RemovedTerminalTab | null } = { removed: null };
       let isPanelEmpty = false;
+      let isContentEmpty = false;
       updateState((current) => {
         const tabId = createTerminalFixedPanelTab({ terminalId }).id;
         const index = current.secondary.tabs.findIndex(
@@ -566,11 +573,13 @@ export function useRemoveFixedRightTerminalTab(
         result.removed = tab === undefined ? null : { index, tab };
         const next = removeFixedRightTerminalTabInState(current, terminalId);
         isPanelEmpty = next.secondary.tabs.length === 0;
+        isContentEmpty = !next.secondary.tabs.some(isSecondaryFileTab);
         return next;
       });
       if (isPanelEmpty) onCloseLastTab?.();
+      if (isContentEmpty) onCloseLastContentTab?.();
       return result.removed;
     },
-    [onCloseLastTab, updateState],
+    [onCloseLastTab, onCloseLastContentTab, updateState],
   );
 }

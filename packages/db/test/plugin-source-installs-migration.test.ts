@@ -12,7 +12,7 @@ import {
   rewindPluginSourceInstalls,
 } from "./helpers/rewind.js";
 
-const PLUGIN_SOURCE_INSTALLS_MIGRATION_TIMESTAMP = 1796430744417;
+const PLUGIN_SOURCE_INSTALLS_MIGRATION_TIMESTAMP = 1797004111364;
 
 it("records bundled installs, including rows written before source columns existed, turns switched defaults and tombstones into user choices, and drops tombstone rows", () => {
   const db = createConnection(":memory:");

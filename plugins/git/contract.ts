@@ -122,9 +122,19 @@ const workspaceWorkingTreeSchema = workspaceChangeStatsSchema.extend({
 });
 export type WorkspaceWorkingTree = z.infer<typeof workspaceWorkingTreeSchema>;
 
+const workspaceUpstreamSchema = z.object({
+  ref: z.string().min(1),
+  aheadCount: z.number(),
+  behindCount: z.number(),
+  gone: z.boolean(),
+});
+export type WorkspaceUpstream = z.infer<typeof workspaceUpstreamSchema>;
+
 const workspaceBranchSchema = z.object({
   currentBranch: z.string().nullable(),
   defaultBranch: z.string(),
+  upstream: workspaceUpstreamSchema.nullable(),
+  remotes: z.array(z.string().min(1)),
 });
 
 const workspaceMergeBaseSchema = workspaceChangeStatsSchema.extend({

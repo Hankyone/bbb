@@ -62,6 +62,7 @@ const COALESCE_KEY = "child-outcomes";
 const PLUGIN_WAIT_HOLDER = "plugin:github-pr-status";
 
 const EXECUTION = {
+  background: false,
   model: "gpt-5",
   reasoningLevel: "medium",
   permissionMode: "full" as const,

@@ -100,11 +100,9 @@ function livePreviewRequest(
           tab: { lineRange, path: target.path },
         };
       }
-      if (target.hostId !== scope.hostId) {
-        return null;
-      }
       return {
         kind: "host-file-preview",
+        ...(target.hostId === scope.hostId ? {} : { hostId: target.hostId }),
         tab: { lineRange, path: target.path },
       };
     case "thread-storage":

@@ -69,6 +69,12 @@ async function main() {
     resolve(packageRoot, "dist", "bb.cmd"),
     '@echo off\r\nnode "%~dp0bb" %*\r\n',
   );
+  // PowerShell picks this over bb.cmd, so arguments containing quotes reach bb
+  // intact instead of being re-split by cmd.exe.
+  await writeFile(
+    resolve(packageRoot, "dist", "bb.ps1"),
+    "& node (Join-Path $PSScriptRoot 'bb') @args\r\nexit $LASTEXITCODE\r\n",
+  );
 }
 
 void main().catch((error) => {

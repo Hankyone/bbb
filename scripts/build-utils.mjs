@@ -1,4 +1,14 @@
-import { chmod, cp, readdir, readFile, rename, rm } from "node:fs/promises";
+import {
+  chmod,
+  cp,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+  stat,
+} from "node:fs/promises";
 import path from "node:path";
 import { build } from "esbuild";
 import { zodLocaleStubPlugin } from "../packages/plugin-build/src/zod-locale-stub.mjs";
@@ -17,10 +27,10 @@ const NATIVE_EXTERNAL_PACKAGES = [
   "better-sqlite3",
   "bufferutil",
   "fsevents",
+  "node-datachannel",
   "node-pty",
   "pino",
   "pino-pretty",
-  "pino-roll",
   "thread-stream",
   "utf-8-validate",
 ];
@@ -48,9 +58,47 @@ async function removeFileAndMap(outfile) {
   ]);
 }
 
-export async function copyDirectory({ from, to }) {
-  await rm(to, { force: true, recursive: true });
-  await cp(from, to, { recursive: true });
+async function sameFile(left, right) {
+  const [a, b] = await Promise.all([stat(left), stat(right)]);
+  if (a.size !== b.size) return false;
+  const [x, y] = await Promise.all([readFile(left), readFile(right)]);
+  return x.equals(y);
+}
+
+/**
+ * Makes `to` equal to `from`, writing only files whose content differs: most
+ * of a rebuilt package is the same as last time. `keep` names children of `to`
+ * that come from somewhere else.
+ */
+export async function copyDirectory({ from, to, keep = [] }) {
+  await mkdir(to, { recursive: true });
+  const [wanted, present] = await Promise.all(
+    [from, to].map((path) => readdir(path, { withFileTypes: true })),
+  );
+  const existing = new Map(present.map((entry) => [entry.name, entry]));
+  const names = new Set([...keep, ...wanted.map((entry) => entry.name)]);
+  await Promise.all(
+    present
+      .filter((entry) => !names.has(entry.name))
+      .map((entry) =>
+        rm(path.join(to, entry.name), { force: true, recursive: true }),
+      ),
+  );
+  for (const entry of wanted) {
+    const source = path.join(from, entry.name);
+    const target = path.join(to, entry.name);
+    const old = existing.get(entry.name);
+    if (entry.isDirectory() && old?.isDirectory()) {
+      await copyDirectory({ from: source, to: target });
+    } else if (!(
+      entry.isFile() &&
+      old?.isFile() &&
+      (await sameFile(source, target))
+    )) {
+      await rm(target, { force: true, recursive: true });
+      await cp(source, target, { recursive: true });
+    }
+  }
 }
 
 /**
@@ -166,6 +214,25 @@ export async function pruneUnreferencedChunks({ chunkDir, entry }) {
   return removed;
 }
 
+const NON_ASCII = /[^\x00-\x7f]/gu;
+
+export function asciiComments(source) {
+  return source
+    .split("\n")
+    .map((line) =>
+      /^\s*(?:\/\/|\/\*|\*)/u.test(line) ? line.replace(NON_ASCII, "?") : line,
+    )
+    .join("\n");
+}
+
+// Node keeps a script's source as two bytes per character unless the file is
+// pure ASCII, so one dash in a bundled comment doubles the memory it takes.
+async function makeCommentsAscii(outfile) {
+  const source = await readFile(outfile, "utf8");
+  const output = asciiComments(source);
+  if (output !== source) await writeFile(outfile, output);
+}
+
 export async function buildNodeEsmEntry({
   cleanDist,
   entryPoint,
@@ -208,6 +275,8 @@ export async function buildNodeEsmEntry({
 
   if (split) {
     await finalizeSplitOutput(outfile);
+  } else {
+    await makeCommentsAscii(outfile);
   }
   if (executable) {
     await chmod(outfile, 0o755);

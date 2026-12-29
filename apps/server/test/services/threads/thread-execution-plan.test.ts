@@ -141,47 +141,74 @@ describe("thread execution plan input sources", () => {
   });
 
   it("runs a provider without service tiers at the default tier unless a tier is explicitly requested", async () => {
-    await withTestHarness(async (harness) => {
-      const { host } = seedHostSession(harness.deps, {
-        id: "host-no-tier",
-      });
-      const { project } = seedProjectWithSource(harness.deps, {
-        hostId: host.id,
-      });
-      const environment = seedEnvironment(harness.deps, {
-        hostId: host.id,
-        projectId: project.id,
-      });
-      const thread = seedThread(harness.deps, {
-        projectId: project.id,
-        environmentId: environment.id,
-        providerId: "pi",
-      });
-      upsertProjectExecutionDefaults(harness.deps.db, {
-        projectId: project.id,
-        providerId: "pi",
-        model: "pi-model",
-        reasoningLevel: "medium",
-        permissionMode: "full",
-        serviceTier: "fast",
-      });
-      const resolve = (
-        input: ReturnType<typeof buildExistingThreadExecutionInput>,
-      ) =>
-        resolveExistingThreadExecutionPlan(harness.deps, {
-          executionSource: "client/turn/requested",
-          input,
-          threadId: thread.id,
+    await withTestHarness(
+      {
+        extraProviders: [
+          {
+            pluginId: "provider-no-tier",
+            declaration: {
+              id: "no-tier",
+              displayName: "No Tier",
+              maintenance: { health: false, usage: false, installation: false },
+              capabilities: {
+                supportsServiceTier: false,
+                supportsNativeUserQuestion: false,
+                fork: "none",
+                supportsManualCompaction: false,
+                supportsThreadArchive: false,
+                supportsThreadRename: false,
+                permissionModes: ["full"],
+                reasoningLevels: ["medium"],
+              },
+              composerActions: [],
+            },
+          },
+        ],
+      },
+      async (harness) => {
+        const { host } = seedHostSession(harness.deps, {
+          id: "host-no-tier",
         });
+        const { project } = seedProjectWithSource(harness.deps, {
+          hostId: host.id,
+        });
+        const environment = seedEnvironment(harness.deps, {
+          hostId: host.id,
+          projectId: project.id,
+        });
+        const thread = seedThread(harness.deps, {
+          projectId: project.id,
+          environmentId: environment.id,
+          providerId: "no-tier",
+        });
+        upsertProjectExecutionDefaults(harness.deps.db, {
+          projectId: project.id,
+          providerId: "no-tier",
+          model: "no-tier-model",
+          reasoningLevel: "medium",
+          permissionMode: "full",
+          serviceTier: "fast",
+        });
+        const resolve = (
+          input: ReturnType<typeof buildExistingThreadExecutionInput>,
+        ) =>
+          resolveExistingThreadExecutionPlan(harness.deps, {
+            executionSource: "client/turn/requested",
+            input,
+            threadId: thread.id,
+          });
 
-      expect((await resolve({})).resolvedExecution.serviceTier).toBe("default");
-      await expect(
-        resolve({ serviceTier: { source: "explicit", value: "fast" } }),
-      ).rejects.toMatchObject({
-        status: 400,
-        body: { message: "Provider pi does not support service tiers." },
-      });
-    });
+        expect((await resolve({})).resolvedExecution.serviceTier).toBe(
+          "default",
+        );
+        await expect(
+          resolve({ serviceTier: { source: "explicit", value: "fast" } }),
+        ).rejects.toMatchObject({
+          status: 400,
+          body: { message: "Provider no-tier does not support service tiers." },
+        });
+      },
+    );
   });
 
   it("treats supplied execution fields as explicit when legacy callers omit sources", () => {

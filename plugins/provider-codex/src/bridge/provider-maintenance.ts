@@ -71,11 +71,16 @@ function minimumSupportedVersionForRequirement(
     : CODEX_MINIMUM_SUPPORTED_VERSION;
 }
 
-function codexUpdateCommand(): {
+function codexUpdateCommand(
+  installSource: ProviderInstallationStatus["installSource"],
+): {
   command: string;
   args: string[];
   displayCommand: string;
 } {
+  if (installSource === "npmGlobal") {
+    return npmGlobalInstallCommand(CODEX_NPM_PACKAGE);
+  }
   const args = ["update"];
   return {
     command: "codex",
@@ -102,6 +107,11 @@ export async function getCodexProviderInstallationStatus(
     ]);
   const installed = resolvedExecutable !== null || versionOutput !== null;
   const currentVersion = versionFrom(versionOutput);
+  const installSource = npmGlobalInstallSource({
+    installed,
+    executablePath: resolvedExecutable,
+    npmBin: npmGlobal.npmBin,
+  });
   const needsUpdate =
     installed &&
     currentVersion !== null &&
@@ -122,11 +132,7 @@ export async function getCodexProviderInstallationStatus(
     executableName: "codex",
     executablePath: resolvedExecutable,
     installed,
-    installSource: npmGlobalInstallSource({
-      installed,
-      executablePath: resolvedExecutable,
-      npmBin: npmGlobal.npmBin,
-    }),
+    installSource,
     currentVersion,
     latestVersion,
     minimumSupportedVersion,
@@ -141,7 +147,7 @@ export async function getCodexProviderInstallationStatus(
             command:
               actionKind === "install"
                 ? npmGlobalInstallCommand(CODEX_NPM_PACKAGE).displayCommand
-                : codexUpdateCommand().displayCommand,
+                : codexUpdateCommand(installSource).displayCommand,
           },
     needsUpdate,
     versionUnsupported,
@@ -160,6 +166,27 @@ function buildCodexProviderInstallationRun(
   status: ProviderInstallationStatus,
   action: "install" | "update",
 ): ProviderInstallationRunResult {
+  if (
+    action === "update" &&
+    status.installed &&
+    !status.versionUnsupported &&
+    status.currentVersion !== null &&
+    status.latestVersion !== null &&
+    compareVersions(status.currentVersion, status.latestVersion) >= 0
+  ) {
+    return {
+      available: true,
+      command: {
+        command: "codex",
+        args: ["--version"],
+        displayCommand: "codex --version",
+      },
+      verification: {
+        kind: "version_at_least",
+        version: status.currentVersion,
+      },
+    };
+  }
   if (status.installAction?.kind !== action) {
     return {
       available: false,
@@ -171,7 +198,7 @@ function buildCodexProviderInstallationRun(
     command:
       action === "install"
         ? npmGlobalInstallCommand(CODEX_NPM_PACKAGE)
-        : codexUpdateCommand(),
+        : codexUpdateCommand(status.installSource),
     verification: installationVerification(status, action),
   };
 }

@@ -79,10 +79,7 @@ interface GeneratedConversationMessageProps {
 }
 
 type GeneratedConversationSourceKind =
-  | "agent"
-  | "agent-recipient"
-  | "automation"
-  | "system";
+  "agent" | "agent-recipient" | "automation" | "system";
 
 interface GeneratedConversationBodyTextArgs {
   initiator: TimelineUserConversationRow["initiator"];
@@ -507,7 +504,7 @@ const COLLAPSED_MARKDOWN_PREVIEW_CLASS = cn(
   "[&_h1]:inline [&_h2]:inline [&_h3]:inline [&_h4]:inline",
   "[&_h1]:!text-sm [&_h2]:!text-sm [&_h3]:!text-sm [&_h4]:!text-sm",
   "[&_pre]:!m-0 [&_pre]:!inline [&_pre]:!bg-transparent [&_pre]:!p-0 [&_pre]:!border-0",
-  "[&_blockquote]:!m-0 [&_blockquote]:inline [&_blockquote]:!border-0 [&_blockquote]:!pl-0",
+  "[&_blockquote]:!m-0 [&_blockquote]:inline [&_blockquote]:!border-0 [&_blockquote]:!pl-0 [&_blockquote]:!pr-0 [&_[data-quote-copy]]:!hidden",
 );
 
 export const GeneratedConversationMessage = memo(

@@ -158,10 +158,11 @@ Slot props contracts (versioned, additive-only):
   For targets and source migration, see [Tab API migration](frontend-registration.md#tab-api-migration).
 
   `experimental_useBadge` is a React hook that returns the panel's
-  navigation badge, `{ count?, text?, tone?, label }`, or `null` for none.
+  navigation badge, `{ count?, text?, tone?, label, subPath? }`, or `null` for none.
   Set at most one of `count` and `text` (at most 8 characters, such as "NEW"
   or "73%"); `tone` is `neutral` (the default), `warning`, or `critical`, and
-  bb picks the colors. BB calls it once
+  bb picks the colors. With `subPath` (unencoded segments) the entry opens the
+  panel there while the badge shows, such as at the one item that failed. BB calls it once
   in the plugin's scope for every registered panel, including ones hidden
   under More, so it can own an RPC query and realtime subscription. Every
   navigation provider receives the value as the item's `badge`. bb's Rail

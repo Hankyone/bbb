@@ -51,6 +51,7 @@ it("registers the Diff tab, Info rows and sections, the worktrees and changed fi
   ]);
   expect(app.threadActions).toMatchObject([
     { id: "commit", placement: "header", title: "Commit" },
+    { id: "push", placement: "header", title: "Push" },
   ]);
   expect(app.appOverlays.map((overlay) => overlay.id)).toEqual([
     "commit-dialog",

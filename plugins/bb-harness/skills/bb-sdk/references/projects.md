@@ -1,6 +1,6 @@
 # bb SDK: projects
 
-29 methods of `projects`: projects, their sources, settings and automations.
+30 methods of `projects`: projects, their sources, settings and automations.
 Call one from a script with `await tools.bb({ method, args })`. Never pass `signal`.
 Generated from the SDK's types by `scripts/generate-sdk-catalog.mjs`; do not edit.
 
@@ -107,7 +107,7 @@ Returns: `{ commands: { name: string; source: "command" | "skill"; origin: "proj
 }
 ```
 
-Returns: `{ id: string; kind: "personal" | "standard"; name: string; gitRemoteUrl: string | null; createdAt: number; updatedAt: number; sources: { id: string; projectId: string; isDefault: boolean; createdAt: number; updatedAt: number; type: "local_path"; hostId: string; path: string; }[]; }`
+Returns: `{ id: string; kind: "personal" | "standard"; name: string; gitRemoteUrl: string | null; priority: number; hidden: boolean; createdAt: number; updatedAt: number; sources: { id: string; projectId: string; isDefault: boolean; createdAt: number; updatedAt: number; type: "local_path"; hostId: string; pa…`
 
 ## projects.defaultExecutionOptions
 
@@ -201,7 +201,18 @@ Returns: `{ files: { path: string; name: string; }[]; truncated: boolean; }`
 }
 ```
 
-Returns: `{ id: string; kind: "personal" | "standard"; name: string; gitRemoteUrl: string | null; createdAt: number; updatedAt: number; sources: { id: string; projectId: string; isDefault: boolean; createdAt: number; updatedAt: number; type: "local_path"; hostId: string; path: string; }[]; }`
+Returns: `{ id: string; kind: "personal" | "standard"; name: string; gitRemoteUrl: string | null; priority: number; hidden: boolean; createdAt: number; updatedAt: number; sources: { id: string; projectId: string; isDefault: boolean; createdAt: number; updatedAt: number; type: "local_path"; hostId: string; pa…`
+
+## projects.hostRankings
+
+`args` (optional):
+
+```ts
+{
+}
+```
+
+Returns: `{ projects: { projectId: string; hosts: { hostId: string; behind: boolean; }[]; }[]; }`
 
 ## projects.list
 
@@ -214,7 +225,7 @@ Returns: `{ id: string; kind: "personal" | "standard"; name: string; gitRemoteUr
 }
 ```
 
-Returns: `{ id: string; kind: "personal" | "standard"; name: string; gitRemoteUrl: string | null; createdAt: number; updatedAt: number; sources: { id: string; projectId: string; isDefault: boolean; createdAt: number; updatedAt: number; type: "local_path"; hostId: string; path: string; }[]; }[] | { id: string…`
+Returns: `{ id: string; kind: "personal" | "standard"; name: string; gitRemoteUrl: string | null; priority: number; hidden: boolean; createdAt: number; updatedAt: number; sources: { id: string; projectId: string; isDefault: boolean; createdAt: number; updatedAt: number; type: "local_path"; hostId: string; pa…`
 
 ## projects.machineEnvironment
 
@@ -315,7 +326,7 @@ Returns: `{ id: string; createdAt: number; input: ({ type: "text"; text: string;
 }
 ```
 
-Returns: `{ id: string; kind: "personal" | "standard"; name: string; gitRemoteUrl: string | null; createdAt: number; updatedAt: number; sources: { id: string; projectId: string; isDefault: boolean; createdAt: number; updatedAt: number; type: "local_path"; hostId: string; path: string; }[]; }[]`
+Returns: `{ id: string; kind: "personal" | "standard"; name: string; gitRemoteUrl: string | null; priority: number; hidden: boolean; createdAt: number; updatedAt: number; sources: { id: string; projectId: string; isDefault: boolean; createdAt: number; updatedAt: number; type: "local_path"; hostId: string; pa…`
 
 ## projects.replaceMachineEnvironment
 
@@ -362,7 +373,7 @@ Returns: `{ builtInGit: { status: "logged in" | "not logged in" | "overridden" |
 }
 ```
 
-Returns: `{ sections: { id: string; name: string; createdAt: number; updatedAt: number; }[]; projects: { id: string; kind: "personal" | "standard"; name: string; gitRemoteUrl: string | null; createdAt: number; updatedAt: number; sources: { id: string; projectId: string; isDefault: boolean; createdAt: number;…`
+Returns: `{ sections: { id: string; name: string; createdAt: number; updatedAt: number; }[]; projects: { id: string; kind: "personal" | "standard"; name: string; gitRemoteUrl: string | null; priority: number; hidden: boolean; createdAt: number; updatedAt: number; sources: { id: string; projectId: string; isD…`
 
 ## projects.sources.add
 
@@ -476,12 +487,14 @@ Returns: `{ id: string; projectId: string; isDefault: boolean; createdAt: number
 
 ```ts
 {
+  hidden?: boolean;
   name?: string;
+  priority?: number;
   projectId: string;
 }
 ```
 
-Returns: `{ id: string; kind: "personal" | "standard"; name: string; gitRemoteUrl: string | null; createdAt: number; updatedAt: number; sources: { id: string; projectId: string; isDefault: boolean; createdAt: number; updatedAt: number; type: "local_path"; hostId: string; path: string; }[]; }`
+Returns: `{ id: string; kind: "personal" | "standard"; name: string; gitRemoteUrl: string | null; priority: number; hidden: boolean; createdAt: number; updatedAt: number; sources: { id: string; projectId: string; isDefault: boolean; createdAt: number; updatedAt: number; type: "local_path"; hostId: string; pa…`
 
 ## Types named above
 
@@ -560,6 +573,13 @@ Returns: `{ id: string; kind: "personal" | "standard"; name: string; gitRemoteUr
 ```ts
 {
   projectId: string;
+}
+```
+
+### ProjectHostRankingsArgs
+
+```ts
+{
 }
 ```
 
@@ -666,7 +686,9 @@ Returns: `{ id: string; kind: "personal" | "standard"; name: string; gitRemoteUr
 
 ```ts
 {
+  hidden?: boolean;
   name?: string;
+  priority?: number;
   projectId: string;
 }
 ```

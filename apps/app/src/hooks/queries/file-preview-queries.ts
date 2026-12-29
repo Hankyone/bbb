@@ -26,10 +26,8 @@ import {
   type QueryOptions,
 } from "./query-helpers";
 import {
-  EXPENSIVE_MANUAL_QUERY_POLICY,
+  FILE_PREVIEW_CONTENT_QUERY_POLICY,
   HEAVY_PAYLOAD_QUERY_POLICY,
-  REALTIME_OWNED_MOUNT_BASELINE_QUERY_POLICY,
-  RESUME_REFETCH_QUERY_POLICY,
   SESSION_STATIC_QUERY_POLICY,
 } from "./query-policies";
 import {
@@ -57,8 +55,7 @@ export function useThreadStorageFilePreview(
         signal,
       ),
     enabled,
-    ...REALTIME_OWNED_MOUNT_BASELINE_QUERY_POLICY,
-    ...HEAVY_PAYLOAD_QUERY_POLICY,
+    ...FILE_PREVIEW_CONTENT_QUERY_POLICY,
   });
 }
 
@@ -91,8 +88,7 @@ export function threadHostFilePreviewQueryOptions(
         signal,
       ),
     enabled: isThreadHostFilePreviewEnabled(id, environmentId, path, options),
-    ...RESUME_REFETCH_QUERY_POLICY,
-    ...HEAVY_PAYLOAD_QUERY_POLICY,
+    ...FILE_PREVIEW_CONTENT_QUERY_POLICY,
   });
 }
 
@@ -155,8 +151,7 @@ export function useProjectFilePreview(
       );
     },
     enabled,
-    ...EXPENSIVE_MANUAL_QUERY_POLICY,
-    ...HEAVY_PAYLOAD_QUERY_POLICY,
+    ...FILE_PREVIEW_CONTENT_QUERY_POLICY,
   });
 }
 
@@ -226,7 +221,6 @@ export function useEnvironmentFilePreview(
       );
     },
     enabled,
-    ...EXPENSIVE_MANUAL_QUERY_POLICY,
-    ...HEAVY_PAYLOAD_QUERY_POLICY,
+    ...FILE_PREVIEW_CONTENT_QUERY_POLICY,
   });
 }

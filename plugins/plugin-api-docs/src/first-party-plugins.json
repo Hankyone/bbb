@@ -225,11 +225,6 @@
     "icon": "Explore"
   },
   {
-    "id": "pdf-preview",
-    "name": "PDF preview",
-    "icon": "FileText"
-  },
-  {
     "id": "theme-preview",
     "name": "Theme Preview",
     "icon": "Palette"

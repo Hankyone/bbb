@@ -65,6 +65,7 @@ import {
   getActiveSecondaryPanelTab,
   getActiveTabIdAfterPrune,
   isBrowserTab,
+  isSecondaryFileTab,
   openSecondaryPanelTabInState,
   pruneStorageTabs,
   removeWorkspaceTabsForOtherEnvironments,
@@ -90,6 +91,7 @@ interface UseThreadFileTabsParams {
   workEnvironmentIds?: readonly string[];
   fileOwnerThreadId?: string | null;
   onCloseLastTab?: () => void;
+  onCloseLastContentTab?: () => void;
   preserveWorkspaceTabsAcrossContexts?: boolean;
   projectHostId?: string | null;
   projectId?: string | null;
@@ -355,6 +357,7 @@ export function useThreadFileTabs({
   workEnvironmentIds: givenWorkEnvironmentIds = NO_WORK_ENVIRONMENT_IDS,
   fileOwnerThreadId,
   onCloseLastTab,
+  onCloseLastContentTab,
   preserveWorkspaceTabsAcrossContexts = false,
   projectHostId = null,
   projectId = null,
@@ -645,6 +648,7 @@ export function useThreadFileTabs({
   const closeTab = useCallback(
     (tabId: string, options?: { remember: boolean }) => {
       let didCloseLastTab = false;
+      let didCloseLastContentTab = false;
       const closing: ClosingPluginTab[] = [];
       updateFixedPanelTabsState((state) => {
         const tabIndex = state.secondary.tabs.findIndex(
@@ -653,6 +657,11 @@ export function useThreadFileTabs({
         const tab = state.secondary.tabs[tabIndex];
         const next = closeSecondaryPanelTabInState(state, tabId);
         didCloseLastTab = next !== state && next.secondary.tabs.length === 0;
+        didCloseLastContentTab =
+          next !== state &&
+          tab !== undefined &&
+          isSecondaryFileTab(tab) &&
+          !next.secondary.tabs.some(isSecondaryFileTab);
         if (
           next !== state &&
           tab?.kind === "plugin-panel" &&
@@ -684,6 +693,7 @@ export function useThreadFileTabs({
         return next;
       });
       if (didCloseLastTab) onCloseLastTab?.();
+      if (didCloseLastContentTab) onCloseLastContentTab?.();
       for (const { entry, finish, wasActive } of closing) {
         void finish().then((didClose) => {
           if (didClose) return;
@@ -695,6 +705,7 @@ export function useThreadFileTabs({
     },
     [
       onCloseLastTab,
+      onCloseLastContentTab,
       pluginTabContext,
       pluginTabs,
       recentlyClosedPanelContextKey,

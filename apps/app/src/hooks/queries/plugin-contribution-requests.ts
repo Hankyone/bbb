@@ -1,3 +1,4 @@
+import { fetchServer } from "@/lib/direct-link-base-url";
 import {
   normalizePluginMentionTriggers,
   type PluginMentionTrigger,
@@ -43,7 +44,9 @@ function toMentionProviderContribution(
 export async function fetchPluginContributions(
   signal: AbortSignal,
 ): Promise<PluginContributions> {
-  const response = await fetch("/api/v1/plugins/contributions", { signal });
+  const response = await fetchServer("/api/v1/plugins/contributions", {
+    signal,
+  });
   if (!response.ok) return EMPTY_CONTRIBUTIONS;
   const body = (await response.json()) as {
     mentionProviders?: unknown;
@@ -116,7 +119,7 @@ export async function* streamPluginMentionSearch(
   });
   if (args.projectId !== null) params.set("projectId", args.projectId);
   if (args.threadId !== null) params.set("threadId", args.threadId);
-  const response = await fetch(
+  const response = await fetchServer(
     `/api/v1/plugins/mentions/search?${params.toString()}`,
     { signal },
   );

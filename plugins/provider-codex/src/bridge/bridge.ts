@@ -80,6 +80,7 @@ import {
   type CodexCyberProgram,
   type CodexModelCatalog,
 } from "../models.js";
+import { resolveCodexModel, withAzureCredential } from "../azure-astra.js";
 import { resolveCodexMcpElicitationAppIcon } from "../mcp-elicitation-host.js";
 import { macOsPermissionPresentation } from "../presentation.js";
 import {
@@ -616,6 +617,10 @@ function constructionSignature(
 ): string {
   return JSON.stringify({
     cwd,
+    modelProvider: resolveCodexModel(
+      sessionOptions.model,
+      buildProviderCliEnv(sessionOptions.envVars),
+    ).modelProvider,
     reasoningLevel: sessionOptions.reasoningLevel ?? null,
     memoryEnabled: sessionOptions.memoryEnabled ?? null,
     providerSubagentsEnabled: sessionOptions.providerSubagentsEnabled ?? null,
@@ -1117,6 +1122,7 @@ function handleChildExit(
 
 function spawnChildConnection(callbacks: {
   envVars?: Readonly<Record<string, string>>;
+  env?: NodeJS.ProcessEnv;
   recordThreadId: string | null;
   onNotification: (method: string, params: unknown) => void;
   onRequest: (
@@ -1126,9 +1132,9 @@ function spawnChildConnection(callbacks: {
   ) => void;
   onExit: (info: CodexAppServerExitInfo) => void;
 }): CodexAppServerConnection {
-  const env = buildProviderCliEnv(callbacks.envVars);
+  const env = callbacks.env ?? buildProviderCliEnv(callbacks.envVars);
   const launch = resolveAppServerLaunch(env);
-  const { envVars: _envVars, ...connectionCallbacks } = callbacks;
+  const { envVars: _envVars, env: _env, ...connectionCallbacks } = callbacks;
   return createCodexAppServerConnection({
     command: launch.command,
     args: launch.args,
@@ -1449,9 +1455,19 @@ async function constructThreadSession(
   }
   sendThreadDeltas(session, [{ kind: "session.reset" }]);
 
+  const appServerEnv = await withAzureCredential(
+    decoded.sessionOptions.model,
+    buildProviderCliEnv(decoded.sessionOptions.envVars),
+  );
+  if (session.closing) {
+    throw new Error(
+      "Codex session was stopped before credential lookup completed.",
+    );
+  }
   let notifications = Promise.resolve();
   const connection = spawnChildConnection({
     envVars: decoded.sessionOptions.envVars,
+    env: appServerEnv,
     recordThreadId: args.threadId,
     onNotification: (method, params) => {
       notifications = notifications
@@ -1497,7 +1513,7 @@ async function constructThreadSession(
       sandbox: preparedGitRoots.permissionSettings.sandbox,
       cwd: args.cwd,
       ...instructionOverrides,
-      model: decoded.sessionOptions.model ?? undefined,
+      ...resolveCodexModel(decoded.sessionOptions.model, appServerEnv),
       serviceTier: toCodexServiceTier(decoded.sessionOptions.serviceTier),
       config:
         args.mcpServers !== undefined && args.mcpServers.length > 0
@@ -1807,6 +1823,7 @@ function handleInitialize(id: string | number): void {
       threadArchive: true,
       threadRename: true,
       threadGoalClear: true,
+      threadCommandsBackground: false,
       fork: "checkpoint",
       approvalEnforcedBy: "runtime",
       grammarVersions: [THREAD_DELTA_GRAMMAR_V3, THREAD_DELTA_GRAMMAR_V3],
@@ -2314,6 +2331,7 @@ async function handleTurnStart(
         ),
         options: decoded.sessionOptions,
       });
+      const model = resolveCodexModel(decoded.sessionOptions.model).model;
       const cyberAccessProgram = await resolveTurnCyberAccessProgram(
         session,
         connection,
@@ -2331,7 +2349,7 @@ async function handleTurnStart(
             approvalPolicy: permissionSettings.approvalPolicy,
             approvalsReviewer: permissionSettings.approvalsReviewer,
             sandboxPolicy: permissionSettings.sandboxPolicy,
-            model: decoded.sessionOptions.model ?? undefined,
+            model,
             serviceTier: toCodexServiceTier(decoded.sessionOptions.serviceTier),
             ...(cyberAccessProgram === null ? {} : { cyberAccessProgram }),
           },

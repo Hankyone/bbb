@@ -45,6 +45,7 @@ import {
   waitForQueuedCommand,
 } from "../../helpers/commands.js";
 import { PluginHostArtifactRegistry } from "../../../src/services/plugins/plugin-host-artifact-registry.js";
+import { CheckoutStateRegistry } from "../../../src/services/projects/project-host-ranking.js";
 import { NotificationHub } from "../../../src/ws/hub.js";
 import { createMockHubSocket } from "../../helpers/mock-hub-socket.js";
 import { startTestServer, testLogger } from "../../helpers/test-app.js";
@@ -134,6 +135,7 @@ describe("plugin bb.sdk bind gate", () => {
   let workDir: string;
   let service: PluginService;
   let pluginHostArtifacts: PluginHostArtifactRegistry;
+  let checkoutStates: CheckoutStateRegistry;
   let appUrl: string | null;
   const notifyPluginSignal = vi.fn(() => 0);
   const requestQueueDrain = vi.fn<() => void>();
@@ -215,6 +217,7 @@ describe("plugin bb.sdk bind gate", () => {
     disposePluginHost.mockClear();
     appUrl = "https://bb.example.test";
     pluginHostArtifacts = new PluginHostArtifactRegistry();
+    checkoutStates = new CheckoutStateRegistry();
     service = createPluginService({
       aiServices: createAiServices({ changed: () => {} }),
       telemetry: createNoopTelemetryService(),
@@ -222,6 +225,7 @@ describe("plugin bb.sdk bind gate", () => {
       pluginHostArtifacts,
       requestQueueDrain,
       sharedPorts,
+      checkoutStates,
       ensureSharedPortTunnel,
       hub: {
         getDaemonSessionIdForHost: () => null,
@@ -1935,6 +1939,38 @@ describe("plugin bb.sdk bind gate", () => {
       expect(requests[2]).toMatchObject({ origin: "sdk" });
       expect(requests[2]).not.toHaveProperty("originPluginId");
     }
+  });
+
+  it("validates a plugin's checkout states and drops them when the plugin is disabled", async () => {
+    const rootDir = await writePlugin(workDir, {
+      name: "bb-plugin-board",
+      serverSource: `export default function plugin() {}`,
+    });
+    await service.installPath(rootDir);
+    const api = requireApi(service, "board");
+    const checkout = {
+      hostId: "host-1",
+      path: "/work/app",
+      ahead: 0,
+      dirty: 1,
+    };
+
+    expect(() =>
+      api.hosts.internal_DO_NOT_USE_setCheckoutStates([
+        { ...checkout, behind: -1 },
+      ]),
+    ).toThrow();
+    api.hosts.internal_DO_NOT_USE_setCheckoutStates([
+      { ...checkout, behind: 2 },
+    ]);
+    expect(checkoutStates.get("host-1", "/work/app")).toEqual({
+      ahead: 0,
+      behind: 2,
+      dirty: 1,
+    });
+
+    await service.setEnabled("board", false);
+    expect(checkoutStates.get("host-1", "/work/app")).toBeUndefined();
   });
 
   it("binds typed host calls and ignores worker exits from stale generations", async () => {

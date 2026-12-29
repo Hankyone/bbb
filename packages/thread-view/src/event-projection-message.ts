@@ -1,4 +1,5 @@
 import type {
+  AgentMessagePhase,
   BackgroundTaskStatus,
   BackgroundScriptSnapshot,
   BackgroundTaskUsage,
@@ -125,6 +126,7 @@ export interface EventProjectionAssistantTextMessage extends EventProjectionMess
   kind: "assistant-text";
   text: string;
   status: Extract<EventProjectionMessageStatus, "streaming" | "completed">;
+  phase?: AgentMessagePhase;
   isLegacyUserMessage?: boolean;
 }
 
@@ -490,6 +492,7 @@ export interface EventProjectionWorkflowMessage
   usage: BackgroundTaskUsage | null;
   summary: string | null;
   error: string | null;
+  outputFile: string | null;
   script: BackgroundScriptSnapshot | null;
   completedAt: number | null;
 }

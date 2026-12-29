@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "0b693b4a-2da0-4502-adb6-1c5ca3db5ed7",
-  "prevId": "d4b02fa4-a3e0-473f-bbc2-0cee3c0d4606",
+  "id": "a55d69da-9229-4fea-bfe3-baba33f3814d",
+  "prevId": "52a08344-6457-4293-aa98-d91ce312d215",
   "tables": {
     "app_settings": {
       "name": "app_settings",
@@ -1353,6 +1353,20 @@
           "notNull": true,
           "autoincrement": false
         },
+        "platform": {
+          "name": "platform",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "icon": {
+          "name": "icon",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "connect_machine_id": {
           "name": "connect_machine_id",
           "type": "text",
@@ -2373,13 +2387,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "source_git_subdirectory": {
-          "name": "source_git_subdirectory",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "source_git_commit": {
           "name": "source_git_commit",
           "type": "text",
@@ -3237,6 +3244,14 @@
           "notNull": false,
           "autoincrement": false
         },
+        "priority": {
+          "name": "priority",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
         "sort_key": {
           "name": "sort_key",
           "type": "text",
@@ -3606,6 +3621,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "access_mode": {
+          "name": "access_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "group_with_next": {
           "name": "group_with_next",
           "type": "integer",
@@ -3613,13 +3635,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": false
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
         },
         "send_at": {
           "name": "send_at",
@@ -3758,20 +3773,11 @@
         "queued_thread_messages_due_idx": {
           "name": "queued_thread_messages_due_idx",
           "columns": [
-            "state",
             "send_at",
             "id"
           ],
-          "isUnique": false
-        },
-        "queued_thread_messages_retry_idx": {
-          "name": "queued_thread_messages_retry_idx",
-          "columns": [
-            "state",
-            "next_attempt_at",
-            "id"
-          ],
-          "isUnique": false
+          "isUnique": false,
+          "where": "\"queued_thread_messages\".\"send_at\" IS NOT NULL AND \"queued_thread_messages\".\"claimed_at\" IS NULL AND \"queued_thread_messages\".\"claim_token\" IS NULL"
         },
         "queued_thread_messages_wait_holder_idx": {
           "name": "queued_thread_messages_wait_holder_idx",
@@ -3800,28 +3806,7 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "checkConstraints": {
-        "queued_thread_messages_state_check": {
-          "name": "queued_thread_messages_state_check",
-          "value": "CASE \"queued_thread_messages\".\"state\"\n        WHEN 'claimed' THEN \"queued_thread_messages\".\"claimed_at\" IS NOT NULL\n        WHEN 'failed_retrying' THEN \"queued_thread_messages\".\"claimed_at\" IS NULL AND \"queued_thread_messages\".\"failure_reason\" IS NOT NULL AND \"queued_thread_messages\".\"next_attempt_at\" IS NOT NULL\n        WHEN 'failed_exhausted' THEN \"queued_thread_messages\".\"claimed_at\" IS NULL AND \"queued_thread_messages\".\"failure_reason\" IS NOT NULL AND \"queued_thread_messages\".\"next_attempt_at\" IS NULL\n        WHEN 'scheduled' THEN \"queued_thread_messages\".\"claimed_at\" IS NULL AND \"queued_thread_messages\".\"failure_reason\" IS NULL AND \"queued_thread_messages\".\"send_at\" IS NOT NULL\n        WHEN 'waiting' THEN \"queued_thread_messages\".\"claimed_at\" IS NULL AND \"queued_thread_messages\".\"failure_reason\" IS NULL AND \"queued_thread_messages\".\"send_at\" IS NULL AND \"queued_thread_messages\".\"waiting_on\" IS NOT NULL\n        WHEN 'queued' THEN \"queued_thread_messages\".\"claimed_at\" IS NULL AND \"queued_thread_messages\".\"failure_reason\" IS NULL AND \"queued_thread_messages\".\"send_at\" IS NULL AND \"queued_thread_messages\".\"waiting_on\" IS NULL\n        ELSE 0\n      END"
-        },
-        "queued_thread_messages_claim_check": {
-          "name": "queued_thread_messages_claim_check",
-          "value": "(\"queued_thread_messages\".\"claimed_at\" IS NULL) = (\"queued_thread_messages\".\"claim_token\" IS NULL)"
-        },
-        "queued_thread_messages_failure_check": {
-          "name": "queued_thread_messages_failure_check",
-          "value": "(\"queued_thread_messages\".\"failure_reason\" IS NULL AND \"queued_thread_messages\".\"failure_count\" = 0 AND \"queued_thread_messages\".\"next_attempt_at\" IS NULL)\n        OR (\"queued_thread_messages\".\"failure_reason\" IS NOT NULL AND \"queued_thread_messages\".\"failure_count\" > 0)"
-        },
-        "queued_thread_messages_schedule_check": {
-          "name": "queued_thread_messages_schedule_check",
-          "value": "\"queued_thread_messages\".\"send_at\" IS NULL OR \"queued_thread_messages\".\"waiting_on\" IS NOT NULL"
-        },
-        "queued_thread_messages_wait_holder_check": {
-          "name": "queued_thread_messages_wait_holder_check",
-          "value": "\"queued_thread_messages\".\"wait_holder\" IS (CASE WHEN json_extract(\"queued_thread_messages\".\"waiting_on\", '$.kind') = 'plugin' THEN 'plugin:' || json_extract(\"queued_thread_messages\".\"waiting_on\", '$.pluginId') END)"
-        }
-      }
+      "checkConstraints": {}
     },
     "retained_event_outputs": {
       "name": "retained_event_outputs",
@@ -4859,14 +4844,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": "'visible'"
-        },
-        "parent_notifications": {
-          "name": "parent_notifications",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'auto'"
         },
         "archived_at": {
           "name": "archived_at",

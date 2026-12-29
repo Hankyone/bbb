@@ -134,6 +134,45 @@ const scenarios: Record<
     event.clientTurnRejected({ requestId: requestId(1) }),
     event.inputAccepted({ clientRequestId: requestId(1) }),
   ],
+  "a refused message is sent again and taken in": (event) => [
+    event.turnStarted(),
+    event.clientTurnRequested({ requestId: requestId(1), text: "Next" }),
+    event.clientTurnRejected({ requestId: requestId(1) }),
+    ...[2, 3].flatMap((attempt) => {
+      const retry = event.clientTurnRequested({
+        requestId: requestId(attempt),
+        initiator: "system",
+        text: "Next",
+      });
+      return [
+        {
+          ...retry,
+          data: {
+            ...retry.data,
+            retryOfRequestId: requestId(1),
+            retryAttempt: attempt,
+          },
+        },
+        attempt === 2
+          ? event.clientTurnRejected({ requestId: requestId(attempt) })
+          : event.inputAccepted({ clientRequestId: requestId(attempt) }),
+      ];
+    }),
+  ],
+  "a message arrives while the agent finishes a reply": (event) => [
+    event.turnStarted(),
+    event.reasoningDelta({ delta: "Thinking", itemId: "thinking" }),
+    event.clientTurnRequested({
+      requestId: requestId(1),
+      target: { kind: "steer", expectedTurnId: "turn-1" },
+      text: "Also this",
+    }),
+    event.inputAccepted({ clientRequestId: requestId(1) }),
+    event.reasoningCompleted({ text: "Thinking", itemId: "thinking" }),
+    event.assistantCompleted({ text: "First answer", itemId: "first" }),
+    event.assistantCompleted({ text: "Second answer", itemId: "second" }),
+    event.turnCompleted(),
+  ],
   "a command fails well after another message was refused": (event) => [
     event.turnStarted(),
     ...[1, 2].map((value) =>

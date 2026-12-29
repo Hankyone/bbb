@@ -42,6 +42,7 @@ import {
   claudeSystemMessageSchema,
   claudeTaskStartedMessageSchema,
   claudeUserMessageSchema,
+  streamResponseBoundarySchema,
   toolResultContentBlocksSchema,
   type ClaudeApiRetryMessage,
   type ClaudeAssistantMessage,
@@ -64,6 +65,8 @@ import {
 import {
   hasCompletionBlockingClaudeTasks,
   buildInterruptedClaudeTaskDeltas,
+  listForegroundClaudeCommandTasks,
+  recordClaudeTaskOutputFile,
   translateClaudeTaskMessage,
   type ClaudeTaskMap,
 } from "./task-translation.js";
@@ -424,13 +427,92 @@ interface ClaudeThreadDialectState {
   continuationBlocked: boolean;
   openCompaction: { segment: number } | undefined;
   startedTools: Map<string, ClaudeClassifiedTool>;
+  startedToolParentRefs: Map<string, string>;
   deferredImageReads: Set<string>;
   heldSkillOpen: HeldSkillOpen | undefined;
+  heldAssistantTextClose: AssistantTextCloseDelta | undefined;
+  rootResponseStreaming: boolean;
   tasksById: ClaudeTaskMap;
   taskPlan: ClaudeTaskPlanState;
   unconsumedPromptIds: Set<string>;
   promptConsumedSinceResult: boolean;
   promptConsumptionReported: boolean;
+}
+
+type AssistantTextCloseDelta = Extract<ThreadDelta, { kind: "item.textClose" }>;
+type AssistantTextPhase = NonNullable<AssistantTextCloseDelta["phase"]>;
+
+function heldAssistantTextSignal(
+  event: unknown,
+  context: ClaudeDeltaTranslationContext | undefined,
+): AssistantTextPhase | "keep" | "unknown" {
+  if (context?.parentToolCallId !== undefined) {
+    return "keep";
+  }
+  const streamMessage = claudeStreamEventMessageSchema.safeParse(event);
+  if (streamMessage.success) {
+    const boundary = streamResponseBoundarySchema.safeParse(
+      streamMessage.data.event,
+    );
+    if (!boundary.success) {
+      return "unknown";
+    }
+    switch (boundary.data.type) {
+      case "message_start":
+        return "unknown";
+      case "content_block_stop":
+      case "message_stop":
+      case "ping":
+        return "keep";
+      case "content_block_start":
+        return boundary.data.content_block.type.endsWith("tool_use")
+          ? "commentary"
+          : "unknown";
+      case "message_delta": {
+        const stopReason = boundary.data.delta.stop_reason;
+        if (stopReason === "end_turn") return "final";
+        if (stopReason === "tool_use") return "commentary";
+        return stopReason == null ? "keep" : "unknown";
+      }
+    }
+  }
+  const assistantMessage = claudeAssistantMessageSchema.safeParse(event);
+  if (
+    assistantMessage.success &&
+    extractToolUses(assistantMessage.data).length > 0
+  ) {
+    return "commentary";
+  }
+  return "unknown";
+}
+
+function rootResponseStreamingAfter(
+  streaming: boolean,
+  event: unknown,
+  context: ClaudeDeltaTranslationContext | undefined,
+): boolean {
+  if (context?.parentToolCallId !== undefined) {
+    return streaming;
+  }
+  const streamMessage = claudeStreamEventMessageSchema.safeParse(event);
+  if (!streamMessage.success) {
+    return toOptionalRecord(event)?.type === "result" ? false : streaming;
+  }
+  const boundary = streamResponseBoundarySchema.safeParse(
+    streamMessage.data.event,
+  );
+  if (!boundary.success) {
+    return streaming;
+  }
+  switch (boundary.data.type) {
+    case "message_start":
+      return true;
+    case "message_delta":
+    case "message_stop":
+      return false;
+    default:
+      return streaming;
+  }
 }
 
 function createThreadState(): ClaudeThreadDialectState {
@@ -448,14 +530,23 @@ function createThreadState(): ClaudeThreadDialectState {
     continuationBlocked: false,
     openCompaction: undefined,
     startedTools: new Map(),
+    startedToolParentRefs: new Map(),
     deferredImageReads: new Set(),
     heldSkillOpen: undefined,
+    heldAssistantTextClose: undefined,
+    rootResponseStreaming: false,
     tasksById: new Map(),
     taskPlan: new Map(),
     unconsumedPromptIds: new Set(),
     promptConsumedSinceResult: false,
     promptConsumptionReported: false,
   };
+}
+
+export interface ClaudeRunningForegroundCommand {
+  taskId: string;
+  toolUseId: string;
+  parentRef?: string;
 }
 
 export interface ClaudeDeltaTranslatorOptions {
@@ -501,6 +592,7 @@ export function createClaudeDeltaTranslator(
     state.latestProviderCheckpointId = undefined;
     state.armedHardRateLimitRejection = undefined;
     state.startedTools.clear();
+    state.startedToolParentRefs.clear();
     state.deferredImageReads.clear();
   }
 
@@ -509,6 +601,7 @@ export function createClaudeDeltaTranslator(
     state.armedHardRateLimitRejection = undefined;
     state.mainRunIdle = false;
     state.startedTools.clear();
+    state.startedToolParentRefs.clear();
     state.deferredImageReads.clear();
   }
 
@@ -595,6 +688,26 @@ export function createClaudeDeltaTranslator(
     const presentation = forkedSkillPresentation(started.presentation);
     state.startedTools.set(held.toolUseId, { ...started, presentation });
     return [{ ...held.open, presentation }];
+  }
+
+  function releaseHeldAssistantText(
+    state: ClaudeThreadDialectState,
+    nextEvent: unknown,
+    context: ClaudeDeltaTranslationContext | undefined,
+  ): ThreadDelta[] {
+    const held = state.heldAssistantTextClose;
+    if (held === undefined) {
+      return [];
+    }
+    const signal =
+      nextEvent === undefined
+        ? "unknown"
+        : heldAssistantTextSignal(nextEvent, context);
+    if (signal === "keep") {
+      return [];
+    }
+    state.heldAssistantTextClose = undefined;
+    return [signal === "unknown" ? held : { ...held, phase: signal }];
   }
 
   function isTurnStartSuppressed(state: ClaudeThreadDialectState): boolean {
@@ -962,16 +1075,27 @@ export function createClaudeDeltaTranslator(
     }
 
     const text = extractAssistantText(message);
+    const toolUses = extractToolUses(message);
     if (text) {
-      deltas.push({
+      const close: AssistantTextCloseDelta = {
         kind: "item.textClose",
         key: { channel: ASSISTANT_STREAM_KEY, ...parentRefField },
         channel: "agentMessage",
         text,
-      });
+      };
+      if (parentToolCallId === undefined && toolUses.length > 0) {
+        deltas.push({ ...close, phase: "commentary" });
+      } else if (
+        parentToolCallId === undefined &&
+        state.rootResponseStreaming
+      ) {
+        state.heldAssistantTextClose = close;
+      } else {
+        deltas.push(close);
+      }
     }
 
-    for (const toolUse of extractToolUses(message)) {
+    for (const toolUse of toolUses) {
       const classified = classifyClaudeToolUse({
         toolName: toolUse.name,
         toolUseId: toolUse.id,
@@ -981,6 +1105,9 @@ export function createClaudeDeltaTranslator(
         commandDescriptionsEnabled,
       });
       state.startedTools.set(toolUse.id, classified);
+      if (parentToolCallId !== undefined) {
+        state.startedToolParentRefs.set(toolUse.id, parentToolCallId);
+      }
       deltas.push(...releaseHeldSkillOpen(state, undefined));
       if (imageReadPath(classified.shape) !== null) {
         state.deferredImageReads.add(toolUse.id);
@@ -1095,6 +1222,7 @@ export function createClaudeDeltaTranslator(
     for (const result of toolResults) {
       const started = state.startedTools.get(result.toolUseId);
       state.startedTools.delete(result.toolUseId);
+      state.startedToolParentRefs.delete(result.toolUseId);
       const startedShape = started?.shape;
       const isCommandResult =
         result.toolName === "Bash" || startedShape?.type === "command";
@@ -1145,6 +1273,15 @@ export function createClaudeDeltaTranslator(
         item: terminalToolShape(base.shape, outputText),
         presentation: base.presentation,
       });
+      if (isCommandResult) {
+        deltas.push(
+          ...recordClaudeTaskOutputFile({
+            tasks: state.tasksById,
+            toolUseId: result.toolUseId,
+            resultText: extractResultText(result.content),
+          }),
+        );
+      }
       if (resultToolName !== undefined) {
         const planSteps = foldClaudeTaskToolResult({
           state: state.taskPlan,
@@ -1354,14 +1491,26 @@ export function createClaudeDeltaTranslator(
       return [];
     }
     const state = stateFor(context);
+    const releasedText = releaseHeldAssistantText(state, event, context);
+    state.rootResponseStreaming = rootResponseStreamingAfter(
+      state.rootResponseStreaming,
+      event,
+      context,
+    );
     const resumed = resumeMainRun(state, messageType.data.type, context);
     if (messageType.data.type === "stream_event") {
       const deltas = translateStreamEvent(event, state, context);
       return deltas.length === 0
-        ? resumed
-        : [...resumed, ...releaseHeldSkillOpen(state, event), ...deltas];
+        ? [...releasedText, ...resumed]
+        : [
+            ...releasedText,
+            ...resumed,
+            ...releaseHeldSkillOpen(state, event),
+            ...deltas,
+          ];
     }
     return [
+      ...releasedText,
       ...resumed,
       ...releaseHeldSkillOpen(state, event),
       ...translateSdkMessageOfType(
@@ -1517,7 +1666,11 @@ export function createClaudeDeltaTranslator(
 
   function buildSessionSettlementDeltas(threadId: string): ThreadDelta[] {
     const state = stateFor({ threadId });
-    const deltas = releaseHeldSkillOpen(state, undefined);
+    state.rootResponseStreaming = false;
+    const deltas = [
+      ...releaseHeldAssistantText(state, undefined, undefined),
+      ...releaseHeldSkillOpen(state, undefined),
+    ];
     if (state.mirror.turnOpen) {
       deltas.push(...withMirror(state, [{ kind: "session.ended" }]));
     }
@@ -1534,6 +1687,25 @@ export function createClaudeDeltaTranslator(
     return state === undefined
       ? []
       : buildInterruptedClaudeTaskDeltas({ tasks: state.tasksById });
+  }
+
+  function listRunningForegroundCommands(
+    threadId: string,
+  ): ClaudeRunningForegroundCommand[] {
+    const state = statesByThreadId.get(threadId);
+    if (state === undefined) {
+      return [];
+    }
+    return listForegroundClaudeCommandTasks(state.tasksById)
+      .filter((command) => state.startedTools.has(command.toolUseId))
+      .map((command) => {
+        const parentRef = state.startedToolParentRefs.get(command.toolUseId);
+        return parentRef === undefined ? command : { ...command, parentRef };
+      });
+  }
+
+  function isCommandOpen(threadId: string, toolUseId: string): boolean {
+    return statesByThreadId.get(threadId)?.startedTools.has(toolUseId) === true;
   }
 
   function hasOpenTurn(threadId: string): boolean {
@@ -1579,6 +1751,8 @@ export function createClaudeDeltaTranslator(
       commandDescriptionsEnabled = enabled;
     },
     hasOpenTurn,
+    isCommandOpen,
+    listRunningForegroundCommands,
     setClaudeModelContextWindowHint,
     setClaudeReportedContextWindow,
     translate,

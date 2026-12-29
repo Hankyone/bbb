@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
+import type { ThreadEventType } from "@bb/domain";
 import type { DbQueryConnection } from "../connection.js";
 import {
   environments,
@@ -8,8 +9,11 @@ import {
   retainedEventOutputs,
   threads,
 } from "../schema.js";
+import { eventData, unpackedEventDataSql } from "./event-data.js";
+import { promptHistoryInputInEvent } from "./prompt-history.js";
 import { queryInSqliteVariableBatches } from "./sqlite-variable-batches.js";
 import { markThreadPruningWork } from "./thread-pruning-work.js";
+import { storedEventSearchText, TEXT_IN_EVENT } from "./thread-search-text.js";
 
 export const THREAD_FILE_FORMAT_VERSION = 1;
 
@@ -83,7 +87,7 @@ const eventWindowSql = (args: ThreadEventWindowArgs) => sql`
     item_id AS itemId,
     item_kind AS itemKind,
     parent_tool_call_id AS parentToolCallId,
-    data,
+    ${eventData} AS data,
     created_at AS createdAt
   FROM events
   WHERE thread_id = ${args.threadId}
@@ -169,6 +173,32 @@ function isThreadFileValue(value: unknown): value is ThreadFileValue {
   return value === null || typeof value === "string" || typeof value === "number";
 }
 
+function withTextFromEvent(
+  db: DbQueryConnection,
+  table: ThreadFileTable,
+  rowid: number,
+  row: Record<string, unknown>,
+): Record<string, unknown> {
+  if (table === "prompt_history_entries" && row.input === TEXT_IN_EVENT) {
+    const stored = db.get<{ input: string }>(sql`
+      SELECT ${promptHistoryInputInEvent} AS input
+      FROM prompt_history_entries WHERE rowid = ${rowid}
+    `);
+    return { ...row, input: stored?.input ?? row.input };
+  }
+  if (table === "thread_search_segments" && row.text === TEXT_IN_EVENT) {
+    const event = db.get<{ data: string; type: ThreadEventType }>(sql`
+      SELECT event.type AS type, ${unpackedEventDataSql({ data: sql`event.data`, id: sql`event.id` })} AS data
+      FROM events AS event
+      WHERE event.thread_id = ${row.thread_id} AND event.sequence = ${row.source_seq}
+    `);
+    return event === undefined
+      ? row
+      : { ...row, text: storedEventSearchText(event) };
+  }
+  return row;
+}
+
 export function readThreadTableRowsPage(
   db: DbQueryConnection,
   args: { afterRowid: number; limit: number; table: ThreadFileTable; threadId: string },
@@ -182,14 +212,17 @@ export function readThreadTableRowsPage(
   `);
   return {
     lastRowid: found.at(-1)?.__rowid ?? null,
-    rows: found.map(({ __rowid: _rowid, ...row }) => ({
+    rows: found.map(({ __rowid: rowid, ...stored }) => {
+      const row = withTextFromEvent(db, args.table, rowid, stored);
+      return {
       table: args.table,
       values: Object.fromEntries(
         Object.entries(row).flatMap(([key, value]) =>
           isThreadFileValue(value) ? [[key, value]] : [],
         ),
       ),
-    })),
+      };
+    }),
   };
 }
 

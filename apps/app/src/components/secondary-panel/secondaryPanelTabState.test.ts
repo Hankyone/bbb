@@ -150,6 +150,76 @@ describe("secondaryPanelTabState", () => {
     expect(nextState.secondary.isOpen).toBe(true);
   });
 
+  it.each([
+    makeWorkspaceTab("env-1"),
+    createBrowserFixedPanelTab({
+      environmentId: "env-1",
+      url: "https://example.com",
+    }),
+    createTerminalFixedPanelTab({ terminalId: "term-1" }),
+    createPluginPanelFixedPanelTab({
+      pluginId: "side-chat",
+      actionId: "side-chat",
+      paramsJson: "{}",
+      title: "Side chat",
+    }),
+    createNewTabFixedPanelTab(),
+  ])(
+    "closes a panel opened by $kind when its last content tab closes",
+    (tab) => {
+      const info = createThreadInfoFixedPanelTab();
+      const diff = createGitDiffFixedPanelTab();
+      const initial = createEmptyFixedPanelTabsState({
+        secondary: {
+          activeTabId: info.id,
+          isOpen: false,
+          tabs: [info, diff],
+        },
+      });
+      const opened = openSecondaryPanelTabInState({ state: initial, tab });
+      expect(opened.secondary.isOpen).toBe(true);
+
+      const closed = closeSecondaryPanelTabInState(opened, tab.id);
+      expect(closed.secondary.isOpen).toBe(false);
+      expect(closed.secondary.tabs.map((tab) => tab.id)).toEqual([
+        info.id,
+        diff.id,
+      ]);
+    },
+  );
+
+  it.each([false, true])(
+    "keeps remaining content visible and restores the panel's prior visibility: %s",
+    (wasOpen) => {
+      const info = createThreadInfoFixedPanelTab();
+      const first = makeWorkspaceTab("env-1");
+      const second = makeWorkspaceTab("env-2");
+      let state = createEmptyFixedPanelTabsState({
+        secondary: { activeTabId: info.id, isOpen: wasOpen, tabs: [info] },
+      });
+      state = openSecondaryPanelTabInState({ state, tab: first });
+      state = openSecondaryPanelTabInState({ state, tab: second });
+      state = closeSecondaryPanelTabInState(state, first.id);
+      expect(state.secondary.isOpen).toBe(true);
+      expect(state.secondary.activeTabId).toBe(second.id);
+      state = closeSecondaryPanelTabInState(state, second.id);
+      expect(state.secondary.isOpen).toBe(wasOpen);
+    },
+  );
+
+  it("keeps the panel open after explicitly selecting Info", () => {
+    const info = createThreadInfoFixedPanelTab();
+    const file = makeWorkspaceTab("env-1");
+    let state = createEmptyFixedPanelTabsState({
+      secondary: { activeTabId: info.id, isOpen: false, tabs: [info] },
+    });
+    state = openSecondaryPanelTabInState({ state, tab: file });
+    state = activateSecondaryPanelTabInState(state, info.id);
+    state = closeSecondaryPanelTabInState(state, file.id);
+    expect(state.secondary.isOpen).toBe(true);
+    expect(state.secondary.activeTabId).toBe(info.id);
+  });
+
   it("restores pinned plugin tabs and their order after visibility and registration changes", () => {
     const info = createThreadInfoFixedPanelTab();
     const first = createPluginFixedPanelTab({

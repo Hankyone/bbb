@@ -1,6 +1,6 @@
 # bb SDK: hosts
 
-26 methods of `hosts`: machines: list them, read their directories, manage them.
+27 methods of `hosts`: machines: list them, read their directories, manage them.
 Call one from a script with `await tools.bb({ method, args })`. Never pass `signal`.
 Generated from the SDK's types by `scripts/generate-sdk-catalog.mjs`; do not edit.
 
@@ -63,7 +63,7 @@ Returns: `{ directory: string; parent: string | null; entries: { kind: "file" | 
 }
 ```
 
-Returns: `{ id: string; name: string; type: "persistent" | "ephemeral"; status: "connected" | "disconnected"; machineProviderId: string | null; ownerThreadId: string | null; kind: "laptop" | "desktop" | "server" | "cloud" | null; detectedKind: "laptop" | "desktop" | "server" | "cloud" | null; kindOverride: "…`
+Returns: `{ id: string; name: string; type: "persistent" | "ephemeral"; status: "connected" | "disconnected"; platform: "unknown" | "darwin" | "linux" | "wsl" | "win32" | null; icon: "windows" | "linux" | "apple" | "laptop" | "desktop" | "shield" | "cloud" | "terminal" | null; machineProviderId: string | nul…`
 
 ## hosts.experimental_deleteOldServerCopy
 
@@ -160,7 +160,7 @@ Returns: `{ state: "running"; id: string; hostId: string; provider: string; acti
 }
 ```
 
-Returns: `{ id: string; name: string; type: "persistent" | "ephemeral"; status: "connected" | "disconnected"; machineProviderId: string | null; ownerThreadId: string | null; kind: "laptop" | "desktop" | "server" | "cloud" | null; detectedKind: "laptop" | "desktop" | "server" | "cloud" | null; kindOverride: "…`
+Returns: `{ id: string; name: string; type: "persistent" | "ephemeral"; status: "connected" | "disconnected"; platform: "unknown" | "darwin" | "linux" | "wsl" | "win32" | null; icon: "windows" | "linux" | "apple" | "laptop" | "desktop" | "shield" | "cloud" | "terminal" | null; machineProviderId: string | nul…`
 
 ## hosts.experimental_reconnect
 
@@ -184,7 +184,7 @@ Returns: `{ command: string; windowsCommand: string; expiresAt: number; hostId: 
 }
 ```
 
-Returns: `{ id: string; name: string; type: "persistent" | "ephemeral"; status: "connected" | "disconnected"; machineProviderId: string | null; ownerThreadId: string | null; kind: "laptop" | "desktop" | "server" | "cloud" | null; detectedKind: "laptop" | "desktop" | "server" | "cloud" | null; kindOverride: "…`
+Returns: `{ id: string; name: string; type: "persistent" | "ephemeral"; status: "connected" | "disconnected"; platform: "unknown" | "darwin" | "linux" | "wsl" | "win32" | null; icon: "windows" | "linux" | "apple" | "laptop" | "desktop" | "shield" | "cloud" | "terminal" | null; machineProviderId: string | nul…`
 
 ## hosts.experimental_retryCleanup
 
@@ -197,6 +197,19 @@ Returns: `{ id: string; name: string; type: "persistent" | "ephemeral"; status: 
 ```
 
 Returns: `{ ok: true; progress: "complete" | "in-progress"; warnings: string[]; }`
+
+## hosts.experimental_startFixThread
+
+`args`:
+
+```ts
+{
+  hostId: string;
+  origin?: "app" | "cli" | "plugin" | "sdk";
+}
+```
+
+Returns: `{ id: string; projectId: string; environmentId: string | null; providerId: string; title: string | null; titleFallback: string | null; sectionId: string | null; status: "error" | "pending" | "active" | "idle" | "starting" | "stopping"; parentThreadId: string | null; lifecycleOwnerThreadId: string |…`
 
 ## hosts.experimental_startProviderCliInstall
 
@@ -222,7 +235,7 @@ Returns: `{ state: "running"; id: string; hostId: string; provider: string; acti
 }
 ```
 
-Returns: `{ id: string; name: string; type: "persistent" | "ephemeral"; status: "connected" | "disconnected"; machineProviderId: string | null; ownerThreadId: string | null; kind: "laptop" | "desktop" | "server" | "cloud" | null; detectedKind: "laptop" | "desktop" | "server" | "cloud" | null; kindOverride: "…`
+Returns: `{ id: string; name: string; type: "persistent" | "ephemeral"; status: "connected" | "disconnected"; platform: "unknown" | "darwin" | "linux" | "wsl" | "win32" | null; icon: "windows" | "linux" | "apple" | "laptop" | "desktop" | "shield" | "cloud" | "terminal" | null; machineProviderId: string | nul…`
 
 ## hosts.get
 
@@ -235,7 +248,7 @@ Returns: `{ id: string; name: string; type: "persistent" | "ephemeral"; status: 
 }
 ```
 
-Returns: `{ id: string; name: string; type: "persistent" | "ephemeral"; status: "connected" | "disconnected"; machineProviderId: string | null; ownerThreadId: string | null; kind: "laptop" | "desktop" | "server" | "cloud" | null; detectedKind: "laptop" | "desktop" | "server" | "cloud" | null; kindOverride: "…`
+Returns: `{ id: string; name: string; type: "persistent" | "ephemeral"; status: "connected" | "disconnected"; platform: "unknown" | "darwin" | "linux" | "wsl" | "win32" | null; icon: "windows" | "linux" | "apple" | "laptop" | "desktop" | "shield" | "cloud" | "terminal" | null; machineProviderId: string | nul…`
 
 ## hosts.installProviderCli
 
@@ -263,7 +276,7 @@ Returns: `({ type: "started"; provider: string; command: string; } | { type: "ou
 }
 ```
 
-Returns: `{ id: string; name: string; type: "persistent" | "ephemeral"; status: "connected" | "disconnected"; machineProviderId: string | null; ownerThreadId: string | null; kind: "laptop" | "desktop" | "server" | "cloud" | null; detectedKind: "laptop" | "desktop" | "server" | "cloud" | null; kindOverride: "…`
+Returns: `{ id: string; name: string; type: "persistent" | "ephemeral"; status: "connected" | "disconnected"; platform: "unknown" | "darwin" | "linux" | "wsl" | "win32" | null; icon: "windows" | "linux" | "apple" | "laptop" | "desktop" | "shield" | "cloud" | "terminal" | null; machineProviderId: string | nul…`
 
 ## hosts.pathsExist
 
@@ -323,15 +336,25 @@ Returns: `{ ok: true; progress: "complete" | "in-progress"; }`
 ```ts
 {
   hostId: string;
+  icon?: "apple" | "cloud" | "desktop" | "laptop" | "linux" | null | "shield" | "terminal" | "windows";
   kindOverride?: "cloud" | "desktop" | "laptop" | null | "server";
   name?: string;
   notifyWhenOffline?: boolean | null;
 }
 ```
 
-Returns: `{ id: string; name: string; type: "persistent" | "ephemeral"; status: "connected" | "disconnected"; machineProviderId: string | null; ownerThreadId: string | null; kind: "laptop" | "desktop" | "server" | "cloud" | null; detectedKind: "laptop" | "desktop" | "server" | "cloud" | null; kindOverride: "…`
+Returns: `{ id: string; name: string; type: "persistent" | "ephemeral"; status: "connected" | "disconnected"; platform: "unknown" | "darwin" | "linux" | "wsl" | "win32" | null; icon: "windows" | "linux" | "apple" | "laptop" | "desktop" | "shield" | "cloud" | "terminal" | null; machineProviderId: string | nul…`
 
 ## Types named above
+
+### ExperimentalHostStartFixThreadArgs
+
+```ts
+{
+  hostId: string;
+  origin?: "app" | "cli" | "plugin" | "sdk";
+}
+```
 
 ### HostActionArgs
 
@@ -479,6 +502,7 @@ Returns: `{ id: string; name: string; type: "persistent" | "ephemeral"; status: 
 ```ts
 {
   hostId: string;
+  icon?: "apple" | "cloud" | "desktop" | "laptop" | "linux" | null | "shield" | "terminal" | "windows";
   kindOverride?: "cloud" | "desktop" | "laptop" | null | "server";
   name?: string;
   notifyWhenOffline?: boolean | null;

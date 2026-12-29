@@ -206,12 +206,18 @@ export function setSecondaryPanelTabsInState({
     return state;
   }
 
+  const openedForContent =
+    isOpen &&
+    tabs.some((tab) => tab.id === activeTabId && isSecondaryFileTab(tab)) &&
+    (!state.secondary.isOpen || state.secondary.openedForContent);
+
   return {
     ...state,
     secondary: {
       tabs,
       activeTabId,
       isOpen,
+      openedForContent: openedForContent ? true : undefined,
       previousActiveTabId: getPreviousActiveTabIdAfterActivation({
         replacedTabId,
         activeTabId,
@@ -437,6 +443,10 @@ export function closeSecondaryPanelTabInState(
     return state;
   }
 
+  const isOpen =
+    state.secondary.isOpen &&
+    !(state.secondary.openedForContent && !tabs.some(isSecondaryFileTab));
+
   if (
     isClosingActiveTab &&
     isSecondaryFileTab(tab) &&
@@ -446,7 +456,7 @@ export function closeSecondaryPanelTabInState(
     const fallbackTab = tabs[0] ?? null;
     return setSecondaryPanelTabsInState({
       activeTabId: fallbackTab?.id ?? null,
-      isOpen: fallbackTab !== null,
+      isOpen: isOpen && fallbackTab !== null,
       state,
       tabs,
     });
@@ -460,7 +470,7 @@ export function closeSecondaryPanelTabInState(
       tabsBeforeClose: state.secondary.tabs,
       tabsAfterClose: tabs,
     }),
-    isOpen: state.secondary.isOpen,
+    isOpen,
     state,
     tabs,
   });

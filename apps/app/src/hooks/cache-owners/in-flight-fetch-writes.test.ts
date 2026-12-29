@@ -111,6 +111,7 @@ function systemVersion(latestVersion: string): SystemVersionResponse {
     source: "npm",
     updateAvailable: true,
     isDevelopment: false,
+    releaseTag: null,
     upgradeCommand: "npm install -g @get-bb/bb",
   };
 }
@@ -121,6 +122,7 @@ function aiServices(
   return {
     selections: {
       "thread-title": selection,
+      "thread-retitle": { mode: "automatic" },
       "commit-message": { mode: "automatic" },
       voice: { mode: "automatic" },
     },

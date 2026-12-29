@@ -98,6 +98,50 @@ function selectWithDaybreak(
 }
 
 describe("resolveModelCatalogSelection with agent options", () => {
+  it("keeps older models in overflow, preserves their selection, and can select one for Daybreak", () => {
+    const catalog = {
+      models: [
+        daybreakModel("gpt-6.1-sol", { value: false, fixed: true }, true),
+        daybreakModel("gpt-6-luna", { value: false, fixed: false }),
+      ],
+      selectedOnlyModels: [
+        daybreakModel("gpt-6-sol", { value: false, fixed: false }, true),
+      ],
+      provider: undefined,
+      catalogIsVerified: true,
+      formatModelLabel: (name: string) => name,
+    };
+    const selection = resolveModelCatalogSelection({
+      ...catalog,
+      selectedModel: "gpt-6.1-sol",
+    });
+    expect(selection.modelOptions.map((option) => option.value)).toEqual([
+      "gpt-6.1-sol",
+      "gpt-6-luna",
+    ]);
+    expect(selection.moreModelOptions.map((option) => option.value)).toEqual([
+      "gpt-6-sol",
+    ]);
+
+    for (const request of [
+      { selectedModel: "gpt-6-sol" },
+      {
+        selectedModel: "gpt-6.1-sol",
+        sessionOptionSelections: { daybreak: true },
+      },
+    ]) {
+      const restored = resolveModelCatalogSelection({ ...catalog, ...request });
+      expect(restored.selectedModel).toBe("gpt-6-sol");
+      expect(restored.activeModel?.model).toBe("gpt-6-sol");
+      expect(restored.moreModelOptions).toEqual([]);
+      expect(restored.modelOptions.map((option) => option.value)).toEqual([
+        "gpt-6-sol",
+        "gpt-6.1-sol",
+        "gpt-6-luna",
+      ]);
+    }
+  });
+
   it("leaves every model selectable until the user chooses an option", () => {
     const selection = selectWithDaybreak("astra", {});
     expect(selection.selectedModel).toBe("astra");

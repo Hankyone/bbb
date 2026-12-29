@@ -1,6 +1,6 @@
 {
   "appId": "dev.bb.desktop",
-  "productName": "bb",
+  "productName": "bbb",
   "artifactName": "${productName}-${version}-${arch}.${ext}",
   "toolsets": {
     "appimage": "1.0.3"
@@ -16,6 +16,8 @@
     "assets/**",
     "dist/**",
     "node_modules/**",
+    "package.json",
+    "!**/*.map",
     {
       "from": "node_modules/bb-app/server/dist/app-scaffold-template",
       "to": "node_modules/bb-app/server/dist/app-scaffold-template",
@@ -25,9 +27,7 @@
       "from": "node_modules/bb-app/node_modules/npm/node_modules",
       "to": "node_modules/npm/node_modules",
       "filter": ["**/*"]
-    },
-    "package.json",
-    "!**/*.map"
+    }
   ],
   "publish": [
     {
@@ -47,6 +47,9 @@
     "entitlementsInherit": "build/entitlements.mac.inherit.plist",
     "gatekeeperAssess": false,
     "hardenedRuntime": true,
+    "signIgnore": [
+      "\\.(br|gz|pak|png|ico|icns|woff2?|ttf|json|cjs|dat|nib|bare)$"
+    ],
     "icon": "assets/icon.icns",
     "identity": null,
     "notarize": false,
@@ -63,7 +66,7 @@
   },
   "linux": {
     "category": "Development",
-    "executableName": "bb",
+    "executableName": "bbb",
     "icon": "assets/icon.png",
     "target": [{ "target": "AppImage", "arch": ["x64"] }]
   },

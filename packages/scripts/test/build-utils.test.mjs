@@ -2,13 +2,20 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
+  statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { pruneUnreferencedChunks } from "../../../scripts/build-utils.mjs";
+import {
+  asciiComments,
+  copyDirectory,
+  pruneUnreferencedChunks,
+} from "../../../scripts/build-utils.mjs";
 
 describe("pruneUnreferencedChunks", () => {
   const tempDirs = [];
@@ -88,5 +95,72 @@ describe("pruneUnreferencedChunks", () => {
       /references no chunk/,
     );
     expect(readdirSync(chunkDir)).toEqual(["chunk-A.mjs"]);
+  });
+});
+
+describe("asciiComments", () => {
+  it("replaces only the comment characters that are not ASCII", () => {
+    const code = [
+      "/**",
+      " * One dash \u2014 and caf\u00e9",
+      " */",
+      "// arrow \u2192",
+      'const label = "\u2026";',
+    ].join("\n");
+
+    expect(asciiComments(code)).toBe(
+      [
+        "/**",
+        " * One dash ? and caf?",
+        " */",
+        "// arrow ?",
+        'const label = "\u2026";',
+      ].join("\n"),
+    );
+  });
+});
+
+describe("copyDirectory", () => {
+  it("writes only what differs and removes what is gone", async () => {
+    const root = mkdtempSync(join(tmpdir(), "bb-copy-directory-"));
+    const from = join(root, "from");
+    const to = join(root, "to");
+    try {
+      const put = (path, text) => {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, text);
+      };
+      put(join(from, "same.js"), "same");
+      put(join(from, "assets/changed.js"), "new!");
+      put(join(from, "assets/added.js"), "added");
+      put(join(from, "now-a-folder/file.js"), "file");
+      put(join(to, "same.js"), "same");
+      put(join(to, "assets/changed.js"), "old!");
+      put(join(to, "assets/stale-chunk.js"), "stale");
+      put(join(to, "stale/chunk.js"), "stale");
+      put(join(to, "now-a-folder"), "was a file");
+      put(join(to, "builtin-plugins/plugin.js"), "kept");
+      const long = new Date(1_000_000_000_000);
+      utimesSync(join(to, "same.js"), long, long);
+
+      await copyDirectory({ from, to, keep: ["builtin-plugins"] });
+
+      const files = readdirSync(to, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => relative(to, join(entry.parentPath, entry.name)))
+        .map((path) => path.replaceAll("\\", "/"))
+        .sort();
+      expect(files).toEqual([
+        "assets/added.js",
+        "assets/changed.js",
+        "builtin-plugins/plugin.js",
+        "now-a-folder/file.js",
+        "same.js",
+      ]);
+      expect(readFileSync(join(to, "assets/changed.js"), "utf8")).toBe("new!");
+      expect(statSync(join(to, "same.js")).mtimeMs).toBe(long.getTime());
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

@@ -357,6 +357,7 @@ describe("a queued bb notice", () => {
         sendAt: null,
         payload: { kind: "inline" },
         systemNotice: notice,
+        background: false,
       });
 
       const listed = await harness.app.request(

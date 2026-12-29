@@ -19,7 +19,10 @@ import {
   type HostDaemonInternalSchema,
   type ServerMovedErrorDetails,
 } from "@bb/host-daemon-contract";
-import { classifyMachineKind } from "@bb/domain";
+import {
+  classifyMachineKind,
+  HOST_PROBLEM_MESSAGE_MAX_LENGTH,
+} from "@bb/domain";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppDeps } from "../types.js";
@@ -54,6 +57,12 @@ const sessionOpenCompatibilitySchema = z
   .object({
     hostId: z.string().min(1),
     protocolVersion: z.number().int().positive(),
+    updateFailure: z
+      .string()
+      .min(1)
+      .max(HOST_PROBLEM_MESSAGE_MAX_LENGTH)
+      .nullable()
+      .catch(null),
   })
   .passthrough();
 
@@ -195,6 +204,7 @@ export function registerInternalSessionRoutes(
     ) {
       updateHost(deps.db, deps.hub, daemon.hostId, {
         lastRejectedProtocolVersion: compatibility.data.protocolVersion,
+        lastUpdateFailure: compatibility.data.updateFailure,
       });
       const retryUpdate = deps.hub.takeHostProtocolUpdateRetry(daemon.hostId);
       deps.hub.notifyHost(daemon.hostId, ["host-disconnected"]);
@@ -247,6 +257,9 @@ export function registerInternalSessionRoutes(
     });
     updateHost(deps.db, deps.hub, daemon.hostId, {
       lastRejectedProtocolVersion: null,
+      lastUpdateFailure: null,
+      unavailableFeatures: payload.unavailableFeatures,
+      platform: payload.platform,
       ...(payload.machine === null
         ? {}
         : {

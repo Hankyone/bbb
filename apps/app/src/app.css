@@ -39,6 +39,14 @@
     --bb-sidebar-rail-padding: var(--bb-frame-rail-padding);
     --bb-sidebar-control-size: var(--bb-frame-rail-control-size);
     --bb-sidebar-control-icon-size: 16px;
+    --bb-edge-inset-left: max(
+      0px,
+      env(safe-area-inset-left) - var(--bb-sidebar-rail-padding)
+    );
+    --bb-edge-inset-right: max(
+      0px,
+      env(safe-area-inset-right) - var(--bb-sidebar-rail-padding)
+    );
   }
 
   @media (width < 48rem) and (pointer: coarse) {
@@ -100,6 +108,17 @@
   .select-none
     :where(input, textarea, [contenteditable]:not([contenteditable="false"])) {
     user-select: text;
+  }
+
+  @media (any-pointer: coarse) {
+    :where(
+      input,
+      textarea,
+      select,
+      [contenteditable]:not([contenteditable="false"])
+    ) {
+      font-size: max(16px, 1em) !important;
+    }
   }
 
   .chat-prompt-box {
@@ -370,8 +389,15 @@
   }
 
   @media (width < 48rem) and (pointer: coarse) {
-    [data-new-thread-footer] button {
+    [data-new-thread-footer] button:not([data-machine-switch]) {
       min-block-size: 2.75rem;
+    }
+
+    /* Keep the pill shape; reach the touch height with an invisible hit area. */
+    [data-new-thread-footer] [data-machine-switch]::before {
+      content: "";
+      position: absolute;
+      inset: -0.625rem -0.25rem;
     }
   }
 
@@ -411,6 +437,30 @@
     [data-new-thread-footer] [data-promptbox-project-control] {
       flex-shrink: 1 !important;
       min-inline-size: 5rem !important;
+    }
+  }
+
+  @media (width < 48rem) and (pointer: coarse) {
+    [data-new-thread-footer] {
+      --text-xs: 0.8125rem;
+      --text-xs--line-height: 1.125rem;
+    }
+
+    [data-new-thread-footer] [data-icon-root] {
+      inline-size: 1rem !important;
+      block-size: 1rem !important;
+    }
+
+    [data-new-thread-footer] [data-icon-root][data-icon="ChevronDown"] {
+      inline-size: 0.75rem !important;
+      block-size: 0.75rem !important;
+    }
+
+    [data-new-thread-footer]
+      [data-promptbox-where-chip]
+      [data-promptbox-shrinkable-control]:has(~ :not(:empty))
+      [data-icon="ChevronDown"] {
+      display: none;
     }
   }
 }

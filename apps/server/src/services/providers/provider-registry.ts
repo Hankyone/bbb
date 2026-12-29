@@ -52,6 +52,7 @@ export interface ProviderRegistration {
   nativeSkillRoots: ProviderNativeRoots;
   nativeCommandRoots: ProviderNativeRoots;
   resolvesNativeRoots: boolean;
+  getThreadInputAvailability?: import("@get-bb/plugin-sdk").PluginProviderDeclaration["experimental_getThreadInputAvailability"];
   deriveProviderOptions: (
     context: Omit<PluginProviderOptionsContext, "settings">,
   ) => Readonly<Record<string, JsonValue>>;

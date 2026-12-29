@@ -1,4 +1,8 @@
-export const BB_PI_EXTENSION_SOURCE = String.raw`
+import { BB_PI_BASH_SOURCE } from "./bb-pi-bash.js";
+
+export const BB_PI_EXTENSION_SOURCE =
+  BB_PI_BASH_SOURCE +
+  String.raw`
 import { readFileSync, renameSync } from "node:fs";
 import { connect } from "node:net";
 import { StringDecoder } from "node:string_decoder";
@@ -187,6 +191,9 @@ export default async function bbExtension(pi) {
   const writeLine = (message) => {
     if (channel.socket.writable) channel.socket.write(JSON.stringify(message) + "\n");
   };
+  pi.registerTool(createBackgroundBashTool({
+    onBackground: (command) => writeLine({ kind: "background-command", command }),
+  }));
   const toolsFile = process.env.PI_BB_TOOLS_FILE;
   const tools = toolsFile ? JSON.parse(readFileSync(toolsFile, "utf8")) : [];
   const pendingToolCalls = new Map();
@@ -268,6 +275,17 @@ export default async function bbExtension(pi) {
         return currentModelScope();
       case "refresh-models":
         return refreshModels();
+      case "terminal-open": {
+        const { status } = await runBashTerminalCli(["show", message.terminalId]);
+        return { open: status !== "exited" && status !== "disconnected" };
+      }
+      case "wake":
+        if (!sessionContext) throw new Error("Pi session is still starting");
+        pi.sendMessage(
+          { customType: "bb-background-command", content: message.text, display: false },
+          { triggerTurn: true, deliverAs: "steer" },
+        );
+        return {};
       default:
         throw new Error("unknown bridge request " + String(message.method));
     }

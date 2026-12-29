@@ -28,6 +28,7 @@ function packageJson(version: string): string {
     name: "bb-app",
     version,
     dependencies: {},
+    bbHostDependencies: [],
     engines: { node: ">=22" },
     os: ["linux"],
   });

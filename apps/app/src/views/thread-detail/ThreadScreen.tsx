@@ -58,6 +58,7 @@ import { BottomAnchoredScrollBody } from "@/components/ui/bottom-anchored-scroll
 import { PageShell } from "@/components/ui/page-shell.js";
 import { appToast } from "@/components/ui/app-toast";
 import { SelectionAddToChatContext } from "@/components/thread/SelectionAddToChatContext";
+import { MessageFollowupProvider } from "@/components/ui/message-followup";
 import {
   isThreadDisplayStatusBannerActive,
   type ThreadPromptChildThreadsSection,
@@ -601,17 +602,21 @@ export function ThreadScreen({
   );
   const instanceId = useId();
   const handleAddToChat = useThreadComposerAddToChat(thread);
-  const draftStorageKey = useMemo(
+  const promptDraft = useMemo(
     () =>
       getPromptDraftAccessor({
         kind: "thread",
         projectId: thread.projectId,
         threadId: thread.id,
-      }).storageKey,
+      }),
     [thread.id, thread.projectId],
   );
+  const focusComposer = useCallback(
+    () => requestComposerFocus(promptDraft.storageKey),
+    [promptDraft.storageKey],
+  );
   const composerFocusRequestKey = useComposerFocusRequestKey(
-    draftStorageKey,
+    promptDraft.storageKey,
     composer?.focusRequest ?? undefined,
   );
   const { timelineLoading, timelineRows } = timeline;
@@ -642,11 +647,16 @@ export function ThreadScreen({
   const steerActiveThreadOnEnter = useSteerActiveThreadOnEnter();
   const isPanelPresentation = presentation.kind !== "page";
   const selectionAddToChat = composer ? handleAddToChat : undefined;
-  const surface = (
+  const timelineSurface = (
     <SelectionAddToChatContext.Provider value={selectionAddToChat}>
       <MessageActionSurfaceProvider value={timelineHost.messageActionSurface}>
         <ThreadTimelineSurface
           activeThinking={timeline.activeThinking}
+          execution={
+            thread.runtime.displayStatus === "active"
+              ? thread.runtime.execution
+              : undefined
+          }
           activeTurnDisplay={activeTurnDisplay}
           contextBoundarySeq={timeline.contextBoundarySeq}
           hasOlderTimelineRows={timeline.hasOlderTimelineRows}
@@ -691,6 +701,18 @@ export function ThreadScreen({
         />
       </MessageActionSurfaceProvider>
     </SelectionAddToChatContext.Provider>
+  );
+  const surface = composer ? (
+    <MessageFollowupProvider
+      threadId={thread.id}
+      getCurrent={promptDraft.getCurrent}
+      setDraft={promptDraft.setDraft}
+      focus={focusComposer}
+    >
+      {timelineSurface}
+    </MessageFollowupProvider>
+  ) : (
+    timelineSurface
   );
 
   const chrome = composer?.environmentChrome;

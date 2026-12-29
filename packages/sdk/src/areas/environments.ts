@@ -13,9 +13,11 @@ import {
 } from "@bb/domain";
 import {
   commitActionResponseSchema,
+  pushActionResponseSchema,
   environmentReposResponseSchema,
   updateEnvironmentRequestSchema,
   type CommitActionResponse,
+  type PushActionResponse,
   type EnvironmentArchiveThreadsResponse,
   type EnvironmentPathsQuery,
   type EnvironmentReposResponse,
@@ -90,6 +92,7 @@ export type EnvironmentArchiveThreadsResult = EnvironmentArchiveThreadsResponse;
 export type EnvironmentCommitResult = CommitActionResponse;
 export type EnvironmentGetResult = Environment;
 export type EnvironmentPathsResult = WorkspaceSearchPathListResponse;
+export type EnvironmentPushResult = PushActionResponse;
 export type EnvironmentUpdateResult = Environment;
 export interface EnvironmentListArgs {
   environmentProviderId?: string;
@@ -184,6 +187,9 @@ export interface EnvironmentsArea {
   ): Promise<EnvironmentListProvidersResult>;
   delete(args: EnvironmentDeleteArgs): Promise<EnvironmentDeleteResult>;
   paths(args: EnvironmentPathsArgs): Promise<EnvironmentPathsResult>;
+  experimental_push(
+    args: EnvironmentActionArgs,
+  ): Promise<EnvironmentPushResult>;
   /** Git repositories of a ready environment: its main folder, extra folders, and repos found inside them. Experimental: see docs/api_to_audit.md. */
   experimental_repos(
     args: EnvironmentReposArgs,
@@ -355,6 +361,15 @@ export function createEnvironmentsArea(
         ),
       );
       return environmentSchema.parse(body);
+    },
+    async experimental_push(input) {
+      const body = await transport.readJson(
+        transport.api.v1.environments[":id"].actions.$post({
+          param: { id: input.environmentId },
+          json: { action: "push" },
+        }),
+      );
+      return pushActionResponseSchema.parse(body);
     },
     async experimental_repos(input) {
       const body = await transport.readJson(

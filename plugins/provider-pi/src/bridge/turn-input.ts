@@ -1,5 +1,6 @@
 import { selectedSkillMentions } from "@get-bb/plugin/provider-bridge";
 import { readFileSync } from "node:fs";
+import { localFilePromptChunk } from "./local-file-prompt.js";
 import {
   mimeTypeFromExtension,
   type PromptInput,
@@ -49,11 +50,7 @@ export function extractPiPromptInput(
     } else if (item.type === "image") {
       chunks.push(`[Attached image: ${item.url}]`);
     } else if (item.type === "localFile") {
-      chunks.push(
-        item.name
-          ? `[Attached file "${item.name}": ${item.path}]`
-          : `[Attached file: ${item.path}]`,
-      );
+      chunks.push(localFilePromptChunk(item));
     }
   }
   const [skill] = skills;

@@ -5,6 +5,7 @@ import {
 } from "./machine-enrollment.js";
 import { Command } from "commander";
 import {
+  hostIconSchema,
   jsonValueSchema,
   MACHINE_KINDS,
   MANUAL_MACHINE_PROVIDER_ID,
@@ -582,6 +583,43 @@ export function registerMachineCommands(
     );
 
   machine
+    .command("icon <id-or-name> <icon>")
+    .description(
+      `Set the icon shown for a machine: ${hostIconSchema.options.join(", ")}, or auto for its OS logo`,
+    )
+    .option("--json", "Print machine-readable JSON output")
+    .action(
+      action(
+        async (
+          target: string,
+          iconName: string,
+          opts: MachineListCommandOptions,
+        ) => {
+          const icon =
+            iconName === "auto" ? null : hostIconSchema.safeParse(iconName);
+          if (icon !== null && !icon.success) {
+            throw new Error(
+              `Unknown icon "${iconName}". Use one of: ${hostIconSchema.options.join(", ")}, auto.`,
+            );
+          }
+          const sdk = createCliBbSdk(getUrl());
+          const hostId = await resolveMachineHostId({
+            serverUrl: getUrl(),
+            target,
+          });
+          const host = await sdk.hosts.update({
+            hostId,
+            icon: icon === null ? null : icon.data,
+          });
+          if (outputJson(opts, host)) return;
+          console.log(
+            `Machine ${host.name} now shows ${host.icon ?? "its OS logo"}`,
+          );
+        },
+      ),
+    );
+
+  machine
     .command("set <id-or-name>")
     .description(
       "Set a machine's type, or whether bb warns while it is offline",
@@ -678,6 +716,28 @@ export function registerMachineCommands(
           complete: `Machine ${hostId} updated`,
           inProgress: `Machine ${hostId} update retry requested`,
         });
+      }),
+    );
+
+  machine
+    .command("fix <id-or-name>")
+    .description(
+      "Start an agent thread that diagnoses and fixes a failed update or missing feature",
+    )
+    .option("--json", "Print machine-readable JSON output")
+    .action(
+      action(async (target: string, opts: MachineListCommandOptions) => {
+        const sdk = createCliBbSdk(getUrl());
+        const hostId = await resolveMachineHostId({
+          serverUrl: getUrl(),
+          target,
+        });
+        const thread = await sdk.hosts.experimental_startFixThread({
+          hostId,
+          origin: "cli",
+        });
+        if (outputJson(opts, thread)) return;
+        console.log(`Fix thread started: ${thread.id}`);
       }),
     );
 

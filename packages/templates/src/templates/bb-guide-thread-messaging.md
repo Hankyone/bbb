@@ -21,6 +21,7 @@ Messaging:
     --reasoning-level <level>              Reasoning level override
     --plan                                 Send the message as the provider's /plan action
     --send-at <when>                       Dispatch at an ISO 8601 timestamp or a duration from now (30s, 10m, 2h, 7d)
+    --background                           Send as background work that the timeline folds away
     --compact-first                        Compact the idle thread's context, then send when compaction finishes
     --file <path>                          CLI-local absolute path, file: URL, or uploaded file path
     --image <path>                         CLI-local absolute path, file: URL, or uploaded image path
@@ -56,6 +57,22 @@ Messaging:
   `createBuiltinPlanCommandTextInput(text)` from `@bb/sdk` and pass it as
   `input` to `threads.spawn` or `threads.send`.
 
+  --background marks the turn the message starts as background work, such as
+  a periodic check-in or a watcher's wake-up. The thread timeline folds each
+  run of consecutive background turns into one collapsed row ("3 background
+  updates") that expands to show them as usual; everything else in the
+  timeline is unchanged. The flag stays with the message while it is queued,
+  and a retry of a failed background turn is background too. A turn that also
+  takes a non-background message (a user steer, or a queued message grouped
+  with it) is not folded. SDK callers pass `background: true` to
+  `threads.send`.
+
+  An agent that finds nothing to tell the user after a background message, or
+  one a plugin sent, can make `::silent` its whole reply. bb hides that reply,
+  folds the turn, and neither marks the thread unread nor notifies anyone. A
+  turn that also took a person's message, or gave any other final reply, is
+  announced as usual.
+
 Ownership:
 
   bb thread update [id]                    Update thread metadata
@@ -78,6 +95,17 @@ Ownership:
   validates them against that provider's current model catalog, applies them on
   the next turn, and keeps using them on later turns until changed.
 
+  bb thread retitle [id]                   Rename from the conversation
+    --self                                 Target current thread
+
+  Retitle replaces the title with an emoji and a name for the work the thread
+  is about now. It reads only the latest messages (your last 6 and the agent's
+  last 3), so early work in a long thread does not shape the name. It uses the
+  AI service chosen for thread retitles (`bb settings ai-services set
+  thread-retitle <service>`), separate from automatic thread titles, asking
+  for a thorough answer (Codex uses its larger model), and fails when
+  retitles are turned off or the thread has no messages.
+
   bb thread regenerate-title [id]          Replace the title with a generated one
     --self                                 Target current thread
 
@@ -92,6 +120,17 @@ Ownership:
   bb thread read [id]                      Mark read
   bb thread unread [id]                    Mark unread
   bb thread reorder-pinned <id> [--after <id>] [--before <id>]
+
+  bb thread move [ids...] --project <id>   Move threads to another project
+    --self                                 Move the current thread
+
+  move takes each thread's sub-threads and the workspace it uses along with
+  it, and copies its attachments to the target project. A workspace shared
+  with a thread that is not moving blocks the move, so name those threads
+  too. Personal accepts only threads that have a personal workspace. Use it
+  to turn a pile of Personal threads into a new project: create the project
+  (`bb project create`), then move them. SDK:
+  `threads.experimental_moveToProject({ threadIds, projectId })`.
 
 Interactions:
 

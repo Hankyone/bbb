@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import { hc } from "hono/client";
 import { z } from "zod";
 import type { EmptyInput, Endpoint } from "@bb/hono-typed-routes";
+import { hostPlatformSchema, type HostPlatform } from "@bb/domain";
 
 export const DEFAULT_HOST_DAEMON_LOCAL_HEALTH_PATH = "/health";
 export const DEFAULT_HOST_DAEMON_LOCAL_BIND_HOST = "127.0.0.1";
@@ -140,14 +141,7 @@ export const pathsExistResponseSchema = z.object({
 });
 export type PathsExistResponse = z.infer<typeof pathsExistResponseSchema>;
 
-export const hostPlatformSchema = z.enum([
-  "darwin",
-  "linux",
-  "wsl",
-  "win32",
-  "unknown",
-]);
-export type HostPlatform = z.infer<typeof hostPlatformSchema>;
+export { hostPlatformSchema, type HostPlatform };
 
 export const statusResponseSchema = z.object({
   hostId: z.string().min(1),

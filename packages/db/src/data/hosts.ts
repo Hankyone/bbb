@@ -3,8 +3,11 @@ import { and, desc, eq, inArray, isNull, ne, placeholder } from "drizzle-orm";
 import {
   resolveEnvironmentHostLifecycle,
   type HostChangeKind,
+  type HostIcon,
+  type HostPlatform,
   type HostOs,
   type HostType,
+  type HostUnavailableFeature,
   type JsonValue,
   type MachineKind,
   type PermissionMode,
@@ -38,10 +41,14 @@ export interface UpdateHostInput {
   pendingLog?: string;
   destroyedAt?: number | null;
   lastRejectedProtocolVersion?: number | null;
+  lastUpdateFailure?: string | null;
+  unavailableFeatures?: HostUnavailableFeature[];
   machineKind?: MachineKind | null;
   machineKindOverride?: MachineKind | null;
   machineModel?: string | null;
   maxPermissionMode?: PermissionMode;
+  platform?: HostPlatform;
+  icon?: HostIcon | null;
   name?: string;
   machineProviderId?: string | null;
   notifyWhenOffline?: boolean | null;
@@ -160,6 +167,8 @@ export function upsertHost(
         destroyedAt: input.destroyedAt ?? null,
         lastSeenAt: null,
         lastRejectedProtocolVersion: null,
+        lastUpdateFailure: null,
+        unavailableFeatures: [],
         createdAt: now,
         updatedAt: now,
       })
@@ -268,6 +277,18 @@ export function listHostsByIds(db: DbConnection, hostIds: readonly string[]) {
     .all();
 }
 
+export function listHostsByConnectMachineIds(
+  db: DbConnection,
+  connectMachineIds: readonly string[],
+) {
+  if (connectMachineIds.length === 0) return [];
+  return db
+    .select()
+    .from(hosts)
+    .where(inArray(hosts.connectMachineId, [...connectMachineIds]))
+    .all();
+}
+
 export function listNonDestroyedHostsByIds(
   db: DbConnection,
   hostIds: readonly string[],
@@ -302,11 +323,19 @@ export function updateHost(
         ? { destroyedAt: input.destroyedAt }
         : {}),
       ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.platform !== undefined ? { platform: input.platform } : {}),
+      ...(input.icon !== undefined ? { icon: input.icon } : {}),
       ...(input.maxPermissionMode !== undefined
         ? { maxPermissionMode: input.maxPermissionMode }
         : {}),
       ...(input.lastRejectedProtocolVersion !== undefined
         ? { lastRejectedProtocolVersion: input.lastRejectedProtocolVersion }
+        : {}),
+      ...(input.lastUpdateFailure !== undefined
+        ? { lastUpdateFailure: input.lastUpdateFailure }
+        : {}),
+      ...(input.unavailableFeatures !== undefined
+        ? { unavailableFeatures: input.unavailableFeatures }
         : {}),
       ...(input.machineProviderId !== undefined
         ? { machineProviderId: input.machineProviderId }

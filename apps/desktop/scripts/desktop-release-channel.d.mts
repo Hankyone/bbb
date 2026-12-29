@@ -9,14 +9,14 @@ export interface DesktopUpdateMetadataFileNames {
 
 export interface DesktopReleaseConfig {
   appId: "dev.bb.desktop" | "dev.bb.desktop.nightly";
-  applicationName: "bb" | "bb Nightly";
+  applicationName: "bbb" | "bb Nightly";
   artifactName: string;
   iconFileName: "icon.png" | "icon-nightly.png";
-  linuxExecutableName: "bb" | "bb-nightly";
-  macIconPath: "assets/icon.icns" | "assets/icon-nightly.icns";
+  linuxExecutableName: "bbb" | "bb-nightly";
+  macIconPath: "assets/icon.icon" | "assets/icon-nightly.icns";
   releaseTag: "desktop-latest" | "desktop-nightly";
   updateMetadataFileNames: DesktopUpdateMetadataFileNames;
-  windowsInstallName: "bb" | "bb-nightly";
+  windowsInstallName: "bbb" | "bb-nightly";
 }
 
 export function resolveDesktopReleaseChannel(

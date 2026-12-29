@@ -12,6 +12,7 @@ import {
   VoiceInputButton,
   VoiceRecordingBar,
   type ComposerCommandSuggestion,
+  type ComposerContributions,
   type ComposerEditor,
   type ComposerEditorState,
   type ComposerAction,
@@ -78,7 +79,6 @@ import {
   COARSE_POINTER_PROMPT_ICON_ACTION_BUTTON_CLASS,
 } from "@/components/ui/coarse-pointer-sizing";
 import { CHROME_SUBTLE_ICON_BUTTON_FOREGROUND_CLASS } from "@/components/ui/chrome-style-tokens";
-import { useIsCompactViewport } from "@/components/ui/hooks/use-compact-viewport";
 import { usePointerCoarse } from "@/components/ui/hooks/use-pointer-coarse";
 import {
   getMediaQuerySnapshot,
@@ -255,21 +255,54 @@ function shouldFinishVoiceCompletionTransitionImmediately(): boolean {
   );
 }
 
-function suppressTouchCompatibilityClick(ownerDocument: Document) {
+const TOUCH_COMPATIBILITY_MOUSE_EVENTS = [
+  "mousedown",
+  "mouseup",
+  "click",
+] as const;
+
+function suppressTouchCompatibilityMouseEvents(ownerDocument: Document) {
   const clear = () => {
     window.clearTimeout(timeout);
-    ownerDocument.removeEventListener("click", handleClick, true);
+    for (const type of TOUCH_COMPATIBILITY_MOUSE_EVENTS) {
+      ownerDocument.removeEventListener(type, handleMouseEvent, true);
+    }
     ownerDocument.removeEventListener("pointerdown", clear, true);
     ownerDocument.removeEventListener("keydown", clear, true);
   };
-  const handleClick = (event: MouseEvent) => {
+  const handleMouseEvent = (event: MouseEvent) => {
     if (event.detail === 0) return;
-    clear();
+    if (event.type === "click") clear();
     event.preventDefault();
     event.stopImmediatePropagation();
   };
   const timeout = window.setTimeout(clear, 1000);
-  ownerDocument.addEventListener("click", handleClick, true);
+  for (const type of TOUCH_COMPATIBILITY_MOUSE_EVENTS) {
+    ownerDocument.addEventListener(type, handleMouseEvent, true);
+  }
+  ownerDocument.addEventListener("pointerdown", clear, true);
+  ownerDocument.addEventListener("keydown", clear, true);
+}
+
+function keepEditorBlurredAfterTouchSubmit(editor: Editor) {
+  const ownerDocument = editor.view.dom.ownerDocument;
+  const clear = () => {
+    window.clearTimeout(timeout);
+    ownerDocument.removeEventListener("focusin", handleFocusIn, true);
+    ownerDocument.removeEventListener("pointerdown", clear, true);
+    ownerDocument.removeEventListener("keydown", clear, true);
+  };
+  const handleFocusIn = (event: FocusEvent) => {
+    if (editor.isDestroyed) return clear();
+    if (
+      event.target instanceof Node &&
+      editor.view.dom.contains(event.target)
+    ) {
+      blurPromptEditor(editor);
+    }
+  };
+  const timeout = window.setTimeout(clear, 1000);
+  ownerDocument.addEventListener("focusin", handleFocusIn, true);
   ownerDocument.addEventListener("pointerdown", clear, true);
   ownerDocument.addEventListener("keydown", clear, true);
 }
@@ -353,7 +386,9 @@ function PromptSubmitButton({
         ) {
           return;
         }
-        suppressTouchCompatibilityClick(event.currentTarget.ownerDocument);
+        suppressTouchCompatibilityMouseEvents(
+          event.currentTarget.ownerDocument,
+        );
         onTouchSubmit();
       }}
       onMouseDown={(event) => event.preventDefault()}
@@ -1071,9 +1106,7 @@ export function PromptBoxInternal({
     projectId: attachmentProjectId,
   } = attachmentConfig;
   const isPointerCoarse = usePointerCoarse();
-  const isCompactViewport = useIsCompactViewport();
-  const blurOnPointerSubmit =
-    surface === "thread" && isCompactViewport && isPointerCoarse;
+  const blurOnPointerSubmit = surface === "thread" && isPointerCoarse;
   const isIPadOSWebKitDevice = useMemo(() => isIPadOSWebKit(), []);
   const editorEnterKeyHint = isPointerCoarse ? "enter" : "send";
   const formRef = useRef<HTMLFormElement>(null);
@@ -1222,6 +1255,7 @@ export function PromptBoxInternal({
   const [recalledHistoryDraft, setRecalledHistoryDraft] =
     useState<ComposerDraftSnapshot | null>(null);
   const hasActiveHistorySessionRef = useRef(false);
+  const isAwaitingHistoryRef = useRef(false);
   const isVoiceRecording = voice?.state === "recording";
   const isVoiceProcessing = voice?.state === "transcribing";
   const showVoiceActionGroup = isVoiceRecording || isVoiceProcessing;
@@ -2211,6 +2245,7 @@ export function PromptBoxInternal({
   }, [activeHistoryIndex, history, resetHistorySession]);
 
   useEffect(() => {
+    isAwaitingHistoryRef.current = false;
     resetHistorySession();
   }, [history?.resetKey, resetHistorySession]);
 
@@ -2391,6 +2426,8 @@ export function PromptBoxInternal({
   );
 
   const contributions = useComposerContributions();
+  const PluginPlaceholder: ComposerContributions["Placeholder"] | undefined =
+    contributions.Placeholder;
   const popups = contributions.popups;
   const popupContribution =
     composerMenu?.kind === "plugin"
@@ -2819,6 +2856,7 @@ export function PromptBoxInternal({
   const canSubmitActionAfterVoice = (action: ComposerAction | null) =>
     action !== null &&
     (!action.requiresInput || hasSubmittableInput) &&
+    !composerInputLocked &&
     !isAttaching &&
     !isSubmitting &&
     !submitDisabled;
@@ -2900,7 +2938,10 @@ export function PromptBoxInternal({
     isRunning && onStop && !canSubmit && !isAttaching && !showVoiceActionGroup,
   );
   const canStartVoiceInput =
-    voice !== undefined && voice.isSupported && !isSubmitting;
+    voice !== undefined &&
+    voice.isSupported &&
+    !isSubmitting &&
+    !composerInputLocked;
   const showVoiceAsPrimaryAction =
     isPointerCoarse &&
     !isAttaching &&
@@ -2952,8 +2993,10 @@ export function PromptBoxInternal({
     blurAfterPointerSubmitRef.current = false;
     if (!canPrimarySubmit) return;
     dispatchSubmit();
-    if (shouldBlurAfterSubmit) {
-      blurPromptEditor(editorRef.current);
+    const currentEditor = editorRef.current;
+    if (shouldBlurAfterSubmit && currentEditor && !currentEditor.isDestroyed) {
+      blurPromptEditor(currentEditor);
+      keepEditorBlurredAfterTouchSubmit(currentEditor);
     }
   }, [canPrimarySubmit, dispatchSubmit]);
 
@@ -3044,11 +3087,40 @@ export function PromptBoxInternal({
     [history, scheduleRevealEditorSelection, syncTriggerState],
   );
 
+  const recallHistoryEntry = useCallback(
+    (index: number) => {
+      const draft = history?.entries[index];
+      if (!draft) return;
+      hasActiveHistorySessionRef.current = true;
+      setActiveHistoryIndex(index);
+      setRecalledHistoryDraft(draft);
+      applyHistoryDraft(draft);
+    },
+    [applyHistoryDraft, history],
+  );
+
+  useEffect(() => {
+    if (!isAwaitingHistoryRef.current || !history?.entries.length) return;
+    isAwaitingHistoryRef.current = false;
+    if (!isDraftEmpty(history.currentDraft)) return;
+    if (!editorRef.current?.isFocused) return;
+    setTemporaryHistoryDraft(history.currentDraft);
+    recallHistoryEntry(0);
+  }, [history, recallHistoryEntry]);
+
   const collapsePromptBox = useCallback(() => {
     if (!onCollapse) return;
     blurPromptEditor(editorRef.current);
     onCollapse();
   }, [onCollapse]);
+
+  const focusEditorAfterAttach = useCallback(() => {
+    if (isPointerCoarse) return;
+    const currentEditor = editorRef.current;
+    if (!currentEditor || currentEditor.isDestroyed) return;
+    focusEditorAtEnd(currentEditor);
+    scheduleRevealEditorSelection();
+  }, [isPointerCoarse, scheduleRevealEditorSelection]);
 
   const handleAttachmentInputChange = useCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
@@ -3056,8 +3128,9 @@ export function PromptBoxInternal({
       if (!fileList || fileList.length === 0) return;
       attachFilesWithHistory(Array.from(fileList));
       event.target.value = "";
+      focusEditorAfterAttach();
     },
-    [attachFilesWithHistory],
+    [attachFilesWithHistory, focusEditorAfterAttach],
   );
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -3084,6 +3157,7 @@ export function PromptBoxInternal({
       if (isImeComposing(event) || postCompositionKeyDownEvents.has(event)) {
         return false;
       }
+      isAwaitingHistoryRef.current = false;
       if (dispatchAppCommandKey(event) || handleComposerMenuKeyDown(event)) {
         return true;
       }
@@ -3175,24 +3249,20 @@ export function PromptBoxInternal({
       }
 
       if (history) {
-        if (
-          event.key === "ArrowUp" &&
-          canNavigateHistory &&
-          history.entries.length > 0
-        ) {
+        if (event.key === "ArrowUp" && canNavigateHistory) {
+          if (history.entries.length === 0) {
+            isAwaitingHistoryRef.current = true;
+            return false;
+          }
           event.preventDefault();
-          const nextHistoryIndex =
-            activeHistoryIndex === null
-              ? 0
-              : Math.min(activeHistoryIndex + 1, history.entries.length - 1);
-          hasActiveHistorySessionRef.current = true;
           if (activeHistoryIndex === null) {
             setTemporaryHistoryDraft(history.currentDraft);
           }
-          setActiveHistoryIndex(nextHistoryIndex);
-          const nextDraft = history.entries[nextHistoryIndex];
-          setRecalledHistoryDraft(nextDraft);
-          applyHistoryDraft(nextDraft);
+          recallHistoryEntry(
+            activeHistoryIndex === null
+              ? 0
+              : Math.min(activeHistoryIndex + 1, history.entries.length - 1),
+          );
           return true;
         }
 
@@ -3210,11 +3280,7 @@ export function PromptBoxInternal({
             return true;
           }
 
-          const nextHistoryIndex = activeHistoryIndex - 1;
-          setActiveHistoryIndex(nextHistoryIndex);
-          const nextDraft = history.entries[nextHistoryIndex];
-          setRecalledHistoryDraft(nextDraft);
-          applyHistoryDraft(nextDraft);
+          recallHistoryEntry(activeHistoryIndex - 1);
           return true;
         }
       }
@@ -3269,6 +3335,7 @@ export function PromptBoxInternal({
       activeHistoryIndex,
       activeSuggestions,
       applyHistoryDraft,
+      recallHistoryEntry,
       applyTrigger,
       chooseSuggestion,
       dispatchAppCommandKey,
@@ -3323,6 +3390,7 @@ export function PromptBoxInternal({
         if (!event.dataTransfer?.files || event.dataTransfer.files.length === 0)
           return;
         attachFilesWithHistory(Array.from(event.dataTransfer.files));
+        focusEditorAfterAttach();
       }}
       className={cn(
         "group/promptbox relative w-full rounded-xl border border-border bg-background shadow-lift",
@@ -3438,6 +3506,9 @@ export function PromptBoxInternal({
               minHeight={minHeight}
               layout={surface === "new-thread" ? "root-compose" : "thread"}
               resolveMentionLink={mentionResolveLink}
+              pluginPlaceholder={
+                PluginPlaceholder === undefined ? null : <PluginPlaceholder />
+              }
             />
           </div>
 

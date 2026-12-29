@@ -43,7 +43,12 @@ const DIRTY = makeWorkspaceStatus({
     insertions: 3,
     deletions: 1,
   }),
-  branch: { currentBranch: "feat/commit", defaultBranch: "main" },
+  branch: {
+    currentBranch: "feat/commit",
+    defaultBranch: "main",
+    upstream: null,
+    remotes: [],
+  },
 });
 
 function statusFor(workspace: WorkspaceStatus) {

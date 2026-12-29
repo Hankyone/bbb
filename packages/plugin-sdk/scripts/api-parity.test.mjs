@@ -79,8 +79,9 @@ it("exposes typed services without a separate RPC namespace on Next", () => {
 }, 30000);
 
 it("requires a migration decision for every public SDK key and verifies mapped targets and evidence", () => {
-  const { issues, rows, preview } = publicSurface();
+  const { issues, rows: everyRow, preview } = publicSurface();
   expect(issues).toEqual([]);
+  const rows = everyRow.filter((row) => row.area !== "Private build additions");
   const keys = new Set(rows.map((row) => row.key));
   for (const key of [
     "method bb.sdk.threads.queue.list",

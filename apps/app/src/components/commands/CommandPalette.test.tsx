@@ -28,6 +28,7 @@ import {
 import type { ThreadSearchResponse } from "@bb/server-contract";
 import type { ThreadArchiveFilter } from "@/lib/thread-lifecycle-filter";
 import { CompactViewportOverrideProvider } from "@bb/shared-ui/hooks/use-compact-viewport";
+import { RouteNavigationProvider } from "@/components/ui/app-route-anchor";
 import { AppCommandProvider, useAppCommandHandler } from "./AppCommandProvider";
 import {
   removePluginSlotRegistrations,
@@ -216,6 +217,7 @@ vi.mock("@/hooks/queries/system-queries", () => ({
 
 vi.mock("@/lib/bb-desktop", () => ({
   getBbDesktopInfo: () => null,
+  getDesktopBrowserApi: () => null,
 }));
 
 vi.mock("@/hooks/useHostDaemon", () => ({
@@ -390,22 +392,24 @@ function renderPalette({
       <CompactViewportOverrideProvider isCompactViewport={compact}>
         <MemoryRouter>
           <QueryClientProvider client={new QueryClient()}>
-            <PluginActionContextProvider>
-              <AppCommandProvider>
-                <button type="button" data-testid="origin">
-                  origin
-                </button>
-                <Handler command="thread.new" />
-                <Handler command="thread.search" />
-                <Handler command="thread.next" />
-                <Handler command="panel.toggle" />
-                <Handler command="terminal.open" />
-                <Handler command="composer.focus" />
-                <Handler command="browser.reload" />
-                <CommandPalette threadId={null} projectId={null} />
-                <LocationProbe />
-              </AppCommandProvider>
-            </PluginActionContextProvider>
+            <RouteNavigationProvider>
+              <PluginActionContextProvider>
+                <AppCommandProvider>
+                  <button type="button" data-testid="origin">
+                    origin
+                  </button>
+                  <Handler command="thread.new" />
+                  <Handler command="thread.search" />
+                  <Handler command="thread.next" />
+                  <Handler command="panel.toggle" />
+                  <Handler command="terminal.open" />
+                  <Handler command="composer.focus" />
+                  <Handler command="browser.reload" />
+                  <CommandPalette threadId={null} projectId={null} />
+                  <LocationProbe />
+                </AppCommandProvider>
+              </PluginActionContextProvider>
+            </RouteNavigationProvider>
           </QueryClientProvider>
         </MemoryRouter>
       </CompactViewportOverrideProvider>

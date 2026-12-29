@@ -387,6 +387,9 @@ export function OverviewRows() {
                 onNavigate={noop}
                 onEnabledChange={async () => {}}
                 onRunNow={async () => {}}
+                onDismissFailure={
+                  value.enabled && value.lastError !== null ? noop : undefined
+                }
                 onDelete={() => {}}
               />
             </div>
@@ -435,6 +438,9 @@ export function ResponsiveOverviewRows() {
             onNavigate={noop}
             onEnabledChange={async () => {}}
             onRunNow={async () => {}}
+            onDismissFailure={
+              value.enabled && value.lastError !== null ? noop : undefined
+            }
             onDelete={noop}
           />
         ) : null,
@@ -741,12 +747,49 @@ export function FailureStates() {
   return (
     <StoryCard>
       <StoryRow
+        label="Failed, still scheduled"
+        hint="The sidebar dot opens this page at the failed run. Dismiss clears the dot and the header error; the run stays in the list."
+      >
+        <div className="w-full max-w-3xl">
+          <AutomationDetailView
+            automation={{
+              ...FAILED_AUTOMATION,
+              enabled: true,
+              nextRunAt: now + 12 * 3_600_000,
+            }}
+            projectLabel="bb"
+            runsState={{
+              runs: failedAutomationRuns(),
+              nextCursor: null,
+              loading: false,
+              loadingMore: false,
+              error: null,
+              loadMore: noop,
+              retry: noop,
+            }}
+            failedRunId="triage_run_failed"
+            actionPending={false}
+            editing={false}
+            onToggle={noop}
+            onEdit={noop}
+            onCancelEdit={noop}
+            onUpdateAgent={async () => {}}
+            onRunNow={noop}
+            onDismissFailure={noop}
+            onDelete={noop}
+            onOpenThread={noop}
+          />
+        </div>
+      </StoryRow>
+      <StoryRow
         label="Paused by a failed run"
         hint="The run failed before it reached a thread, so there is no thread to open. The header and the failed run both say why."
       >
         <div className="w-full max-w-3xl">
           <AutomationDetailView
             automation={FAILED_AUTOMATION}
+            failedRunId={null}
+            onDismissFailure={noop}
             projectLabel="bb"
             runsState={{
               runs: failedAutomationRuns(),

@@ -33,6 +33,9 @@ import type {
   JsonValue,
   EnvironmentStatus,
   FaviconColorPreference,
+  HostIcon,
+  HostPlatform,
+  HostUnavailableFeature,
   HostOs,
   MachineKind,
   PendingInteractionStatus,
@@ -151,6 +154,8 @@ export const hosts = sqliteTable(
     id: text("id").primaryKey(),
     name: text("name").notNull(),
     type: text("type").$type<"persistent" | "ephemeral">().notNull(),
+    platform: text("platform").$type<HostPlatform>(),
+    icon: text("icon").$type<HostIcon>(),
     connectMachineId: text("connect_machine_id"),
     machineProviderId: text("machine_provider_id"),
     launchKey: text("launch_key"),
@@ -189,6 +194,11 @@ export const hosts = sqliteTable(
     destroyedAt: integer("destroyed_at"),
     lastSeenAt: integer("last_seen_at"),
     lastRejectedProtocolVersion: integer("last_rejected_protocol_version"),
+    lastUpdateFailure: text("last_update_failure"),
+    unavailableFeatures: text("unavailable_features", { mode: "json" })
+      .$type<HostUnavailableFeature[]>()
+      .notNull()
+      .default([]),
     machineKind: text("machine_kind").$type<MachineKind>(),
     os: text("os", { mode: "json" }).$type<HostOs>(),
     machineModel: text("machine_model"),
@@ -234,6 +244,8 @@ export const projects = sqliteTable(
     kind: text("kind").$type<ProjectKind>().notNull().default("standard"),
     name: text("name").notNull(),
     gitRemoteUrl: text("git_remote_url"),
+    priority: integer("priority").notNull().default(0),
+    hidden: integer("hidden", { mode: "boolean" }).notNull().default(false),
     sortKey: text("sort_key").notNull().default("V"),
     deletedAt: integer("deleted_at"),
     createdAt: integer("created_at").notNull(),
@@ -1102,12 +1114,11 @@ export const events = sqliteTable(
     index("events_parent_tool_call_thread_parent_sequence_idx")
       .on(table.threadId, table.parentToolCallId, table.sequence)
       .where(sql`${table.parentToolCallId} IS NOT NULL`),
-    index("events_thread_type_item_kind_sequence_idx").on(
-      table.threadId,
-      table.type,
-      table.itemKind,
-      table.sequence,
-    ),
+    index("events_thread_type_item_kind_sequence_idx")
+      .on(table.threadId, table.type, table.itemKind, table.sequence)
+      .where(
+        sql`${table.itemKind} = 'agentMessage' OR ${table.itemKind} = 'contextCompaction' OR ${table.itemKind} = 'fileChange' OR ${table.itemKind} IN ('agentMessage', 'plan') OR ${table.itemKind} IN ('backgroundTask', 'toolCall')`,
+      ),
     index("events_background_task_thread_type_item_sequence_idx")
       .on(table.threadId, table.type, table.itemId, table.sequence)
       .where(sql`${table.itemKind} = 'backgroundTask'`),
@@ -1150,6 +1161,29 @@ export const events = sqliteTable(
     ),
   ],
 );
+
+export const eventPayloadDictionaries = sqliteTable(
+  "event_payload_dictionaries",
+  {
+    id: integer("id").primaryKey(),
+    content: blob("content", { mode: "buffer" }).notNull(),
+  },
+);
+
+export const eventPayloads = sqliteTable("event_payloads", {
+  eventId: text("event_id")
+    .primaryKey()
+    .references(() => events.id, { onDelete: "cascade" }),
+  payload: blob("payload", { mode: "buffer" }).notNull(),
+  dictionaryId: integer("dictionary_id"),
+});
+
+export const threadCompactions = sqliteTable("thread_compactions", {
+  threadId: text("thread_id")
+    .primaryKey()
+    .references(() => threads.id, { onDelete: "cascade" }),
+  compactedAt: integer("compacted_at").notNull(),
+});
 
 export const retainedEventOutputs = sqliteTable(
   "retained_event_outputs",
@@ -1322,6 +1356,9 @@ export const queuedThreadMessages = sqliteTable(
       .notNull()
       .default(false),
     groupWithNext: integer("group_with_next", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    background: integer("background", { mode: "boolean" })
       .notNull()
       .default(false),
     state: text("state", { enum: queuedMessageStateValues }).notNull(),

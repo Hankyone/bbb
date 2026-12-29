@@ -21,6 +21,7 @@ import type {
   AppDeps,
   LoggedPendingInteractionWorkSessionDeps,
 } from "../../types.js";
+import { assertThreadInputAvailable } from "./thread-input-availability.js";
 import { ApiError } from "../../errors.js";
 import type { HostDaemonCommandForType } from "../../internal/command-result-side-effects.js";
 import {
@@ -99,6 +100,7 @@ type SendThreadMessagePayload = SendMessageRequest & {
 interface SendThreadMessageArgs {
   beforeAppendInTransaction?: SendThreadMessageTransactionPreflight;
   retryOf?: TurnRequestRetryMarker;
+  background: boolean;
   environment: EnvironmentRow;
   historyReplacement?: {
     forkSourceProviderThreadId: string | null;
@@ -152,6 +154,7 @@ interface SendThreadMessageQueueRequest {
 
 interface AppendAndQueueSendThreadMessageArgs {
   retryOf?: TurnRequestRetryMarker;
+  background: boolean;
   beforeAppendInTransaction?: SendThreadMessageTransactionPreflight;
   db: DbConnection;
   environmentId: string | null;
@@ -401,6 +404,7 @@ export function countMessageSent(
 
 export function appendAndQueueSendThreadMessageInTransaction({
   retryOf,
+  background,
   beforeAppendInTransaction,
   db,
   environmentId,
@@ -430,6 +434,7 @@ export function appendAndQueueSendThreadMessageInTransaction({
             environmentId,
             type: "client/turn/requested",
             ...(retryOf !== undefined ? { retryOf } : {}),
+            background,
             input,
             ...(inputGroups !== undefined ? { inputGroups } : {}),
             execution,
@@ -528,6 +533,7 @@ async function sendThreadMessageWithoutContextClear(
 ): Promise<number> {
   const { environment, payload, thread } = args;
   ensureThreadIsWritable(thread);
+  await assertThreadInputAvailable(deps, thread);
   if (args.trigger === "user") {
     ensureThreadIsNotAwaitingUserInteraction(deps, thread.id);
   }
@@ -658,6 +664,7 @@ async function sendThreadMessageWithoutContextClear(
     initiator,
     input,
     inputGroups,
+    background: args.background,
     originPluginId: args.originPluginId,
     ...(args.retryOf !== undefined ? { retryOf: args.retryOf } : {}),
     senderThreadId,
@@ -756,6 +763,7 @@ async function sendThreadMessageWithoutContextClear(
 
   const queuedRequest = appendAndQueueSendThreadMessageInTransaction({
     ...(args.retryOf !== undefined ? { retryOf: args.retryOf } : {}),
+    background: args.background,
     beforeAppendInTransaction: ({ tx }) => {
       beforeAppendInTransaction({ tx });
       if (mode === "start") {

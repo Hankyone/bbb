@@ -121,7 +121,7 @@ it("stop{release} ends the child after a local-file-only turn", async () => {
         (delta) =>
           delta.kind === "item.textDelta" &&
           String(delta.text).includes(
-            `[Attached file "notes.md": ${filePath}]`,
+            `[Attached file "notes.md" (text/markdown, 6 bytes). It is on disk at ${filePath}. Use the Read tool to view it.]`,
           ),
       ),
   ).toBe(true);

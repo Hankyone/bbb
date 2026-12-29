@@ -1,0 +1,31 @@
+{
+  "name": "@bb-private/project-icon",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./findProjectIcon": {
+      "source": "./project-icon/findProjectIcon.ts",
+      "types": "./project-icon/findProjectIcon.ts",
+      "default": "./project-icon/findProjectIcon.ts"
+    },
+    "./projectIconContrast": {
+      "source": "./project-icon/projectIconContrast.ts",
+      "types": "./project-icon/projectIconContrast.ts",
+      "default": "./project-icon/projectIconContrast.ts"
+    },
+    "./projectIconBatch": {
+      "source": "./project-icon/projectIconBatch.ts",
+      "types": "./project-icon/projectIconBatch.ts",
+      "default": "./project-icon/projectIconBatch.ts"
+    },
+    "./projectIconDelivery": {
+      "source": "./project-icon/projectIconDelivery.ts",
+      "types": "./project-icon/projectIconDelivery.ts",
+      "default": "./project-icon/projectIconDelivery.ts"
+    }
+  },
+  "scripts": {
+    "lint": "oxlint --ignore-pattern node_modules --ignore-pattern dist ."
+  }
+}

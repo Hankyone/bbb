@@ -89,8 +89,12 @@ vi.mock("./SidebarPluginAttentionGlyph", () => ({
   SidebarPluginAttentionGlyph: () => null,
 }));
 
-vi.mock("./SidebarUpdatesBadge", () => ({
-  SidebarUpdatesBadge: () => null,
+vi.mock("./SidebarUpdatesMenu", () => ({
+  SidebarUpdatesMenu: () => null,
+}));
+
+vi.mock("./SidebarActiveTerminalsBadge", () => ({
+  SidebarActiveTerminalsBadge: () => null,
 }));
 
 function Harness() {

@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CompactSecondaryPanelShelf } from "@/components/secondary-panel/CompactSecondaryPanelShelf";
 import {
   KEYBOARD_OPEN_MIN_SHRINK_PX,
+  KEYBOARD_SWIPE_DISMISS_EDGE_SLOP_PX,
+  KEYBOARD_SWIPE_DISMISS_MIN_PX,
+  KEYBOARD_SWIPE_DISMISS_SETTLE_DELAYS_MS,
   SHELL_SAFE_AREA_BOTTOM_PROPERTY,
   useMobileVisualViewportHeight,
 } from "./useMobileVisualViewportHeight";
@@ -38,6 +41,10 @@ function VisualViewportShell({
       <div key={shellKey} ref={setShell} data-testid="shell">
         <textarea data-testid="editor" />
         <textarea data-testid="other-editor" />
+        <div data-testid="transcript" />
+        <div role="listbox">
+          <div data-testid="listbox-option" />
+        </div>
       </div>
       {portaledShelf ? (
         <CompactSecondaryPanelShelf
@@ -123,6 +130,44 @@ async function flushScheduledViewportPass() {
       });
     });
   });
+}
+
+function dispatchTouch(
+  target: Element,
+  type: "touchstart" | "touchmove" | "touchend",
+  points: Array<{ x: number; y: number }>,
+) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "touches", {
+    value: points.map((point) => ({ clientX: point.x, clientY: point.y })),
+  });
+  act(() => {
+    target.dispatchEvent(event);
+  });
+}
+
+function swipe(
+  target: Element,
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+) {
+  dispatchTouch(target, "touchstart", [from]);
+  dispatchTouch(target, "touchmove", [to]);
+  dispatchTouch(target, "touchend", []);
+}
+
+async function openKeyboard(
+  visualViewport: FakeVisualViewport,
+  editor: HTMLElement,
+) {
+  act(() => {
+    editor.focus();
+  });
+  act(() => {
+    visualViewport.height = 500 - KEYBOARD_OPEN_MIN_SHRINK_PX;
+    visualViewport.dispatchEvent(new Event("resize"));
+  });
+  await flushScheduledViewportPass();
 }
 
 beforeEach(() => {
@@ -576,5 +621,135 @@ describe("useMobileVisualViewportHeight", () => {
           expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
         }),
     );
+  });
+  describe("swipe down to dismiss the keyboard", () => {
+    const keyboardTop = 500 - KEYBOARD_OPEN_MIN_SHRINK_PX;
+    const start = { x: 100, y: 200 };
+    const down = {
+      x: 104,
+      y: keyboardTop - KEYBOARD_SWIPE_DISMISS_EDGE_SLOP_PX,
+    };
+
+    it("dismisses the keyboard once a drag outside the editor reaches it", async () => {
+      const visualViewport = new FakeVisualViewport();
+      visualViewport.offsetTop = 0;
+      await withFakeVisualViewport(visualViewport, async () => {
+        render(<VisualViewportShell />);
+        const editor = screen.getByTestId("editor");
+        const transcript = screen.getByTestId("transcript");
+        await openKeyboard(visualViewport, editor);
+
+        dispatchTouch(transcript, "touchstart", [start]);
+        dispatchTouch(transcript, "touchmove", [
+          { x: 100, y: 200 + KEYBOARD_SWIPE_DISMISS_MIN_PX * 4 },
+        ]);
+        dispatchTouch(transcript, "touchmove", [{ x: 100, y: down.y - 1 }]);
+        expect(document.activeElement).toBe(editor);
+        dispatchTouch(transcript, "touchmove", [down]);
+        expect(document.activeElement).not.toBe(editor);
+      });
+    });
+
+    it("dismisses after the drag first scrolls up and then comes back down", async () => {
+      const visualViewport = new FakeVisualViewport();
+      visualViewport.offsetTop = 0;
+      await withFakeVisualViewport(visualViewport, async () => {
+        render(<VisualViewportShell />);
+        const editor = screen.getByTestId("editor");
+        const transcript = screen.getByTestId("transcript");
+        await openKeyboard(visualViewport, editor);
+
+        dispatchTouch(transcript, "touchstart", [start]);
+        dispatchTouch(transcript, "touchmove", [{ x: 100, y: 120 }]);
+        dispatchTouch(transcript, "touchmove", [{ x: 140, y: 200 }]);
+        dispatchTouch(transcript, "touchmove", [down]);
+
+        expect(document.activeElement).not.toBe(editor);
+      });
+    });
+
+    it("keeps the keyboard for gestures that do not reach it from outside the editor", async () => {
+      const visualViewport = new FakeVisualViewport();
+      visualViewport.offsetTop = 0;
+      await withFakeVisualViewport(visualViewport, async () => {
+        render(<VisualViewportShell />);
+        const editor = screen.getByTestId("editor");
+        const transcript = screen.getByTestId("transcript");
+        await openKeyboard(visualViewport, editor);
+
+        swipe(transcript, start, { x: 100, y: down.y - 20 });
+        swipe(transcript, start, {
+          x: 100,
+          y: 200 - KEYBOARD_SWIPE_DISMISS_MIN_PX,
+        });
+        swipe(transcript, start, {
+          x: 100 + KEYBOARD_SWIPE_DISMISS_MIN_PX * 3,
+          y: 200 + KEYBOARD_SWIPE_DISMISS_MIN_PX,
+        });
+        swipe(
+          transcript,
+          { x: 100, y: down.y - KEYBOARD_SWIPE_DISMISS_MIN_PX / 2 },
+          down,
+        );
+        swipe(editor, start, down);
+        swipe(screen.getByTestId("listbox-option"), start, down);
+
+        expect(document.activeElement).toBe(editor);
+      });
+    });
+
+    it("restores the full-height shell after the keyboard finishes closing behind a swipe", async () => {
+      const visualViewport = new FakeVisualViewport();
+      visualViewport.offsetTop = 0;
+      await withElementClientHeight(
+        document.body,
+        () => 500,
+        async () =>
+          withFakeVisualViewport(visualViewport, async () => {
+            render(<VisualViewportShell />);
+            const shell = screen.getByTestId("shell");
+            const transcript = screen.getByTestId("transcript");
+            await openKeyboard(visualViewport, screen.getByTestId("editor"));
+            expect(shell.style.height).toBe("420px");
+
+            dispatchTouch(transcript, "touchstart", [start]);
+            dispatchTouch(transcript, "touchmove", [down]);
+            act(() => {
+              visualViewport.height = 460;
+              visualViewport.dispatchEvent(new Event("resize"));
+            });
+            await flushScheduledViewportPass();
+            expect(shell.style.height).toBe("460px");
+
+            dispatchTouch(transcript, "touchend", []);
+            visualViewport.height = 500;
+
+            await waitFor(() => expect(shell.style.height).toBe(""), {
+              timeout:
+                Math.max(...KEYBOARD_SWIPE_DISMISS_SETTLE_DELAYS_MS) + 500,
+            });
+            expect(
+              document.body.style.getPropertyValue("--bb-shell-height"),
+            ).toBe("");
+          }),
+      );
+    });
+
+    it("ignores swipes while an editor is focused but the keyboard is not showing", async () => {
+      const visualViewport = new FakeVisualViewport();
+      visualViewport.offsetTop = 0;
+      await withFakeVisualViewport(visualViewport, async () => {
+        render(<VisualViewportShell />);
+        const editor = screen.getByTestId("editor");
+        act(() => {
+          editor.focus();
+        });
+        await flushScheduledViewportPass();
+
+        swipe(screen.getByTestId("transcript"), start, down);
+
+        expect(document.activeElement).toBe(editor);
+      });
+    });
   });
 });

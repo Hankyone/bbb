@@ -7,8 +7,10 @@ import {
   createManualRun,
   decodeAutomationRow,
   deleteAutomation,
+  dismissAutomationFailure,
   getAutomationForProject,
   listAllAutomations,
+  listFailingAutomations,
   listAutomationRuns,
   listAutomationsForProject,
   listAutomationsTargetingThread,
@@ -46,6 +48,8 @@ import {
   type AutomationResponse,
   type AutomationScriptWorkingDirectory,
   type AutomationsOverviewResponse,
+  type DismissAutomationInput,
+  type FailingAutomationsResponse,
   type ListAutomationsInput,
   type ResolvedCreateAutomationInput,
   type ResolvedAutomationRunsInput,
@@ -88,6 +92,8 @@ type ServiceApi = import("./run.js").ScriptRunApi & {
 
 export interface AutomationService {
   overview(): Promise<AutomationsOverviewResponse>;
+  failing(): FailingAutomationsResponse;
+  dismiss(input: DismissAutomationInput): { dismissed: boolean };
   list(input: ListAutomationsInput): AutomationReadResult[];
   get(input: {
     projectId: string;
@@ -648,6 +654,19 @@ export function createAutomationService(args: {
         });
       }
       return v.parse(automationsOverviewResponseSchema, { automations });
+    },
+
+    failing() {
+      return { automations: listFailingAutomations(db) };
+    },
+
+    dismiss(input) {
+      requireProjectAutomation(db, input);
+      const dismissed = dismissAutomationFailure(db, input);
+      if (dismissed) {
+        publishAutomationChange(bb, input.projectId, "automations-changed");
+      }
+      return { dismissed };
     },
 
     list(input) {

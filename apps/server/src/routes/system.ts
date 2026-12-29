@@ -19,12 +19,12 @@ import { isSignInRequired } from "../services/access/require-sign-in.js";
 import { turnSignInOffIfServerRoutesFlips } from "./access.js";
 import {
   getAppSettings,
-  listRunningThreads,
   getAppKeybindingOverrides,
   getExperiments,
   getStoredFaviconColor,
   getStoredThemeId,
   hasActiveThreadAttention,
+  listRunningThreads,
   setAppSettings,
   setAppKeybindingOverrides,
   setExperiments,
@@ -66,6 +66,16 @@ import type { ServerAppDeps, ServerRuntimeConfig } from "../types.js";
 import type { PluginService } from "../services/plugins/plugin-service.js";
 import { ApiError } from "../errors.js";
 import { readMultipartFormData } from "./multipart-form-data.js";
+import {
+  readPrivateBuildStatus,
+  readPrivateBuildSource,
+  privateBuildUpdatePrompt,
+  startPrivateBuildInstall,
+} from "../services/system/private-build.js";
+import {
+  readPrivateDesktopBuilds,
+  startPrivateDesktopBuildInstall,
+} from "../services/system/desktop-build.js";
 import {
   listSystemProviderInfos,
   resolveSystemExecutionOptions,
@@ -732,6 +742,58 @@ export function registerSystemRoutes(
       }),
     ),
   );
+
+  get(routes.privateBuild, async (context) =>
+    context.json({
+      ...readPrivateBuildStatus(deps.config.dataDir),
+      desktop: await readPrivateDesktopBuilds(deps),
+      runningThreadCount: listRunningThreads(deps.db).length,
+    }),
+  );
+
+  get(routes.privateBuildUpdateDraft, (context, query) => {
+    const source = readPrivateBuildSource(deps.config.dataDir);
+    if (source === null) {
+      throw new ApiError(
+        409,
+        "private_build_source_missing",
+        "Stage a private build to configure its update project.",
+      );
+    }
+    const project = requirePublicProject(deps.db, source.projectId);
+    return context.json({
+      projectId: project.id,
+      projectName: project.name,
+      version: query.version,
+      prompt: privateBuildUpdatePrompt(query.version, process.platform),
+    });
+  });
+
+  post(routes.installPrivateBuild, async (context, body) => {
+    assertAppUpdateAllowed(context);
+    if (body.hostId !== undefined) {
+      await startPrivateDesktopBuildInstall(deps, body.hostId).catch(
+        (error: unknown) => {
+          throw new ApiError(
+            409,
+            "private_build_not_ready",
+            error instanceof Error ? error.message : String(error),
+          );
+        },
+      );
+      return context.json({ started: true as const });
+    }
+    const status = readPrivateBuildStatus(deps.config.dataDir);
+    if (status.state !== "ready") {
+      throw new ApiError(
+        409,
+        "private_build_not_ready",
+        "No staged private build is ready to install",
+      );
+    }
+    await startPrivateBuildInstall(deps.config.dataDir, body.installId);
+    return context.json({ started: true as const });
+  });
 
   get(routes.appUpdate, async (context, query) =>
     context.json(

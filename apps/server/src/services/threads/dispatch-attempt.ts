@@ -280,6 +280,7 @@ export interface DispatchAttemptArgs {
   originPluginId: string | null;
   senderUserId: string | null;
   startedOnBehalfOf: StartedOnBehalfOf | null;
+  background: boolean;
   /** Execution defaults resolved by creation, which the thread row lacks. */
   executionDefaults?: Parameters<typeof buildExecutionOptions>[2];
   trigger: "auto-dispatch" | "user";
@@ -361,6 +362,7 @@ async function runOperationDispatch(
     senderUserId: args.senderUserId,
     thread: args.thread,
     trigger: args.trigger,
+    background: args.background,
     ...(source.beforeAppendInTransaction !== undefined
       ? { beforeAppendInTransaction: source.beforeAppendInTransaction }
       : {}),
@@ -502,6 +504,7 @@ async function runDispatchAttempt(
     payload: args.queuePayload,
     systemNotice,
     deliveryMode: run.deliveryMode,
+    background: args.background,
     executionInputSources,
     compactFirst: payload.compactFirst === true,
   };
@@ -699,6 +702,7 @@ async function runDispatchAttempt(
 
     if (firstDispatch && !serverPlaced) {
       admitted.value = await admitPendingThread(deps, {
+        background: args.background,
         author,
         claimed,
         originPluginId: args.originPluginId,
@@ -893,6 +897,7 @@ async function runDispatchAttempt(
       senderUserId: args.senderUserId,
       thread,
       trigger: args.trigger,
+      background: args.background,
       ...(systemNotice !== null ? { systemNotice } : {}),
       ...(args.retryOf !== undefined ? { retryOf: args.retryOf } : {}),
       beforeAppendInTransaction,
@@ -985,6 +990,7 @@ function consumeClaimedRows(
 }
 
 interface AdmitPendingThreadArgs {
+  background: boolean;
   author: DispatchAuthor;
   claimed: ClaimedQueuedThreadMessageRow[] | null;
   originPluginId: string | null;
@@ -1079,6 +1085,7 @@ async function admitPendingThread(
         const starting = getThread(tx, args.thread.id);
         if (starting === null) throw new PendingThreadAdmissionLost();
         const { messageSequence } = requestThreadProvision(deps, {
+          background: args.background,
           author: args.author,
           thread: starting,
           environmentIntent: startContext.environmentIntent,
@@ -1224,5 +1231,6 @@ export async function compactThreadContext(
     senderUserId,
     startedOnBehalfOf: null,
     trigger: "user",
+    background: false,
   });
 }

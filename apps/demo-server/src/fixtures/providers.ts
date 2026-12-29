@@ -41,6 +41,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     capabilities: {
       supportsThreadArchive: true,
       supportsThreadRename: true,
+      supportsCommandBackground: false,
       supportsServiceTier: true,
       supportsNativeUserQuestion: false,
       permissionModes: ["accept-edits", "auto", "full"],
@@ -64,6 +65,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     capabilities: {
       supportsThreadArchive: false,
       supportsThreadRename: false,
+      supportsCommandBackground: false,
       supportsServiceTier: false,
       supportsNativeUserQuestion: true,
       permissionModes: ["accept-edits", "auto", "full"],
@@ -80,6 +82,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     capabilities: {
       supportsThreadArchive: false,
       supportsThreadRename: false,
+      supportsCommandBackground: false,
       supportsServiceTier: false,
       supportsNativeUserQuestion: false,
       permissionModes: ["full"],

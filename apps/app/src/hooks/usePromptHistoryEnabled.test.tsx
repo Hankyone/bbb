@@ -1,57 +1,52 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { POINTER_COARSE_QUERY } from "@bb/shared-ui/hooks/use-pointer-coarse";
+import { afterEach, describe, expect, it } from "vitest";
 import {
-  resetKeyboardSeenForTests,
+  resetPromptHistoryRequestedForTests,
   usePromptHistoryEnabled,
 } from "./usePromptHistoryEnabled";
 
-function mockPointer(coarse: boolean) {
-  vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
-    matches: coarse && query === POINTER_COARSE_QUERY,
-    media: query,
-    onchange: null,
-    addListener: () => {},
-    removeListener: () => {},
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    dispatchEvent: () => false,
-  }));
-}
-
-function dispatchKeyDown(init: KeyboardEventInit) {
+function pressIn(text: string, init: KeyboardEventInit) {
+  const editor = document.createElement("div");
+  editor.setAttribute("contenteditable", "true");
+  editor.append(document.createElement("p"));
+  editor.firstElementChild!.textContent = text;
+  document.body.append(editor);
   act(() => {
-    window.dispatchEvent(new KeyboardEvent("keydown", init));
+    editor.firstElementChild!.dispatchEvent(
+      new KeyboardEvent("keydown", { bubbles: true, ...init }),
+    );
   });
+  editor.remove();
 }
 
 afterEach(() => {
   cleanup();
-  resetKeyboardSeenForTests();
-  vi.restoreAllMocks();
+  resetPromptHistoryRequestedForTests();
 });
 
 describe("usePromptHistoryEnabled", () => {
-  it("waits for a real keydown on coarse-pointer devices and ignores IME keys", () => {
-    mockPointer(true);
+  it("waits for ArrowUp in an empty editor", () => {
     const { result } = renderHook(() => usePromptHistoryEnabled());
+
+    pressIn("", { key: "a" });
+    pressIn("draft", { key: "ArrowUp" });
+    pressIn("", { key: "ArrowUp", isComposing: true });
+    act(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, key: "ArrowUp" }),
+      );
+    });
     expect(result.current).toBe(false);
 
-    dispatchKeyDown({ key: "a", isComposing: true });
-    expect(result.current).toBe(false);
-    dispatchKeyDown({ key: "Process", keyCode: 229 });
-    expect(result.current).toBe(false);
-
-    dispatchKeyDown({ key: "a" });
+    pressIn("", { key: "ArrowUp" });
     expect(result.current).toBe(true);
   });
 
-  it("remembers the keyboard for later mounts", () => {
-    mockPointer(true);
+  it("remembers the request for later mounts", () => {
     const first = renderHook(() => usePromptHistoryEnabled());
-    dispatchKeyDown({ key: "ArrowUp" });
+    pressIn("", { key: "ArrowUp" });
     expect(first.result.current).toBe(true);
     first.unmount();
 

@@ -1,17 +1,19 @@
 import {
   canHydrateRetainedEventOutputRowsWithinDataByteLimit,
-  findLastRootStoredTurnStarted,
   findStoredEventRow as findStoredEventRowRecord,
-  getTurnFinalAgentMessageEventRow,
   getLastStoredTurnRequestEvent,
   getLatestThreadErrorEventRow,
   hydrateRetainedEventOutputRows,
   listLatestTurnFinalAgentMessageEventRows,
   listStoredEventRows as listStoredEventRowRecords,
 } from "@bb/db";
-import type { DbConnection, StoredEventRow } from "@bb/db";
+import type { DbConnection, DbQueryConnection, StoredEventRow } from "@bb/db";
 import { toRecord } from "@bb/core-ui";
-import { buildThreadEventRow, parseStoredThreadEvent } from "@bb/domain";
+import {
+  buildThreadEventRow,
+  isSilentReply,
+  parseStoredThreadEvent,
+} from "@bb/domain";
 import { threadScope, turnScope } from "@bb/domain";
 import type {
   ThreadEvent,
@@ -20,6 +22,7 @@ import type {
   ThreadEventType,
 } from "@bb/domain";
 import { ApiError } from "../../errors.js";
+import type { ServerLogger } from "../../types.js";
 
 const THREAD_EVENT_RESPONSE_DATA_BYTE_LIMIT = 8 * 1024 * 1024;
 
@@ -101,6 +104,44 @@ export function parseStoredEvent(row: StoredEventRow): ThreadEvent {
   });
 }
 
+export interface StoredEventReaderDeps {
+  db: DbQueryConnection;
+  logger: Pick<ServerLogger, "warn">;
+}
+
+const reportedUnreadableEventIds = new Set<string>();
+
+export function readStoredEvent(
+  logger: StoredEventReaderDeps["logger"],
+  row: StoredEventRow,
+): ThreadEvent | null {
+  return readStored(logger, row, () => parseStoredEvent(row));
+}
+
+export function readStored<T>(
+  logger: StoredEventReaderDeps["logger"],
+  row: StoredEventRow,
+  read: () => T,
+): T | null {
+  try {
+    return read();
+  } catch (error) {
+    if (!reportedUnreadableEventIds.has(row.id)) {
+      reportedUnreadableEventIds.add(row.id);
+      logger.warn(
+        {
+          errorName: error instanceof Error ? error.name : typeof error,
+          eventType: row.type,
+          sequence: row.sequence,
+          threadId: row.threadId,
+        },
+        "Skipped a stored thread event that cannot be read",
+      );
+    }
+    return null;
+  }
+}
+
 function parseStoredEventRow(row: StoredEventRow): ThreadEventRow {
   return buildThreadEventRow({
     id: row.id,
@@ -165,38 +206,6 @@ export function findThreadEvent(
   return parseStoredEventRow(hydrated ?? row);
 }
 
-interface GetTurnFinalOutputArgs {
-  threadId: string;
-  turnId: string;
-}
-
-export function getTurnFinalOutput(
-  db: DbConnection,
-  args: GetTurnFinalOutputArgs,
-): string | null {
-  const row = getTurnFinalAgentMessageEventRow(db, args);
-  if (!row) return null;
-  const eventRow = parseStoredEventRow(row);
-  if (
-    eventRow.type === "item/completed" &&
-    eventRow.data.item.type === "agentMessage" &&
-    eventRow.data.item.text.trim().length > 0
-  ) {
-    return eventRow.data.item.text;
-  }
-  return null;
-}
-
-export function getLatestTurnFinalOutput(
-  db: DbConnection,
-  threadId: string,
-): string | null {
-  const turn = findLastRootStoredTurnStarted(db, { threadId });
-  return turn
-    ? getTurnFinalOutput(db, { threadId, turnId: turn.turnId })
-    : null;
-}
-
 interface ListLatestTurnFinalAgentRepliesArgs {
   limit: number;
   threadId: string;
@@ -209,14 +218,15 @@ export function listLatestTurnFinalAgentReplies(
   return listLatestTurnFinalAgentMessageEventRows(db, args).flatMap((row) => {
     const eventRow = parseStoredEventRow(row);
     return eventRow.type === "item/completed" &&
-      eventRow.data.item.type === "agentMessage"
+      eventRow.data.item.type === "agentMessage" &&
+      !isSilentReply(eventRow.data.item.text)
       ? [eventRow.data.item.text]
       : [];
   });
 }
 
 export function getLastThreadErrorMessage(
-  db: DbConnection,
+  { db, logger }: StoredEventReaderDeps & { db: DbConnection },
   threadId: string,
 ): string | null {
   const row = getLatestThreadErrorEventRow(db, {
@@ -224,13 +234,13 @@ export function getLastThreadErrorMessage(
     threadId,
   });
   if (!row) return null;
-  const eventRow = parseStoredEventRow(row);
-  switch (eventRow.type) {
+  const event = readStoredEvent(logger, row);
+  switch (event?.type) {
     case "system/error":
-      return eventRow.data.message;
+      return event.message;
     case "provider/error": {
-      const text = eventRow.data.detail ?? eventRow.data.message;
-      const info = eventRow.data.errorInfo;
+      const text = event.detail ?? event.message;
+      const info = event.errorInfo;
       if (info === undefined) return text;
       const facts = [
         info.category,

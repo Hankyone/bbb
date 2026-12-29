@@ -83,6 +83,8 @@ import {
   listStoredBufferedTextDeltaRowsByItems,
   listStoredClientTurnRequestIdsInRange,
   listStoredClientTurnRequestRowsByKeys,
+  listTurnInputAcceptedRows,
+  listTurnRootAgentMessageEventRows,
   listStoredConversationOutlineEventRows,
   listStoredDelegatingItemRowsByItemIds,
   listStoredEventRowMetadata,
@@ -1356,6 +1358,22 @@ export const EVENTS_COST_CASES: readonly QueryCostCase[] = [
     name: `${EVENTS}#getTurnFinalAgentMessageEventRow`,
     run: (db, fixture) =>
       getTurnFinalAgentMessageEventRow(db, {
+        threadId: fixture.threadId,
+        turnId: lastTurn(fixture).turnId,
+      }),
+  },
+  {
+    name: `${EVENTS}#listTurnRootAgentMessageEventRows`,
+    run: (db, fixture) =>
+      listTurnRootAgentMessageEventRows(db, {
+        threadId: fixture.threadId,
+        turnId: lastTurn(fixture).turnId,
+      }),
+  },
+  {
+    name: `${EVENTS}#listTurnInputAcceptedRows`,
+    run: (db, fixture) =>
+      listTurnInputAcceptedRows(db, {
         threadId: fixture.threadId,
         turnId: lastTurn(fixture).turnId,
       }),

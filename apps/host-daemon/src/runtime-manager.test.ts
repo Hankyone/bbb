@@ -136,6 +136,7 @@ function createFakeWorkspace(path: string, isGitRepo = true) {
       commitSha: "commit-1",
       commitSubject: "commit",
     })),
+    push: vi.fn(async () => ({ upstreamRef: "origin/main" })),
     setLocalStateFingerprint(value: GetLocalStateFingerprintResult) {
       localStateFingerprint = value;
     },
@@ -193,6 +194,7 @@ function createFakeRuntime() {
       providerCheckpointId: null,
     })),
     clearThreadGoal: vi.fn(async () => ({ cleared: true })),
+    backgroundThreadCommands: vi.fn(async () => ({ backgrounded: 0 })),
     stopBackgroundTask: vi.fn(async () => ({ stopped: true })),
     renameThread: vi.fn(async (_args: RenameThreadArgs) => undefined),
     archiveThread: vi.fn(async () => undefined),
@@ -258,6 +260,42 @@ function createProvisionWorkspaceMock(path: string) {
 }
 
 describe("RuntimeManager", () => {
+  it("releases only the requested idle session and waits for in-flight commands", async () => {
+    const runtime = createFakeRuntime();
+    const loaded = new Set(["thread-1", "thread-2"]);
+    runtime.hasThread = (threadId) => loaded.has(threadId);
+    const manager = new RuntimeManager({
+      createRuntime: () => runtime,
+      provisionWorkspace: createProvisionWorkspaceMock("/tmp/env-release"),
+    });
+    await manager.ensureEnvironment({
+      environmentId: "env-release",
+      workspacePath: "/tmp/env-release",
+    });
+    const releaseCommand = await manager.retainEnvironmentForThreadCommand(
+      "env-release",
+      "thread-1",
+    );
+    expect(await manager.releaseIdleThreadSession("thread-1")).toBe(false);
+    expect(runtime.reapIdleProviderSessions).not.toHaveBeenCalled();
+    releaseCommand();
+    expect(await manager.releaseIdleThreadSession("thread-1")).toBe(false);
+    runtime.reapIdleProviderSessions.mockImplementation(
+      async ({ threadIds }) => {
+        for (const threadId of threadIds ?? []) loaded.delete(threadId);
+        return { reapedSessions: [] };
+      },
+    );
+    expect(await manager.releaseIdleThreadSession("thread-1")).toBe(true);
+    expect(loaded).toEqual(new Set(["thread-2"]));
+    expect(runtime.reapIdleProviderSessions).toHaveBeenLastCalledWith({
+      threadIds: ["thread-1"],
+      idleForMs: 0,
+      nowMs: expect.any(Number),
+    });
+    expect(await manager.releaseIdleThreadSession("thread-1")).toBe(true);
+  });
+
   it("refreshes the workspace on the resident runtime entry", async () => {
     const plainWorkspace = createFakeWorkspace("/tmp/env-refresh", false);
     const gitWorkspace = createFakeWorkspace("/tmp/env-refresh");
@@ -1326,6 +1364,19 @@ describe("RuntimeManager", () => {
 
     await manager.shutdownAll();
     expect(secondRuntime.shutdown).toHaveBeenCalledOnce();
+  });
+
+  it("starts no provider maintenance runtime once the manager is shutting down", async () => {
+    const dataDir = await makeTempDir("bb-provider-maintenance-after-stop-");
+    const createRuntime = vi.fn(() => createFakeRuntime());
+    const manager = new RuntimeManager({ createRuntime });
+
+    await manager.shutdownAll();
+
+    await expect(
+      manager.withProviderMaintenanceRuntime({ dataDir }, async () => "late"),
+    ).rejects.toThrow("The host daemon is shutting down");
+    expect(createRuntime).not.toHaveBeenCalled();
   });
 
   it("shuts down a busy retired provider maintenance runtime when the manager shuts down", async () => {

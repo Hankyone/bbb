@@ -73,3 +73,32 @@ describe("composer popup registration", () => {
     ]);
   });
 });
+
+describe("composer placeholder registration", () => {
+  it("keeps a component placeholder and rejects anything else without dropping the customization", () => {
+    const placeholder = () => null;
+    const onRejected = vi.fn();
+    expect(
+      collectComposerCustomization(
+        { id: "recap", experimental_placeholder: placeholder },
+        new Set(),
+        onRejected,
+      )?.experimental_placeholder,
+    ).toBe(placeholder);
+    const run = vi.fn();
+    const broken = collectComposerCustomization(
+      {
+        id: "broken",
+        experimental_placeholder: "Ask anything",
+        plusMenu: [{ id: "open", label: "Open", run }],
+      },
+      new Set(),
+      onRejected,
+    );
+    expect(broken?.experimental_placeholder).toBeUndefined();
+    expect(broken?.plusMenu).toHaveLength(1);
+    expect(onRejected).toHaveBeenCalledWith(
+      expect.stringContaining("experimental_placeholder"),
+    );
+  });
+});

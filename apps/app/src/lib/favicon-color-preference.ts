@@ -174,15 +174,28 @@ function loadBaseImage(src: string): Promise<HTMLImageElement> {
 
 const STANDALONE_DISPLAY_MODE_QUERY = "(display-mode: standalone)";
 
-async function createFaviconHref({
+const renderedFaviconCache = new Map<string, Promise<string>>();
+
+function createFaviconHref(request: FaviconRenderRequest): Promise<string> {
+  if (request.badge === "none" && request.colorPreference === "default") {
+    return Promise.resolve(request.baseHref);
+  }
+  const key = `${request.badge}|${request.colorPreference}|${request.baseHref}`;
+  const cached = renderedFaviconCache.get(key);
+  if (cached) return cached;
+  const pending = renderFaviconHref(request);
+  renderedFaviconCache.set(key, pending);
+  pending.catch(() => {
+    renderedFaviconCache.delete(key);
+  });
+  return pending;
+}
+
+async function renderFaviconHref({
   badge,
   baseHref,
   colorPreference,
 }: FaviconRenderRequest): Promise<string> {
-  if (badge === "none" && colorPreference === "default") {
-    return baseHref;
-  }
-
   const image = await loadBaseImage(baseHref);
   const canvas = document.createElement("canvas");
   canvas.width = image.naturalWidth;
@@ -249,7 +262,7 @@ async function applyFaviconState(state: FaviconRenderState): Promise<void> {
   if (token !== applyToken) return;
   for (const { href, size } of links) {
     const link = getFaviconLink(size);
-    if (link) link.href = href;
+    if (link && link.getAttribute("href") !== href) link.href = href;
   }
 }
 

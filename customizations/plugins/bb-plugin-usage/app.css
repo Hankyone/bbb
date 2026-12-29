@@ -1,0 +1,43 @@
+.usage-home { padding: 0.25rem 0; }
+.usage-section-head { display:flex; align-items:center; justify-content:space-between; gap:0.5rem; margin-bottom:0.4rem; }
+.usage-section-head strong { font-size:0.78rem; font-weight:650; }
+.usage-legend { margin-left:auto; color:var(--subtle-foreground); font-size:var(--text-2xs); }
+.usage-updated { color:var(--subtle-foreground); font-size:var(--text-2xs); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.usage-unavailable { grid-column:2 / -1; color:var(--subtle-foreground); font-size:var(--text-2xs); }
+.usage-refresh { display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--border); background:var(--background); color:var(--foreground); border-radius:0.35rem; font:inherit; cursor:pointer; width:22px; height:22px; padding:0; font-size:0.78rem; line-height:1; }
+.usage-refresh:hover { background:var(--muted); }
+.usage-refresh-icon { display:inline-block; line-height:1; transform-origin:center; }
+.usage-refresh[data-loading="true"] .usage-refresh-icon { animation: usage-spin 800ms linear infinite; }
+.usage-updating { width:0.55rem; height:0.55rem; border:1.5px solid color-mix(in oklab,var(--muted-foreground) 45%,transparent); border-top-color:var(--foreground); border-radius:50%; animation: usage-spin 700ms linear infinite; }
+.usage-card[data-refreshing="true"] { opacity:0.86; }
+@keyframes usage-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .usage-refresh[data-loading="true"] .usage-refresh-icon, .usage-updating { animation: none; }
+}
+.usage-grid { display:grid; gap:0.35rem; }
+.usage-card { min-width:0; padding:0.28rem 0; border-top:1px solid var(--border); }
+.usage-card:first-child { border-top:0; padding-top:0; }
+.usage-card-head { display:flex; align-items:center; gap:0.3rem; margin-bottom:0.18rem; }
+.usage-provider-icon { display:block; width:0.875rem; height:0.875rem; flex:none; }
+.usage-card-head strong { font-size:0.72rem; font-weight:600; }
+.usage-eta { margin-left:auto; padding:0 0.28rem; height:1rem; border-radius:999px; background:color-mix(in oklab,var(--muted) 70%,transparent); color:var(--muted-foreground); font-size:0.58rem; font-variant-numeric:tabular-nums; line-height:1rem; letter-spacing:0.01em; }
+.usage-badge { padding:0 0.22rem; border-radius:999px; font-size:0.54rem; text-transform:uppercase; letter-spacing:0.03em; }
+.usage-badge-warn { background:color-mix(in srgb,var(--warning) 16%,transparent); color:var(--warning); }
+.usage-window { display:grid; grid-template-columns:4.6rem minmax(0,1fr) 1.7rem; align-items:center; gap:0.32rem; min-height:1.05rem; }
+.usage-k { overflow:hidden; color:var(--muted-foreground); font-size:0.6rem; line-height:1.1; text-overflow:ellipsis; white-space:nowrap; }
+.usage-window strong { font-size:0.62rem; font-weight:600; text-align:right; }
+.usage-reset-times { display:grid; grid-template-columns:auto minmax(0,1fr); gap:0.12rem 0.35rem; margin-top:0.22rem; font-size:var(--text-2xs); line-height:1.2; }
+.usage-reset-name { color:var(--muted-foreground); }
+.usage-reset-countdown,.usage-reset-unavailable { min-width:0; justify-self:end; color:var(--foreground); font-variant-numeric:tabular-nums; text-align:right; }
+.usage-reset-unavailable { color:var(--muted-foreground); }
+.usage-track { height:0.22rem; overflow:hidden; border-radius:999px; background:var(--muted); }
+.usage-track > span { display:block; height:100%; border-radius:inherit; background:var(--primary); }
+.usage-empty,.usage-loading { color:var(--muted-foreground); font-size:0.62rem; }
+.usage-error { color:var(--destructive); margin-bottom:0.4rem; font-size:0.68rem; }
+.usage-settings-copy { display:grid; gap:0.7rem; color:var(--muted-foreground); font-size:0.8rem; line-height:1.45; }
+.usage-settings-copy p { margin:0; }
+.usage-callout { display:grid; gap:0.18rem; border:1px solid var(--border); border-radius:0.6rem; padding:0.7rem; background:var(--card); }
+.usage-callout strong,.usage-callout span { color:var(--foreground); }
+.usage-callout code { font-size:0.72rem; }
+.usage-popover { position:fixed; z-index:80; width:min(280px,calc(100vw - 16px)); max-height:min(70vh,420px); overflow:auto; }
+.usage-popover-chrome { border:1px solid var(--border); border-radius:0.65rem; background:var(--popover,var(--card)); color:var(--popover-foreground,var(--card-foreground)); box-shadow:0 10px 28px color-mix(in oklab,black 28%,transparent); padding:0.5rem 0.55rem 0.45rem; }

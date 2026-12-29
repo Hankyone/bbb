@@ -9,8 +9,12 @@ import {
 } from "./ui/app-toast-runtime";
 import { APP_OVERLAY_LAYER } from "./ui/app-overlay-layers";
 
+const COMPACT_TOAST_SIDE_OFFSET =
+  "calc(max(env(safe-area-inset-left), env(safe-area-inset-right)) + 16px)";
 const COMPACT_TOAST_OFFSET: NonNullable<ToasterProps["offset"]> = {
   top: "calc(env(safe-area-inset-top) + var(--bb-app-chrome-row-height) + 16px)",
+  left: COMPACT_TOAST_SIDE_OFFSET,
+  right: COMPACT_TOAST_SIDE_OFFSET,
 };
 const DESKTOP_TOAST_OFFSET: NonNullable<ToasterProps["offset"]> = "32px";
 const COMPACT_TOAST_SWIPE_DIRECTIONS: NonNullable<

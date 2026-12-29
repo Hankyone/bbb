@@ -32,7 +32,10 @@ import {
 import { installGitDependencies } from "./git-plugin-dependencies.js";
 import { PluginInstallCancelledError } from "./install-cancellation.js";
 import { getPluginBuildToolchain } from "./build-toolchain.js";
-import { validatePluginArtifactMeta } from "./app-bundle.js";
+import {
+  isPrebuiltAppEntry,
+  validatePluginArtifactMeta,
+} from "./app-bundle.js";
 import type {
   InstalledPlugin,
   PluginSourceSelection,
@@ -546,7 +549,11 @@ export function createManagedPluginArtifacts(
           manifest,
           rootDir: args.rootDir,
           artifact: "app",
-        })
+        }) &&
+        !(await isPrebuiltAppEntry({
+          appEntry: manifest.appEntry,
+          rootDir: args.rootDir,
+        }))
       ) {
         let app: Awaited<ReturnType<typeof buildPluginApp>>;
         try {

@@ -26,13 +26,26 @@ describe("calculateContextWindowUsagePercent", () => {
     { usedTokens: 1234, modelContextWindow: 10000, expected: 12 },
     { usedTokens: 15000, modelContextWindow: 10000, expected: 100 },
     { usedTokens: 1000, modelContextWindow: 0, expected: 0 },
+    {
+      usedTokens: 250_000,
+      modelContextWindow: 1_000_000,
+      autoCompactAtTokens: 500_000,
+      expected: 50,
+    },
+    {
+      usedTokens: 1000,
+      modelContextWindow: 10000,
+      autoCompactAtTokens: 20000,
+      expected: 10,
+    },
   ])(
-    "reports $usedTokens of $modelContextWindow tokens as $expected%",
-    ({ usedTokens, modelContextWindow, expected }) => {
+    "reports $usedTokens of $modelContextWindow tokens (compacting at $autoCompactAtTokens) as $expected%",
+    ({ usedTokens, modelContextWindow, autoCompactAtTokens, expected }) => {
       expect(
         calculateContextWindowUsagePercent({
           usedTokens,
           modelContextWindow,
+          ...(autoCompactAtTokens === undefined ? {} : { autoCompactAtTokens }),
           estimated: false,
         }),
       ).toBe(expected);

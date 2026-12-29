@@ -10,6 +10,7 @@ import type {
 
 type Database = ReturnType<Client<typeof Storage>["sqlite"]>;
 type ListScope =
+  | { readonly kind: "active" }
   | Exclude<TerminalScope, { kind: "host_path" }>
   | {
       readonly kind: "host_path";
@@ -115,6 +116,8 @@ export function createTerminalStore(db: Database, now = Date.now) {
 
   function within(scope: ListScope): { where: string; values: unknown[] } {
     switch (scope.kind) {
+      case "active":
+        return { where: "status IN ('starting', 'running')", values: [] };
       case "thread":
         return { where: "thread_id = ?", values: [scope.threadId] };
       case "environment":

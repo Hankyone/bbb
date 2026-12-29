@@ -312,7 +312,10 @@ export function SidebarNavigationModelProvider({
         const found = lookup(itemId);
         if (!found || found.item.isDisabled) return;
         const { current, row, item } = found;
-        const content = getSidebarNavigationRowContent(row);
+        const content = getSidebarNavigationRowContent(
+          row,
+          item.badge?.subPath,
+        );
         const legacySplit =
           "openInSplit" in options && options.openInSplit === true;
         const requestedTarget =
@@ -362,6 +365,7 @@ export function SidebarNavigationModelProvider({
             const routePath = getPluginPanelRoutePath({
               pluginId: chrome.pluginId,
               path: chrome.path,
+              subPath: item.badge?.subPath,
             });
             if (target === "tab") {
               openInBrowserTab(routePath);

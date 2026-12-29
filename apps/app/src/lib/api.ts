@@ -1,7 +1,7 @@
 import { extractErrorMessage, toRecord } from "@bb/core-ui";
 import type { SystemVoiceTranscriptionResponse } from "@bb/server-contract";
 import { apiClient, toRelativeUrl } from "./api-server";
-import { appSurfaceRequestInit } from "./app-surface";
+import { fetchWithAppSurface } from "./app-surface";
 
 const HTML_DOCUMENT_PATTERN = /<!doctype html|<html[\s>]/i;
 
@@ -127,14 +127,11 @@ async function postMultipart<T>(
   }
   formData.set("file", file, file.name);
   return request<T>(
-    fetch(
-      toRelativeUrl(url),
-      appSurfaceRequestInit({
-        method: "POST",
-        body: formData,
-        signal,
-      }),
-    ),
+    fetchWithAppSurface(toRelativeUrl(url), {
+      method: "POST",
+      body: formData,
+      signal,
+    }),
   );
 }
 

@@ -1,5 +1,6 @@
 import * as v from "valibot";
 import type Database from "better-sqlite3";
+import { z } from "zod";
 import { createAutomationId, createAutomationRunId } from "./ids.js";
 import {
   automationExecutionSchema,
@@ -531,6 +532,51 @@ export function listAllAutomations(db: Db): AutomationRow[] {
   )
     .all()
     .map(requiredAutomationRow);
+}
+
+const failingAutomationRowSchema = z
+  .object({
+    id: z.string(),
+    projectId: z.string(),
+    name: z.string(),
+    runId: z.string(),
+  })
+  .strict();
+
+const LATEST_FAILED_RUN_ID = `(
+  SELECT id FROM automation_runs
+   WHERE automation_id = automations.id AND status = 'failed'
+   ORDER BY started_at DESC, id DESC
+   LIMIT 1
+)`;
+
+export function listFailingAutomations(
+  db: Db,
+): z.infer<typeof failingAutomationRowSchema>[] {
+  return statement(
+    db,
+    `SELECT id, project_id AS projectId, name, ${LATEST_FAILED_RUN_ID} AS runId
+       FROM automations
+       WHERE enabled = 1 AND last_run_status = 'failed'
+         AND last_error IS NOT NULL AND runId IS NOT NULL
+       ORDER BY id`,
+  )
+    .all()
+    .map((row) => failingAutomationRowSchema.parse(row));
+}
+
+export function dismissAutomationFailure(
+  db: Db,
+  args: { projectId: string; automationId: string; runId: string },
+): boolean {
+  const updated = statement(
+    db,
+    `UPDATE automations SET last_error = NULL, updated_at = @now
+      WHERE id = @automationId AND project_id = @projectId
+        AND last_run_status = 'failed' AND last_error IS NOT NULL
+        AND ${LATEST_FAILED_RUN_ID} = @runId`,
+  ).run({ ...args, now: Date.now() });
+  return updated.changes > 0;
 }
 
 export function updateAutomation(

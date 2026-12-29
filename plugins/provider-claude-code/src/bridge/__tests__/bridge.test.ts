@@ -10,6 +10,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import http, { type ServerResponse } from "node:http";
 import {
   afterAll,
   afterEach,
@@ -51,7 +52,7 @@ vi.mock("@anthropic-ai/claude-agent-sdk", () => ({
 }));
 
 import { handleLine } from "../bridge.js";
-import { buildSessionOptions } from "../session-options.js";
+import { BB_SKILL_OVERRIDES, buildSessionOptions } from "../session-options.js";
 import {
   type ClaudePermissionMode,
   type ClaudeUserQuestionInput,
@@ -99,6 +100,7 @@ interface CanUseToolPolicyCase {
 }
 
 interface ControlledClaudeQuery {
+  backgroundTasks: ReturnType<typeof vi.fn>;
   mcpServerStatus: ReturnType<typeof vi.fn>;
   getContextUsage: ReturnType<typeof vi.fn>;
   applyFlagSettings: ReturnType<typeof vi.fn>;
@@ -312,6 +314,7 @@ function createControlledClaudeQuery(): ControlledClaudeQuery {
   };
   return {
     applyFlagSettings: vi.fn().mockResolvedValue(undefined),
+    backgroundTasks: vi.fn().mockResolvedValue(true),
     close: vi.fn(() => {
       pushResult({ value: undefined, done: true });
     }),
@@ -774,6 +777,81 @@ describe("bridge", () => {
       rmSync(tempDir, { recursive: true, force: true });
     }
   });
+
+  it.each([204, 503])(
+    "waits for the pool compaction acknowledgement and continues on failure (%s)",
+    async (status) => {
+      let reply: ServerResponse | undefined;
+      let receivedBody = "";
+      const server = http.createServer((request, response) => {
+        expect(request.url).toBe("/pool/session/compacted");
+        expect(request.headers["x-bb-account-pool-token"]).toBe("pool-token");
+        request.setEncoding("utf8");
+        request.on("data", (chunk: string) => {
+          receivedBody += chunk;
+        });
+        request.on("end", () => {
+          reply = response;
+        });
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, "127.0.0.1", resolve),
+      );
+      const address = server.address();
+      if (address === null || typeof address === "string")
+        throw new Error("Missing server address");
+      const bridge = createBridgeJsonRpcTestHarness(handleLine);
+      const query = createControlledClaudeQuery();
+      queryMock.mockReturnValue(query);
+      const threadId = `thread-pool-compaction-${status}`;
+      try {
+        bridge.sendRequest(1, "thread/start", {
+          cwd: "/tmp/worktree",
+          instructionMode: "append",
+          threadId,
+          options: {
+            ...canonicalOptions(),
+            envVars: {
+              BB_ACCOUNT_POOL_PARENT_URL: `http://127.0.0.1:${address.port}/pool`,
+              BB_ACCOUNT_POOL_PARENT_TOKEN: "pool-token",
+            },
+          },
+        });
+        await bridge.waitForResponse(1);
+        const hook = getLatestQueryOptions().hooks?.PostCompact?.[0]?.hooks[0];
+        if (!hook) throw new Error("Missing PostCompact callback");
+        let completed = false;
+        const result = hook(
+          {
+            hook_event_name: "PostCompact",
+            session_id: "provider-session",
+            cwd: "/tmp/worktree",
+            transcript_path: "/tmp/transcript",
+            trigger: "auto",
+            compact_summary: "private conversation summary",
+          },
+          undefined,
+          { signal: new AbortController().signal },
+        ).then((value) => {
+          completed = true;
+          return value;
+        });
+        await vi.waitFor(() => expect(reply).toBeDefined());
+        expect(completed).toBe(false);
+        expect(JSON.parse(receivedBody)).toEqual({
+          sessionId: "provider-session",
+        });
+        reply?.writeHead(status);
+        reply?.end();
+        await expect(result).resolves.toEqual({});
+      } finally {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await stopBridgeThread({ bridge, queries: [query], threadId });
+        bridge.restore();
+      }
+    },
+  );
 
   it.each([
     [200_000, false],
@@ -1898,6 +1976,7 @@ describe("bridge", () => {
       enableWorkflows: true,
       ultracode: true,
       fastMode: false,
+      skillOverrides: BB_SKILL_OVERRIDES,
     });
   });
 
@@ -1926,6 +2005,7 @@ describe("bridge", () => {
       enableWorkflows: true,
       ultracode: false,
       fastMode: false,
+      skillOverrides: BB_SKILL_OVERRIDES,
     });
   });
 
@@ -1974,6 +2054,7 @@ describe("bridge", () => {
       enableWorkflows: false,
       ultracode: false,
       fastMode: false,
+      skillOverrides: BB_SKILL_OVERRIDES,
     });
   });
 
@@ -2000,6 +2081,7 @@ describe("bridge", () => {
       enableWorkflows: false,
       ultracode: false,
       fastMode: false,
+      skillOverrides: BB_SKILL_OVERRIDES,
     });
   });
 
@@ -7855,6 +7937,98 @@ describe("canonical model context-window hint", () => {
       });
     } finally {
       queries[0]?.finish();
+      bridge.restore();
+    }
+  });
+});
+
+describe("running command backgrounding", () => {
+  function foregroundCommandStarted(args: {
+    threadId: string;
+    taskId: string;
+    toolUseId: string;
+  }): SDKMessage {
+    return {
+      type: "system",
+      subtype: "task_started",
+      task_id: args.taskId,
+      tool_use_id: args.toolUseId,
+      description: "pnpm build",
+      task_type: "local_bash",
+      is_backgrounded: false,
+      uuid: "00000000-0000-4000-8000-0000000000b1",
+      session_id: args.threadId,
+    };
+  }
+
+  it("moves the running command to the background when a message arrives, and on request", async () => {
+    const bridge = createBridgeJsonRpcTestHarness(handleLine);
+    const queries: ControlledClaudeQuery[] = [];
+    queryMock.mockImplementation(() => {
+      const query = createControlledClaudeQuery();
+      queries.push(query);
+      return query;
+    });
+
+    try {
+      const threadId = "thread-background-steer";
+      await startBridgeThread({ bridge, threadId });
+      const call = getLatestQueryCall();
+      bridge.sendRequest(
+        2,
+        "turn/start",
+        canonicalTurnParams({
+          threadId,
+          input: [{ type: "text", text: "build it", mentions: [] }],
+        }),
+      );
+      await readNextPrompt(call);
+      await bridge.waitForResponse(2);
+      const query = queries[0];
+      if (!query) {
+        throw new Error("Expected live Claude query");
+      }
+      query.emit(
+        createAssistantToolUseMessage({
+          parentToolUseId: null,
+          toolInput: { command: "pnpm build" },
+          toolName: "Bash",
+          toolUseId: "toolu_build",
+        }),
+      );
+      query.emit(
+        foregroundCommandStarted({
+          threadId,
+          taskId: "bbuild",
+          toolUseId: "toolu_build",
+        }),
+      );
+      await bridge.flushWork();
+
+      bridge.sendRequest(
+        3,
+        "turn/steer",
+        canonicalTurnParams({
+          threadId,
+          expectedTurnId: "turn-1",
+          input: [{ type: "text", text: "what is 2+2?", mentions: [] }],
+        }),
+      );
+      expect(await readNextPromptText(call)).toBe("what is 2+2?");
+      await bridge.waitForResponse(3);
+      expect(query.backgroundTasks).toHaveBeenCalledWith("toolu_build");
+
+      bridge.sendRequest(4, "thread/commands/background", {
+        threadId,
+        providerThreadId: threadId,
+      });
+      await expect(bridge.waitForResponse(4)).resolves.toMatchObject({
+        result: { backgrounded: 1 },
+      });
+      expect(query.backgroundTasks).toHaveBeenCalledTimes(2);
+
+      await stopBridgeThread({ bridge, queries, threadId });
+    } finally {
       bridge.restore();
     }
   });

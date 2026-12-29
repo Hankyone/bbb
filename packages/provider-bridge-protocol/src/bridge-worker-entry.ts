@@ -2,6 +2,7 @@ import { rmSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createPluginProcessTempDir } from "@bb/process-utils";
+import { enableArtifactCompileCache } from "@bb/process-utils/compile-cache";
 import { readBoundedLines } from "./bridge-kit/bounded-line-reader.js";
 import {
   createRecordingLineSplitter,
@@ -69,6 +70,7 @@ if (recorder !== null) {
 
 let entry: ProviderBridgeEntry;
 try {
+  enableArtifactCompileCache(bridgeModulePath);
   const imported: unknown = await import(pathToFileURL(bridgeModulePath).href);
   const parsed = parseProviderBridgeEntry(
     typeof imported === "object" && imported !== null

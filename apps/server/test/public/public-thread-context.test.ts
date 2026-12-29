@@ -82,6 +82,7 @@ describe("recorded thread context API", () => {
         usage: {
           usedTokens: 100,
           modelContextWindow: 1_000,
+          autoCompactAtTokens: 900,
           estimated: true,
           snapshot,
         },
@@ -110,6 +111,7 @@ describe("recorded thread context API", () => {
         usage: {
           usedTokens: 150,
           modelContextWindow: 1_000,
+          autoCompactAtTokens: 900,
           estimated: true,
           snapshot,
         },

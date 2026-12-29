@@ -1,6 +1,9 @@
 import type { CompletedTurnDisplay } from "@bb/domain";
 import type { TimelineTurnRow } from "@bb/server-contract";
-import { groupCompletedTurnMessages } from "./completed-turn-grouping.js";
+import {
+  findSteersReadAfterInFlightReplies,
+  groupCompletedTurnMessages,
+} from "./completed-turn-grouping.js";
 import type {
   EventProjection,
   EventProjectionMessage,
@@ -10,6 +13,7 @@ import type {
 interface TimelineMessagePlan {
   kind: "message";
   message: EventProjectionMessage;
+  sortSeq: number;
 }
 
 interface TimelineSummaryPlan {
@@ -21,10 +25,36 @@ interface TimelineSummaryPlan {
 export type TimelineRowPlan = TimelineMessagePlan | TimelineSummaryPlan;
 
 function messagePlan(message: EventProjectionMessage): TimelineMessagePlan {
-  return { kind: "message", message };
+  return { kind: "message", message, sortSeq: message.sourceSeqStart };
+}
+
+export function steerSortSequences(
+  messages: readonly EventProjectionMessage[],
+): ReadonlyMap<string, number> {
+  return new Map(
+    findSteersReadAfterInFlightReplies(messages).map(({ steer, reply }) => [
+      steer.id,
+      reply.sourceSeqStart + 0.5,
+    ]),
+  );
 }
 
 export function planTurn(
+  turn: EventProjectionTurn,
+  completedTurnDisplay: CompletedTurnDisplay,
+  rowIdPrefix: string,
+): TimelineRowPlan[] {
+  const sortSeqBySteerId = steerSortSequences(turn.messages ?? []);
+  return planTurnRows(turn, completedTurnDisplay, rowIdPrefix).map((item) => {
+    const sortSeq =
+      item.kind === "message"
+        ? sortSeqBySteerId.get(item.message.id)
+        : undefined;
+    return sortSeq === undefined ? item : { ...item, sortSeq };
+  });
+}
+
+function planTurnRows(
   turn: EventProjectionTurn,
   completedTurnDisplay: CompletedTurnDisplay,
   rowIdPrefix: string,

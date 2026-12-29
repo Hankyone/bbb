@@ -2,8 +2,10 @@ import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { promisify } from "node:util";
+import { spawn } from "node-pty";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  disposeNodePty,
   ensureNodePtySpawnHelpersExecutableInPackage,
   nodePtyPlatformOptions,
 } from "./terminal-manager.js";
@@ -224,5 +226,33 @@ describe.runIf(process.platform === "win32")(
 
       expect(result).toMatchObject({ stderr: "", stdout: "remaining=0" });
     }, 70_000);
+  },
+);
+
+describe.runIf(process.platform === "win32")(
+  "Windows terminal output workers",
+  () => {
+    const countWorkerPorts = () =>
+      process
+        .getActiveResourcesInfo()
+        .filter((resource) => resource === "MessagePort").length;
+
+    it("stops a closed terminal's output worker", async () => {
+      const before = countWorkerPorts();
+      const pty = spawn("cmd.exe", ["/d", "/c", "exit 0"], {
+        cols: 80,
+        rows: 24,
+        ...nodePtyPlatformOptions(process.platform),
+      });
+      pty.onData(() => {});
+      await new Promise<void>((resolve) => pty.onExit(() => resolve()));
+      expect(countWorkerPorts()).toBeGreaterThan(before);
+
+      disposeNodePty(pty);
+
+      await vi.waitFor(() => expect(countWorkerPorts()).toBe(before), {
+        timeout: 10_000,
+      });
+    }, 20_000);
   },
 );

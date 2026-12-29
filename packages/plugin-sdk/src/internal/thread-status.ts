@@ -57,7 +57,6 @@ interface IndicatorFlags {
   runtime: boolean;
   workflow: boolean;
   backgroundAgent: boolean;
-  backgroundCommand: boolean;
   planMode: boolean;
 }
 
@@ -93,7 +92,6 @@ function addThreadFlags(
   flags.runtime ||= RUNNING_RUNTIME_STATUSES[thread.runtimeStatus];
   flags.workflow ||= thread.activity.workflows > 0;
   flags.backgroundAgent ||= thread.activity.backgroundAgents > 0;
-  flags.backgroundCommand ||= thread.activity.backgroundCommands > 0;
   flags.planMode ||= thread.activity.planMode > 0;
 }
 
@@ -112,7 +110,6 @@ function resolveIndicator(
   if (queuedWork === "failed") return "queued-failed";
   if (flags.unreadSuccess) return "unread-success";
   if (flags.backgroundAgent) return "background-agent";
-  if (flags.backgroundCommand) return "background-command";
   if (queuedWork === "waiting") return "queued-waiting";
   if (hasUnsubmittedDraft) return "draft";
   return "none";
@@ -131,17 +128,12 @@ export function experimental_resolveThreadStatus({
     runtime: false,
     workflow: false,
     backgroundAgent: false,
-    backgroundCommand: false,
     planMode: false,
   };
   if (thread !== null) addThreadFlags(flags, thread);
   for (const hiddenThread of hiddenThreads) addThreadFlags(flags, hiddenThread);
   const isThreadWorking =
-    flags.runtime ||
-    flags.workflow ||
-    flags.backgroundAgent ||
-    flags.backgroundCommand ||
-    flags.planMode;
+    flags.runtime || flags.workflow || flags.backgroundAgent || flags.planMode;
   const indicator = resolveIndicator(
     flags,
     thread?.queuedWork ?? "none",

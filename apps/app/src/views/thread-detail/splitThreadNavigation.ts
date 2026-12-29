@@ -11,6 +11,7 @@ import {
   setFocus,
   splitPane,
 } from "@/lib/split-layout";
+import { isRetiredPluginPanel } from "@/lib/retired-plugin-panels";
 import { decideThreadDrop, type SplitZone } from "@/lib/split-drag";
 import type { PaneContent, SplitLayout } from "@/lib/split-layout";
 import { matchPath } from "react-router-dom";
@@ -121,10 +122,14 @@ export function paneContentForPathname(
   }
   const panel = matchPath(PLUGIN_PANEL_ROUTE_PATH, pathname);
   if (panel?.params.pluginId && panel.params.panelPath) {
-    return {
-      kind: "plugin-panel",
+    const target = {
       pluginId: decodePluginRouteParam(panel.params.pluginId),
       panelPath: decodePluginRouteParam(panel.params.panelPath),
+    };
+    if (isRetiredPluginPanel(target)) return null;
+    return {
+      kind: "plugin-panel",
+      ...target,
       subPath: panel.params["*"] ?? "",
       ...(search ? { search } : {}),
     };

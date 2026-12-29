@@ -21,7 +21,7 @@ import {
   init as initModuleLexer,
   parse as parseModule,
 } from "es-module-lexer/minimal";
-import { renameIntoPlace } from "./rename-into-place.js";
+import { renameIntoPlace } from "@bb/process-utils";
 import {
   isPluginSdkImportProvided,
   PLUGIN_SDK_ROOT_FILTER,

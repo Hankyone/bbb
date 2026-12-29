@@ -35,6 +35,11 @@ export function registerContextCommand(
           console.log(
             `${usage.estimated ? "Estimated context" : "Context window"}: ${count(usage.usedTokens)} / ${count(usage.modelContextWindow)} tokens`,
           );
+          if (usage.autoCompactAtTokens !== undefined) {
+            console.log(
+              `Auto-compacts at: ${count(usage.autoCompactAtTokens)} tokens`,
+            );
+          }
           if (usage.cost) {
             console.log(
               `Session cost: ${usage.cost.amount} ${usage.cost.currency}`,

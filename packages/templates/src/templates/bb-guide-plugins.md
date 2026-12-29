@@ -240,6 +240,15 @@ Each bundled plugin documents its commands and behavior in its own skill.
   reusable Modal cloud machines. `bb modal account inspect`,
   `bb machine create --provider modal-sandbox`, and `bb modal image|sandbox`;
   see the `modal-sandboxes` skill.
+- Usage (private build): sidebar bars of remaining provider allowance, with
+  “Resets in” countdowns and a bolt that fills when pooled Claude used a
+  backup account. `bb usage [--refresh | --routing] [--json]` and
+  `bb plugin config usage set claudeSubscription "No subscription"`; see the
+  `usage-meter` skill.
+- T3 Sidebar (private build): synced All or Always on filter, shelf visibility,
+  and thread nesting; the selected project is kept per device.
+  `bb t3-sidebar preferences '{"key":"activityFilter","value":"always-on"}'`;
+  see the `t3-sidebar` skill.
 - Tailscale (official, `bb plugin install tailscale`): reach this bb at
   `https://<machine>.<tailnet>.ts.net` through Tailscale Serve, set up in one
   click, and offer that address as the `tailscale` machine access provider.

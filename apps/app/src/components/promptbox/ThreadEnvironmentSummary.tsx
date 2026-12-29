@@ -14,6 +14,7 @@ import { cn } from "@bb/shared-ui/lib/utils";
 import { CHROME_SUBTLE_ICON_BUTTON_FOREGROUND_CLASS } from "@bb/shared-ui/chrome-style-tokens";
 import type { WorkspaceCheckoutDisplay } from "@bb/shared-ui/lib/workspace-checkout-display";
 import {
+  MachineIcon,
   MachineLabel,
   type MachineLabelHost,
 } from "@/components/machines/MachineLabel";
@@ -26,10 +27,14 @@ const CHECKOUT_CHIP_BUTTON_CLASS_NAME = `${CHECKOUT_CHIP_BASE_CLASS_NAME} cursor
 export function ThreadDetailsButton({
   icon,
   label,
+  host,
+  machineProvider,
   onOpenDetails,
 }: {
   icon: IconName;
   label: string;
+  host?: MachineLabelHost;
+  machineProvider?: MachineProviderPresentation | null;
   onOpenDetails: () => void;
 }) {
   return (
@@ -37,7 +42,7 @@ export function ThreadDetailsButton({
       type="button"
       variant="ghost"
       size="sm"
-      aria-label={`Thread details: ${label}`}
+      aria-label={`Thread details: ${host ? `${host.name}, ` : ""}${label}`}
       onClick={onOpenDetails}
       className={cn(
         OPTION_BASE_CLASS_NAME,
@@ -46,7 +51,18 @@ export function ThreadDetailsButton({
         "h-6 max-md:pointer-coarse:h-11 max-md:pointer-coarse:px-2",
       )}
     >
-      <Icon name={icon} className="size-3.5 shrink-0" aria-hidden />
+      {host ? (
+        <>
+          <MachineIcon host={host} machineProvider={machineProvider} />
+          <Icon
+            name="ChevronRight"
+            className="size-3 shrink-0 opacity-60"
+            aria-hidden
+          />
+        </>
+      ) : (
+        <Icon name={icon} className="size-3.5 shrink-0" aria-hidden />
+      )}
       <span className="min-w-0 truncate">{label}</span>
     </Button>
   );

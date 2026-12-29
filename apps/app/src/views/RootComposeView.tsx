@@ -182,6 +182,7 @@ import {
 } from "./thread-detail/PaneContext";
 import { usePluginDetailTabOpener } from "@/components/plugin/plugin-detail-navigation";
 import { RootComposePanelCommandHandlers } from "./RootComposePanelCommandHandlers";
+import { readPrivateUpdateDraftTarget } from "@/lib/private-update-draft";
 import {
   ROOT_COMPOSE_FIXED_PANEL_STATE_ID,
   RootComposePanelTabContent,
@@ -426,6 +427,9 @@ export function RootComposeView() {
   const { navigateInPane } = usePaneContext();
   const [rootComposeProjectId, setRootComposeProjectId] =
     useRootComposeProjectId();
+  const location = useLocation();
+  const privateUpdateTarget = readPrivateUpdateDraftTarget(location.search);
+  const updateProjectId = privateUpdateTarget?.projectId;
   const createThread = useCreateThread();
   const [placement, setPlacement] = useRootComposePlacement();
   const [lastCreatedThreadId, setLastCreatedThreadId] = useState<string | null>(
@@ -433,6 +437,11 @@ export function RootComposeView() {
   );
   const [navigateToThreadAfterCreate] =
     useNavigateToThreadAfterCreatePreference();
+
+  useEffect(() => {
+    if (updateProjectId === undefined) return;
+    setRootComposeProjectId(updateProjectId);
+  }, [updateProjectId, setRootComposeProjectId]);
 
   const handleSubmit = useCallback(
     async (request: NewThreadRequest) => {
@@ -459,9 +468,18 @@ export function RootComposeView() {
 
   return (
     <NewThreadComposer
+      key={
+        privateUpdateTarget === null
+          ? "new-thread"
+          : `${privateUpdateTarget.projectId}:${privateUpdateTarget.version}`
+      }
       projectId={rootComposeProjectId}
       onProjectChange={setRootComposeProjectId}
-      draftStorage={{ kind: "new-thread" }}
+      draftStorage={
+        privateUpdateTarget === null
+          ? { kind: "new-thread" }
+          : { kind: "private-update", ...privateUpdateTarget }
+      }
       selectionScope="new-thread"
       preferReadyProviderWhenUnset
       onSubmit={handleSubmit}
@@ -914,6 +932,7 @@ function RootComposeSurface({
     environmentId: rootPanelEnvironmentId,
     fileOwnerThreadId: rootPanelThreadId,
     onCloseLastTab: secondaryPanelDrawerVisibility.closeDrawer,
+    onCloseLastContentTab: secondaryPanelDrawerVisibility.closeContentDrawer,
     preserveWorkspaceTabsAcrossContexts: true,
     projectHostId: rootProjectHostId,
     projectId: surfaceProjectId,
@@ -1233,6 +1252,7 @@ function RootComposeSurface({
     tabsCarryTarget: false,
     reveal: openCompactDrawer,
     onCloseLastTab: secondaryPanelDrawerVisibility.closeDrawer,
+    onCloseLastContentTab: secondaryPanelDrawerVisibility.closeContentDrawer,
   });
   const appNavigationCapabilities = useMemo(
     () => ({

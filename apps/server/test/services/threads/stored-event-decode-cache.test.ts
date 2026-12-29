@@ -180,7 +180,7 @@ describe("stored event decode cache", () => {
   });
 
   it("evicts to nine tenths of the cap at once, so the next inserts evict nothing", () => {
-    const rowChars = 20_000;
+    const rowChars = STORED_EVENT_DECODE_CACHE_MAX_DATA_CHARS / 800;
     const rows = Array.from(
       {
         length:

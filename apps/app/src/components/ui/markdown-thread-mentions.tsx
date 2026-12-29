@@ -49,6 +49,10 @@ const MENTION_SOURCE = [
 const PROSE_MENTION_PATTERN = new RegExp(MENTION_SOURCE, "gu");
 const INLINE_MENTION_PATTERN = new RegExp(`^(?:${MENTION_SOURCE})$`, "u");
 const RAW_THREAD_ID_PATTERN = new RegExp(RAW_THREAD_ID_PATTERN_SOURCE, "gu");
+const THREAD_LINK_URL_PATTERN = new RegExp(
+  `^(?:@?thread:|bb://thread/)(${RAW_THREAD_ID_PATTERN_SOURCE})(?:#msg=(${MESSAGE_SEQUENCE_SOURCE}))?$`,
+  "u",
+);
 const CHARACTER_REFERENCE_PATTERN = /&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);/iu;
 
 const THREAD_MENTION_HAST_NAME = "bb-thread-mention";
@@ -368,6 +372,30 @@ export function remarkThreadMentions() {
     ) {
       return;
     }
+    visit(tree, "link", (node, index, parent: Parent | undefined) => {
+      const match = THREAD_LINK_URL_PATTERN.exec(node.url);
+      const threadId = match?.[1];
+      if (
+        parent === undefined ||
+        index === undefined ||
+        threadId === undefined
+      ) {
+        return;
+      }
+      const messageSeq = match?.[2] ?? null;
+      parent.children.splice(
+        index,
+        1,
+        threadMentionNode({
+          source: `${THREAD_MENTION_PREFIX}:${threadId}${messageSeq === null ? "" : `#msg=${messageSeq}`}`,
+          threadId,
+          messageSeq,
+          rawThreadId: false,
+          rawThreadInlineCode: false,
+        }),
+      );
+      return index + 1;
+    });
     const authoredMarkdownLinkNodes = collectAuthoredMarkdownLinkNodes(tree);
     const phrasingTextContexts = collectPhrasingTextContexts(tree);
     visit(

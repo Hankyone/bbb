@@ -494,7 +494,7 @@
       "PluginFrontend"
     ],
     "src/components/ui/use-horizontal-dismiss-drag.ts": ["boot"],
-    "src/components/sidebar/SidebarUpdatesBadge.tsx": [
+    "src/components/sidebar/SidebarUpdatesMenu.tsx": [
       "boot",
       "ThreadPage",
       "NewThreadPage",

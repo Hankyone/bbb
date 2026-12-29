@@ -4,11 +4,19 @@ import { ThreadWrites, type MessageSent } from "@get-bb/plugin/tables";
 import { Threads } from "@get-bb/plugin";
 import { fakeService, startPlugin } from "@get-bb/plugin/testing";
 import { testDatabase } from "@get-bb/plugin/testing/tables";
+import { integer, sqliteTable, text as column } from "drizzle-orm/sqlite-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import plugin from "./server.js";
 import { MAX_ENTRY_BYTES } from "./store.js";
 import { entries } from "./table.js";
 
+const events = sqliteTable("events", {
+  id: column("id").primaryKey(),
+  threadId: column("thread_id").notNull(),
+  sequence: integer("sequence").notNull(),
+  type: column("type").notNull(),
+  data: column("data").notNull(),
+});
 const text = (value: string): PromptInput => ({
   type: "text",
   text: value,
@@ -206,6 +214,41 @@ describe("what it shows", () => {
       .run();
     expect(texts(await history.ofThread("thr_1"))).toEqual(["good"]);
     expect(texts((await history.list()).entries)).toEqual(["good"]);
+  });
+
+  it("keeps no second copy of a message that its event holds, and still reads it", async () => {
+    const { database, history, send } = await setup();
+    const event = (id: string, sequence: number, input: PromptInput[]) =>
+      database.db
+        .insert(events)
+        .values({
+          id,
+          sequence,
+          threadId: "thr_1",
+          type: "client/turn/requested",
+          data: JSON.stringify({ input }),
+        })
+        .run();
+    const hidden = { ...text("hidden"), visibility: "agent-only" as const };
+    const long = text("x".repeat(MAX_ENTRY_BYTES));
+    event("e1", 1, [hidden, text("same")]);
+    event("e2", 2, [text("changed later")]);
+    event("e3", 3, [long]);
+    await send([hidden, text("same")]);
+    await send("as sent");
+    await send([long]);
+
+    const stored = database.db.select().from(entries).all();
+    expect(stored.map(({ input }) => input)).toEqual([
+      "",
+      JSON.stringify([text("as sent")]),
+      "",
+    ]);
+    expect(texts(await history.ofThread("thr_1"))).toEqual(["as sent", "same"]);
+    expect(texts((await history.list()).entries)).toEqual(["as sent", "same"]);
+
+    database.db.delete(events).run();
+    expect(texts(await history.ofThread("thr_1"))).toEqual(["as sent"]);
   });
 
   it("goes through everything one page at a time", async () => {

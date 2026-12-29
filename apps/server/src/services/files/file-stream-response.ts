@@ -2,6 +2,8 @@ import { ApiError } from "../../errors.js";
 import { requestMatchesEntityTag } from "./entity-tag.js";
 import { parseSingleByteRange } from "./file-byte-range.js";
 
+const RANGE_FIRST_CHUNKS_IN_FLIGHT = 2;
+
 export interface FileResponseSource {
   sizeBytes: number;
   entityTag: string;
@@ -14,15 +16,23 @@ export interface FileResponseSource {
   }>;
 }
 
-export async function createFileStreamResponse({
+interface FileResponseArgs {
+  source: Omit<FileResponseSource, "open">;
+  request: Request;
+  headers: Headers;
+}
+
+interface FileBodyPlan {
+  status: 200 | 206;
+  start: number;
+  end: number;
+}
+
+export function planFileResponse({
   source,
   request,
   headers,
-}: {
-  source: FileResponseSource;
-  request: Request;
-  headers: Headers;
-}): Promise<Response> {
+}: FileResponseArgs): Response | FileBodyPlan {
   headers.set("accept-ranges", "bytes");
   headers.set("etag", source.entityTag);
   headers.set("last-modified", source.lastModified);
@@ -61,6 +71,17 @@ export async function createFileStreamResponse({
   if (request.method === "HEAD" || source.sizeBytes === 0) {
     return new Response(null, { status, headers });
   }
+  return { status, start, end };
+}
+
+export async function createFileStreamResponse({
+  source,
+  request,
+  headers,
+}: FileResponseArgs & { source: FileResponseSource }): Promise<Response> {
+  const plan = planFileResponse({ source, request, headers });
+  if (plan instanceof Response) return plan;
+  const { status, start, end } = plan;
   const cancellation = new AbortController();
   const signal = AbortSignal.any([request.signal, cancellation.signal]);
   signal.throwIfAborted();
@@ -83,8 +104,12 @@ export async function createFileStreamResponse({
   };
   const inFlight: Promise<Uint8Array>[] = [];
   let scheduled = start;
+  let chunksInFlight =
+    status === 206
+      ? Math.min(RANGE_FIRST_CHUNKS_IN_FLIGHT, reader.maxChunksInFlight)
+      : reader.maxChunksInFlight;
   const readNext = (): Promise<Uint8Array> => {
-    while (scheduled <= end && inFlight.length < reader.maxChunksInFlight) {
+    while (scheduled <= end && inFlight.length < chunksInFlight) {
       const length = Math.min(reader.maxChunkBytes, end - scheduled + 1);
       const chunk = read(scheduled, length);
       chunk.catch(() => {});
@@ -130,6 +155,10 @@ export async function createFileStreamResponse({
           const bytes = first ?? (await readNext());
           first = null;
           if (cancelled) return;
+          chunksInFlight = Math.min(
+            chunksInFlight + 1,
+            reader.maxChunksInFlight,
+          );
           delivered += bytes.byteLength;
           controller.enqueue(bytes);
           if (delivered > end) {

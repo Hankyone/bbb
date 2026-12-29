@@ -1,3 +1,5 @@
+import { directLinkBaseUrl } from "./direct-link-base-url";
+
 interface BuildDevWebSocketUrlArgs {
   path: string;
 }
@@ -47,9 +49,15 @@ function buildDevWebSocketUrl(
   return url.toString();
 }
 
+function directLinkWebSocketUrl(path: string): string | null {
+  const base = directLinkBaseUrl();
+  return base === null ? null : `${base.replace(/^http/u, "ws")}${path}`;
+}
+
 export function buildBrowserWebSocketUrl(path: string): string {
   return (
     buildDevWebSocketUrl({ path }) ??
+    directLinkWebSocketUrl(path) ??
     `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}${path}`
   );
 }

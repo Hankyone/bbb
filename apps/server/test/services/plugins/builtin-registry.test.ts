@@ -33,7 +33,6 @@ const UNPREFIXED_BUNDLED_PLUGIN_IDS = [
   "memory",
   "monaco-editor",
   "navigation",
-  "pdf-preview",
   "plugin-api-docs",
   "plugin-api-tester",
   "provider-acp",

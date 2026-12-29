@@ -19,13 +19,15 @@ import { isMap, parseAllDocuments, parseDocument } from "yaml";
 const testDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(testDir, "..", "..", "..");
 
-it("keys the Windows dependency disk on every root workspace manifest", () => {
-  const action = parseDocument(
-    readFileSync(
-      resolve(repoRoot, ".github/actions/windows-dependency-cache/action.yml"),
-      "utf8",
-    ),
+it("keys the Windows dependency disk on every root workspace manifest", ({
+  skip,
+}) => {
+  const actionPath = resolve(
+    repoRoot,
+    ".github/actions/windows-dependency-cache/action.yml",
   );
+  skip(!existsSync(actionPath), "the private build deletes the GitHub actions");
+  const action = parseDocument(readFileSync(actionPath, "utf8"));
   const inputs = action.getIn(["runs", "steps", 0, "env", "DEPENDENCY_INPUTS"]);
   if (typeof inputs !== "string") throw new Error("Missing disk inputs");
   const manifests = [...inputs.matchAll(/'([^']*package\.json)'/g)].flatMap(

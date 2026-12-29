@@ -3,6 +3,7 @@ import {
   type DynamicTool,
   type InstructionMode,
   type ReasoningLevel,
+  type ServiceTier,
 } from "@get-bb/plugin/provider-bridge";
 
 type PiReasoningLevel = "off" | "low" | "medium" | "high" | "xhigh" | "max";
@@ -26,6 +27,7 @@ function toPiThinkingLevel(
 
 interface PiSessionOptions {
   model?: string | undefined;
+  serviceTier?: ServiceTier | undefined;
   reasoningLevel?: ReasoningLevel | undefined;
   instructions?: string | undefined;
   envVars?: Record<string, string> | undefined;
@@ -51,6 +53,16 @@ export interface PiSessionParams {
   thinkingLevel?: PiReasoningLevel;
 }
 
+export function resolveCursorFastTierModel(
+  options: PiSessionOptions,
+): string | undefined {
+  return options.serviceTier === "fast" &&
+    options.model?.startsWith("cursor/") &&
+    !options.model.endsWith("-fast")
+    ? `${options.model}-fast`
+    : options.model;
+}
+
 export interface PiTurnOptions {
   model: string | undefined;
   thinkingLevel: PiReasoningLevel | undefined;
@@ -58,7 +70,7 @@ export interface PiTurnOptions {
 
 export function buildPiTurnOptions(options: PiSessionOptions): PiTurnOptions {
   return {
-    model: options.model ? options.model : undefined,
+    model: resolveCursorFastTierModel(options),
     thinkingLevel: toPiThinkingLevel(options.reasoningLevel),
   };
 }
@@ -68,6 +80,7 @@ export function buildPiSessionParams(
 ): PiSessionParams {
   const instructions = args.options.instructions?.trim();
   const thinkingLevel = toPiThinkingLevel(args.options.reasoningLevel);
+  const model = resolveCursorFastTierModel(args.options);
   return {
     cwd: args.cwd,
     shellEnvOverrides: {
@@ -79,7 +92,7 @@ export function buildPiSessionParams(
         ? { baseInstructions: instructions }
         : { appendSystemPrompt: instructions }
       : {}),
-    ...(args.options.model ? { model: args.options.model } : {}),
+    ...(model ? { model } : {}),
     ...(thinkingLevel ? { thinkingLevel } : {}),
     ...(args.dynamicTools && args.dynamicTools.length > 0
       ? { dynamicTools: args.dynamicTools }

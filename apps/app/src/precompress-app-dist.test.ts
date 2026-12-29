@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
 import { brotliDecompress, gunzip } from "node:zlib";
-import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 
@@ -55,5 +55,42 @@ describe("app asset precompression", () => {
     ).resolves.toEqual(compressibleBody);
     await expect(pathExists(`${smallPath}.br`)).resolves.toBe(false);
     await expect(pathExists(`${binaryPath}.br`)).resolves.toBe(false);
+  });
+
+  it("reuses compressed copies of unchanged files and replaces damaged ones", async () => {
+    const distDir = await mkdtemp(resolve(tmpdir(), "bb-precompress-test-"));
+    const cacheDir = await mkdtemp(resolve(tmpdir(), "bb-precompress-cache-"));
+    const kept = resolve(distDir, "kept.js");
+    const changed = resolve(distDir, "changed.js");
+    await writeFile(kept, "kept asset\n".repeat(400));
+    await writeFile(changed, "first version\n".repeat(400));
+    const compress = async () =>
+      (
+        await execFileAsync(process.execPath, [scriptPath, distDir], {
+          env: { ...process.env, BB_PRECOMPRESS_CACHE_DIR: cacheDir },
+        })
+      ).stdout;
+
+    expect(await compress()).toContain("4 compressions new");
+    const first = await readFile(`${kept}.br`);
+    expect(await compress()).toContain("0 compressions new");
+    expect(await readFile(`${kept}.br`)).toEqual(first);
+
+    const second = Buffer.from("second version\n".repeat(400));
+    await writeFile(changed, second);
+    expect(await compress()).toContain("2 compressions new");
+    expect(await decompressBrotli(await readFile(`${changed}.br`))).toEqual(
+      second,
+    );
+
+    const entries = await readdir(cacheDir, {
+      recursive: true,
+      withFileTypes: true,
+    });
+    for (const entry of entries.filter((item) => item.isFile())) {
+      await writeFile(join(entry.parentPath, entry.name), "damaged");
+    }
+    expect(await compress()).toContain("4 compressions new");
+    expect(await readFile(`${kept}.br`)).toEqual(first);
   });
 });

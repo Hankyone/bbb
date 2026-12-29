@@ -10,6 +10,7 @@ const ACP_LIKE_INFO = {
   capabilities: {
     supportsThreadArchive: false,
     supportsThreadRename: false,
+    supportsCommandBackground: false,
     supportsServiceTier: false,
     supportsNativeUserQuestion: false,
     supportsFork: false,

@@ -35,6 +35,12 @@ export const threadContextWindowUsageSchema = z.object({
   snapshot: contextSnapshotSchema.optional(),
   usedTokens: z.number(),
   modelContextWindow: z.number(),
+  /**
+   * Token count at which the provider auto-compacts this conversation, from
+   * its latest context snapshot in the current provider session. Absent when
+   * the provider has not reported one or auto-compaction is off.
+   */
+  autoCompactAtTokens: z.number().int().positive().optional(),
   estimated: z.boolean(),
   cost: threadUsageCostSchema.optional(),
   /**

@@ -210,6 +210,45 @@ describe("ServerRouteResolver", () => {
     expect((await settle(resolver.select())).route?.kind).toBe("local-network");
   });
 
+  it("prefers the direct link and falls back to learned routes when it stops answering", async () => {
+    const directLink = "http://127.0.0.1:41234";
+    const network = createNetwork({
+      [directLink]: { answer: true, delayMs: 10 },
+      [LAN]: { answer: true, delayMs: 10 },
+      [new URL(RELAY).origin]: { answer: true, delayMs: 10 },
+    });
+    const resolver = new ServerRouteResolver({
+      anchorUrl: RELAY,
+      anchorHeaders: { "x-bb-connect-machine": "bbcm_machine" },
+      preferred: {
+        url: directLink,
+        headers: { "x-bb-direct-link-key": "key" },
+      },
+      persisted: null,
+      logger: createLogger(),
+      fetchFn: network.fetchFn,
+    });
+    resolver.learn(SERVER_ROUTES);
+    expect(resolver.active()).toEqual({
+      url: directLink,
+      headers: { "x-bb-direct-link-key": "key" },
+      route: null,
+    });
+    expect(resolver.connectGate()).toEqual({
+      serverUrl: RELAY,
+      machineCredential: "bbcm_machine",
+    });
+
+    const first = resolver.select();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect((await first).url).toBe(directLink);
+
+    network.set(directLink, { answer: false });
+    const second = resolver.select();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect((await second).route?.providerId).toBe("local-network");
+  });
+
   it("keeps the current route when no route answers", async () => {
     const network = createNetwork({ [LAN]: { answer: true } });
     const resolver = createResolver(network);

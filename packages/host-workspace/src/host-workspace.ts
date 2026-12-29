@@ -35,6 +35,24 @@ export interface CommitResult {
   commitSubject: string;
 }
 
+export interface PushOptions {
+  setUpstreamRemote: string | null;
+}
+
+export interface PushResult {
+  upstreamRef: string;
+}
+
+const WORKSPACE_PUSH_TIMEOUT_MS = 60_000;
+
+const NON_INTERACTIVE_GIT_ENV = {
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_ASKPASS: "false",
+  SSH_ASKPASS: "false",
+  SSH_ASKPASS_REQUIRE: "never",
+  GCM_INTERACTIVE: "never",
+};
+
 export class Workspace implements HostWorkspace {
   readonly path: string;
   readonly isGitRepo: boolean;
@@ -173,6 +191,42 @@ export class Workspace implements HostWorkspace {
         ).stdout.trim();
 
         return { commitSha, commitSubject };
+      },
+      undefined,
+      this.gitProcessOptions,
+    );
+  }
+
+  async push(options: PushOptions): Promise<PushResult> {
+    await ensureGitRepo(this.path, this.gitProcessOptions);
+
+    return withCheckoutMutationLock(
+      this.path,
+      async () => {
+        const pushArgs =
+          options.setUpstreamRemote === null
+            ? ["push"]
+            : ["push", "--set-upstream", options.setUpstreamRemote, "HEAD"];
+        const result = await this.runGit(pushArgs, {
+          cwd: this.path,
+          timeoutMs: WORKSPACE_PUSH_TIMEOUT_MS,
+          env: NON_INTERACTIVE_GIT_ENV,
+          allowFailure: true,
+        });
+        if (result.exitCode !== 0) {
+          const detail = result.stderr.trim();
+          throw new WorkspaceError(
+            "git_push_failed",
+            detail ? `git push failed: ${detail}` : "git push failed",
+          );
+        }
+        const upstreamRef = (
+          await this.runGit(
+            ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+            { cwd: this.path },
+          )
+        ).stdout.trim();
+        return { upstreamRef };
       },
       undefined,
       this.gitProcessOptions,

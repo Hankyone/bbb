@@ -4,7 +4,13 @@ import {
   type FilePreviewState,
   type TextFilePreviewKind,
 } from "./FilePreview";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, type ReactNode, type Ref } from "react";
+import type { UseQueryResult } from "@tanstack/react-query";
+import type { WatchedFile } from "@/hooks/queries/file-version-query";
+import {
+  useFilePreviewUpdates,
+  type FilePreviewStatus,
+} from "./useFilePreviewUpdates";
 import { MarkdownLocalImageRecheckContext } from "@/components/ui/markdown-local-image-recheck";
 import { BbSourceCodeSplit } from "@/components/code/BbSourceCodeSplit";
 import { hashSourceContents } from "@/components/code/source-code-budget";
@@ -29,9 +35,11 @@ const GENERIC_HTML_IFRAME_SANDBOX = "allow-scripts";
 interface SecondaryPanelFilePreviewProps {
   activePath: string;
   contentUpdatedAt: number;
+  contentUrl?: string | null;
   copyPath?: string | null;
   error?: Error | null;
   filePreview: FilePreview | undefined;
+  fileStatus?: FilePreviewStatus;
   htmlPreviewUrl?: string | null;
   isLoading: boolean;
   isRefreshing?: boolean;
@@ -40,6 +48,8 @@ interface SecondaryPanelFilePreviewProps {
   onSelectionAddToChat?: (text: string) => void;
   onOpenInEditor?: (path: string) => void;
   onRefresh?: () => void;
+  reloadCount?: number;
+  rootRef?: Ref<HTMLDivElement>;
   statusLabel?: string | null;
   headerAccessory?: ReactNode;
   notFoundMessage?: string;
@@ -96,6 +106,7 @@ function resolveFilePreviewErrorMessage(error: Error): string | null {
 
 interface ResolveSecondaryPanelFilePreviewStateArgs {
   activePath: string;
+  contentUrl: string | null;
   error: Error | null | undefined;
   filePreview: FilePreview | undefined;
   htmlPreviewUrl: string | null;
@@ -105,6 +116,7 @@ interface ResolveSecondaryPanelFilePreviewStateArgs {
 
 function resolveSecondaryPanelFilePreviewState({
   activePath,
+  contentUrl,
   error,
   filePreview,
   htmlPreviewUrl,
@@ -155,12 +167,12 @@ function resolveSecondaryPanelFilePreviewState({
     };
   }
 
-  if (filePreview.kind === "image") {
-    return { kind: "image", url: filePreview.url };
-  }
-
-  if (filePreview.kind === "video") {
-    return { kind: "video", url: filePreview.url };
+  if (
+    filePreview.kind === "image" ||
+    filePreview.kind === "pdf" ||
+    filePreview.kind === "video"
+  ) {
+    return { kind: filePreview.kind, url: contentUrl ?? filePreview.url };
   }
 
   return {
@@ -178,9 +190,11 @@ function resolveSecondaryPanelFilePreviewState({
 export function SecondaryPanelFilePreview({
   activePath,
   contentUpdatedAt,
+  contentUrl = null,
   copyPath = null,
   error,
   filePreview,
+  fileStatus,
   htmlPreviewUrl = null,
   isLoading,
   isRefreshing = false,
@@ -189,6 +203,8 @@ export function SecondaryPanelFilePreview({
   onSelectionAddToChat,
   onOpenInEditor,
   onRefresh,
+  reloadCount,
+  rootRef,
   statusLabel = null,
   headerAccessory = null,
   notFoundMessage,
@@ -200,6 +216,7 @@ export function SecondaryPanelFilePreview({
   }, [requestCodeWorkers]);
   const state = resolveSecondaryPanelFilePreviewState({
     activePath,
+    contentUrl,
     error,
     filePreview,
     htmlPreviewUrl,
@@ -228,6 +245,9 @@ export function SecondaryPanelFilePreview({
         onOpenInEditor={onOpenInEditor}
         onRefresh={onRefresh}
         isRefreshing={isRefreshing}
+        fileStatus={fileStatus}
+        reloadCount={reloadCount}
+        rootRef={rootRef}
         markdownLinkRouting={
           state.kind === "ready" ? markdownLinkRouting : undefined
         }
@@ -237,5 +257,53 @@ export function SecondaryPanelFilePreview({
         state={state}
       />
     </MarkdownLocalImageRecheckContext.Provider>
+  );
+}
+
+type LiveFilePreviewProps = Omit<
+  SecondaryPanelFilePreviewProps,
+  | "contentUpdatedAt"
+  | "contentUrl"
+  | "error"
+  | "filePreview"
+  | "fileStatus"
+  | "isLoading"
+  | "isRefreshing"
+  | "onRefresh"
+  | "reloadCount"
+  | "rootRef"
+> & {
+  isPanelOpen: boolean;
+  query: UseQueryResult<FilePreview>;
+  watchedFile: WatchedFile | null;
+};
+
+export function LiveFilePreview({
+  isPanelOpen,
+  query,
+  watchedFile,
+  ...props
+}: LiveFilePreviewProps) {
+  const updates = useFilePreviewUpdates({
+    isHtmlPreview:
+      props.htmlPreviewUrl != null && isHtmlFilePreviewPath(props.activePath),
+    isPanelOpen,
+    query,
+    watchedFile,
+  });
+  return (
+    <SecondaryPanelFilePreview
+      {...props}
+      contentUpdatedAt={query.dataUpdatedAt}
+      contentUrl={updates.contentUrl}
+      error={query.error}
+      filePreview={query.data}
+      fileStatus={updates.status}
+      isLoading={query.isLoading}
+      isRefreshing={updates.isRefreshing}
+      onRefresh={updates.refresh}
+      reloadCount={updates.reloadCount}
+      rootRef={updates.rootRef}
+    />
   );
 }

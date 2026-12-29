@@ -94,11 +94,13 @@ describe("AutomationOverviewView", () => {
     const { container } = render(
       <AutomationOverviewView
         entries={entries}
+        failedRunIds={new Map()}
         error={null}
         onRetry={() => {}}
         onOpenDetail={() => {}}
         onEnabledChange={async () => {}}
         onRunNow={async () => {}}
+        onDismissFailure={() => {}}
         onDelete={() => {}}
         onCreateViaChat={() => {}}
         activeMode="installed"
@@ -154,11 +156,13 @@ describe("AutomationOverviewView", () => {
     render(
       <AutomationOverviewView
         entries={entries}
+        failedRunIds={new Map()}
         error={null}
         onRetry={() => {}}
         onOpenDetail={onOpenDetail}
         onEnabledChange={async () => {}}
         onRunNow={async () => {}}
+        onDismissFailure={() => {}}
         onDelete={() => {}}
         onCreateViaChat={() => {}}
         activeMode="installed"
@@ -219,11 +223,13 @@ describe("AutomationOverviewView", () => {
     render(
       <AutomationOverviewView
         entries={INSTALLED_AUTOMATIONS}
+        failedRunIds={new Map()}
         error={null}
         onRetry={() => {}}
         onOpenDetail={onOpenDetail}
         onEnabledChange={async () => {}}
         onRunNow={onRunNow}
+        onDismissFailure={() => {}}
         onDelete={() => {}}
         onCreateViaChat={() => {}}
         activeMode="installed"
@@ -261,11 +267,13 @@ describe("AutomationOverviewView", () => {
     const { container } = render(
       <AutomationOverviewView
         entries={INSTALLED_AUTOMATIONS}
+        failedRunIds={new Map()}
         error={null}
         onRetry={() => {}}
         onOpenDetail={() => {}}
         onEnabledChange={async () => {}}
         onRunNow={async () => {}}
+        onDismissFailure={() => {}}
         onDelete={() => {}}
         onCreateViaChat={() => {}}
         activeMode="installed"

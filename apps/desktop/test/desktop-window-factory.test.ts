@@ -366,6 +366,7 @@ async function createFactoryHarness(
     onWindowCreated() {},
     shouldCloseWindow: () => true,
     preloadPath: "/tmp/preload.cjs",
+    showWindows: true,
     userDataPath: tempDir.path,
     ...overrides,
   });
@@ -831,6 +832,21 @@ describe("desktop window factory", () => {
       ],
       zoomFactor: 1,
     });
+  });
+
+  it("loads but never shows windows when windows are hidden", async () => {
+    const { createdWindows, factory } = await createFactoryHarness({
+      showWindows: false,
+    });
+
+    await factory.createWindow({
+      initialUrl: "http://127.0.0.1:38886",
+      stateKey: null,
+    });
+    createdWindows[0]!.emitReadyToShow();
+
+    expect(createdWindows[0]!.loadedUrls).toEqual(["http://127.0.0.1:38886"]);
+    expect(createdWindows[0]!.shown).toBe(false);
   });
 
   it("allocates distinct state keys for concurrent implicit windows", async () => {

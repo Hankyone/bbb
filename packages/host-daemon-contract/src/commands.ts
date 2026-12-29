@@ -412,6 +412,12 @@ const threadPlanCancelCommandSchema = hostDaemonThreadTargetSchema
   })
   .strict();
 
+const threadCommandsBackgroundCommandSchema = hostDaemonThreadTargetSchema
+  .extend({
+    type: z.literal("thread.commands.background"),
+  })
+  .strict();
+
 const threadBackgroundTaskStopCommandSchema = hostDaemonThreadTargetSchema
   .extend({
     type: z.literal("thread.background_task.stop"),
@@ -524,6 +530,26 @@ const hostReadFileChunkResultSchema = z
     content: z
       .instanceof(Uint8Array)
       .refine((content) => content.byteLength <= HOST_FILE_CHUNK_MAX_BYTES),
+  })
+  .strict();
+
+const hostGrantLocalFileCommandSchema = z
+  .object({
+    type: z.literal("host.grant_local_file"),
+    path: z.string().min(1),
+    rootPath: z.string().min(1),
+    knownRevisions: z.array(hostFileRevisionSchema).max(16),
+    keyHash: z.string().regex(/^[a-f0-9]{64}$/u),
+  })
+  .strict();
+
+const hostGrantLocalFileResultSchema = hostReadFileChunkResultSchema
+  .omit({ content: true, offset: true })
+  .extend({
+    ticket: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/u)
+      .nullable(),
   })
   .strict();
 
@@ -1119,6 +1145,13 @@ const workspaceCommitCommandSchema = hostDaemonWorkspaceTargetSchema
   })
   .strict();
 
+const workspacePushCommandSchema = hostDaemonWorkspaceTargetSchema
+  .extend({
+    type: z.literal("workspace.push"),
+    setUpstreamRemote: z.string().min(1).nullable(),
+  })
+  .strict();
+
 const fileReadResultSchema = z.object({
   path: z.string(),
   content: z.string(),
@@ -1321,6 +1354,9 @@ const environmentProvisionCancelResultSchema = z.object({
 const workspaceCommitResultSchema = z.object({
   commitSha: z.string().min(1),
   commitSubject: z.string().min(1),
+});
+const workspacePushResultSchema = z.object({
+  upstreamRef: z.string().min(1),
 });
 
 export { providerUsageWindowSchema };
@@ -1576,6 +1612,20 @@ export const hostDaemonCommandRegistry = {
     flushEventsBeforeResult: true,
     envLane: "read",
   }),
+  "thread.release": defineHostDaemonCommandDescriptor({
+    type: "thread.release",
+    schema: z
+      .object({
+        type: z.literal("thread.release"),
+        threadId: z.string().min(1),
+      })
+      .strict(),
+    resultSchema: z.object({ released: z.boolean() }).strict(),
+    transport: "onlineRpc",
+    retryable: true,
+    flushEventsBeforeResult: true,
+    envLane: null,
+  }),
   "thread.stop": defineHostDaemonCommandDescriptor({
     type: "thread.stop",
     schema: threadStopCommandSchema,
@@ -1610,6 +1660,17 @@ export const hostDaemonCommandRegistry = {
     transport: "settled",
     retryable: false,
     flushEventsBeforeResult: true,
+    envLane: null,
+  }),
+  "thread.commands.background": defineHostDaemonCommandDescriptor({
+    type: "thread.commands.background",
+    schema: threadCommandsBackgroundCommandSchema,
+    resultSchema: z
+      .object({ backgrounded: z.number().int().nonnegative() })
+      .strict(),
+    transport: "settled",
+    retryable: false,
+    flushEventsBeforeResult: false,
     envLane: null,
   }),
   "thread.background_task.stop": defineHostDaemonCommandDescriptor({
@@ -1688,6 +1749,15 @@ export const hostDaemonCommandRegistry = {
     type: "workspace.commit",
     schema: workspaceCommitCommandSchema,
     resultSchema: workspaceCommitResultSchema,
+    transport: "settled",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: "write",
+  }),
+  "workspace.push": defineHostDaemonCommandDescriptor({
+    type: "workspace.push",
+    schema: workspacePushCommandSchema,
+    resultSchema: workspacePushResultSchema,
     transport: "settled",
     retryable: false,
     flushEventsBeforeResult: false,
@@ -1816,6 +1886,32 @@ export const hostDaemonCommandRegistry = {
         active: z.boolean(),
         pids: z.array(z.number().int().positive()),
         unreadablePids: z.array(z.number().int().positive()),
+      })
+      .strict(),
+    transport: "onlineRpc",
+    retryable: true,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "terminal.resource_usage": defineHostDaemonCommandDescriptor({
+    type: "terminal.resource_usage",
+    schema: z
+      .object({
+        type: z.literal("terminal.resource_usage"),
+        terminalIds: z.array(z.string().min(1)).max(500),
+      })
+      .strict(),
+    resultSchema: z
+      .object({
+        terminals: z.array(
+          z
+            .object({
+              terminalId: z.string().min(1),
+              memoryBytes: z.number().int().nonnegative(),
+              processCount: z.number().int().positive(),
+            })
+            .strict(),
+        ),
       })
       .strict(),
     transport: "onlineRpc",
@@ -1973,6 +2069,15 @@ export const hostDaemonCommandRegistry = {
     type: "host.read_file_chunk",
     schema: hostReadFileChunkCommandSchema,
     resultSchema: hostReadFileChunkResultSchema,
+    transport: "onlineRpc",
+    retryable: true,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "host.grant_local_file": defineHostDaemonCommandDescriptor({
+    type: "host.grant_local_file",
+    schema: hostGrantLocalFileCommandSchema,
+    resultSchema: hostGrantLocalFileResultSchema,
     transport: "onlineRpc",
     retryable: true,
     flushEventsBeforeResult: false,

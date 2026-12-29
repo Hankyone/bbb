@@ -1,8 +1,17 @@
-import { createThread, getThread, getOwnerUserId } from "@bb/db";
 import {
+  createThread,
+  getThread,
+  markThreadDeleted,
+  recordProjectAttachment,
+  getOwnerUserId,
+  updateThread,
+} from "@bb/db";
+import {
+  encodeClientTurnRequestIdNumber,
   type ResolvedThreadExecutionOptions,
   systemThreadProvisioningEventDataSchema,
   threadSchema,
+  threadScope,
   turnScope,
 } from "@bb/domain";
 import { groupHostDaemonEvents } from "@bb/host-daemon-contract";
@@ -19,6 +28,7 @@ import { readJson } from "../helpers/json.js";
 import { skillInput, textInput } from "../helpers/prompt-input.js";
 import {
   seedEnvironment,
+  seedEvent,
   seedHostSession,
   seedProjectWithSource,
   seedThread,
@@ -152,10 +162,255 @@ function provisioningEntries(harness: TestAppHarness, threadId: string) {
     );
 }
 
+function seedAttachmentThread(
+  harness: TestAppHarness,
+  title: string | null,
+  titleFallback: string | null,
+) {
+  const { host, session } = seedHostSession(harness.deps);
+  const { project } = seedProjectWithSource(harness.deps, {
+    hostId: host.id,
+  });
+  const environment = seedEnvironment(harness.deps, {
+    hostId: host.id,
+    projectId: project.id,
+    status: "ready",
+  });
+  const thread = createThread(harness.db, harness.hub, {
+    createdByUserId: getOwnerUserId(harness.db),
+    projectId: project.id,
+    environmentId: environment.id,
+    providerId: "codex",
+    status: "active",
+    title,
+    titleFallback,
+  });
+  if (titleFallback === null) {
+    recordProjectAttachment(harness.db, {
+      projectId: project.id,
+      storedPath: "screenshot.png",
+      originalName: "screenshot.png",
+      mimeType: "image/png",
+      sizeBytes: 1,
+      createdAt: Date.now(),
+      readyAt: Date.now(),
+    });
+  }
+  seedEvent(harness.deps, {
+    threadId: thread.id,
+    environmentId: environment.id,
+    sequence: 1,
+    type: "client/turn/requested",
+    scope: threadScope(),
+    data: {
+      direction: "outbound",
+      source: "spawn",
+      initiator: "user",
+      senderThreadId: null,
+      request: { method: "thread/start", params: {} },
+      requestId: encodeClientTurnRequestIdNumber({ value: 1 }),
+      input:
+        titleFallback === null
+          ? [{ type: "localImage", path: "screenshot.png" }]
+          : textInput(titleFallback),
+      target: { kind: "thread-start" },
+      execution: THREAD_START_EXECUTION,
+    },
+  });
+  return { thread, session };
+}
+
+async function postAttachmentReply(
+  harness: TestAppHarness,
+  threadId: string,
+  sessionId: string,
+  status: "completed" | "failed" | "interrupted",
+) {
+  return harness.app.request("/internal/session/events", {
+    method: "POST",
+    headers: internalAuthHeaders(harness),
+    body: JSON.stringify({
+      sessionId,
+      eventGroups: groupHostDaemonEvents([
+        {
+          threadId,
+          event: {
+            type: "turn/started",
+            threadId,
+            providerThreadId: "provider-attachment-title",
+            scope: turnScope("turn-attachment-title"),
+          },
+        },
+        {
+          threadId,
+          event: {
+            type: "item/completed",
+            threadId,
+            providerThreadId: "provider-attachment-title",
+            scope: turnScope("turn-attachment-title"),
+            item: {
+              id: "attachment-reply",
+              type: "agentMessage",
+              text: "The screenshot shows a missing frontend deployment. I fixed the deployment configuration.",
+            },
+          },
+        },
+        {
+          threadId,
+          event: {
+            type: "turn/completed",
+            threadId,
+            providerThreadId: "provider-attachment-title",
+            scope: turnScope("turn-attachment-title"),
+            status,
+          },
+        },
+      ]),
+    }),
+  });
+}
+
 describe("generated thread titles", () => {
   beforeEach(() => {
     completeTitle.mockReset();
   });
+
+  it("titles an attachment-only thread after the first reply without delaying event receipt", async () => {
+    const metadata = deferredTitle();
+    completeTitle.mockReturnValue(metadata.promise);
+
+    await withTestHarness(async (harness) => {
+      const { thread, session } = seedAttachmentThread(harness, null, null);
+      await harness.deps.aiServices.select({
+        task: "thread-retitle",
+        selection: { mode: "off" },
+      });
+      const response = await postAttachmentReply(
+        harness,
+        thread.id,
+        session.id,
+        "completed",
+      );
+
+      expect(response.status).toBe(200);
+      expect(getThread(harness.db, thread.id)?.status).toBe("idle");
+      await vi.waitFor(() => expect(completeTitle).toHaveBeenCalledTimes(1));
+      expect(sentPrompt()).toContain("missing frontend deployment");
+      metadata.resolve({ title: "Fix frontend deployment" });
+
+      await vi.waitFor(() => {
+        expect(getThread(harness.db, thread.id)?.title).toBe(
+          "Fix frontend deployment",
+        );
+      });
+      const rename = await waitForQueuedCommand(
+        harness,
+        ({ command }) => command.type === "thread.rename",
+      );
+      expect(rename.command).toMatchObject({
+        threadId: thread.id,
+        title: "Fix frontend deployment",
+      });
+    });
+  });
+
+  it.each([
+    {
+      name: "titles are off",
+      title: null,
+      fallback: null,
+      off: true,
+      status: "completed",
+    },
+    {
+      name: "a title already exists",
+      title: "Chosen title",
+      fallback: null,
+      off: false,
+      status: "completed",
+    },
+    {
+      name: "a short text fallback exists",
+      title: null,
+      fallback: "hello",
+      off: false,
+      status: "completed",
+    },
+    {
+      name: "the turn fails",
+      title: null,
+      fallback: null,
+      off: false,
+      status: "failed",
+    },
+    {
+      name: "the turn is interrupted",
+      title: null,
+      fallback: null,
+      off: false,
+      status: "interrupted",
+    },
+  ] as const)(
+    "skips conversation titles when $name",
+    async ({ title, fallback, off, status }) => {
+      await withTestHarness(async (harness) => {
+        const { thread, session } = seedAttachmentThread(
+          harness,
+          title,
+          fallback,
+        );
+        if (off)
+          await harness.deps.aiServices.select({
+            task: "thread-title",
+            selection: { mode: "off" },
+          });
+        const response = await postAttachmentReply(
+          harness,
+          thread.id,
+          session.id,
+          status,
+        );
+        expect(response.status).toBe(200);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(completeTitle).not.toHaveBeenCalled();
+        expect(getThread(harness.db, thread.id)?.title).toBe(title);
+      });
+    },
+  );
+
+  it.each(["renamed", "deleted"] as const)(
+    "keeps an attachment thread %s during title inference",
+    async (change) => {
+      const metadata = deferredTitle();
+      completeTitle.mockReturnValue(metadata.promise);
+      await withTestHarness(async (harness) => {
+        const { thread, session } = seedAttachmentThread(harness, null, null);
+        const response = await postAttachmentReply(
+          harness,
+          thread.id,
+          session.id,
+          "completed",
+        );
+        expect(response.status).toBe(200);
+        await vi.waitFor(() => expect(completeTitle).toHaveBeenCalledTimes(1));
+        if (change === "renamed") {
+          updateThread(harness.db, harness.hub, thread.id, {
+            title: "Chosen title",
+          });
+        } else {
+          markThreadDeleted(harness.db, harness.hub, { threadId: thread.id });
+        }
+        metadata.resolve({ title: "Generated title" });
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(getThread(harness.db, thread.id)?.title).toBe(
+          change === "renamed" ? "Chosen title" : null,
+        );
+        expect(
+          listQueuedThreadCommands(harness, "thread.rename", thread.id),
+        ).toEqual([]);
+      });
+    },
+  );
 
   it("resolves a managed-worktree request to the worktree provider once the title is generated", async () => {
     mockThreadMetadata({ title: "Improve Branch Names" });
@@ -243,6 +498,7 @@ describe("generated thread titles", () => {
       });
       const input = textInput("Stop during metadata inference before setup");
       requestThreadProvision(harness.deps, {
+        background: false,
         senderUserId: null,
         originPluginId: null,
         author: { initiator: "user", senderThreadId: null },
@@ -672,6 +928,7 @@ describe("generated thread titles", () => {
       });
 
       requestThreadProvision(harness.deps, {
+        background: false,
         senderUserId: null,
         originPluginId: null,
         author: { initiator: "user", senderThreadId: null },
@@ -787,6 +1044,7 @@ describe("generated thread titles", () => {
       });
 
       requestThreadProvision(harness.deps, {
+        background: false,
         senderUserId: null,
         originPluginId: null,
         author: { initiator: "user", senderThreadId: null },

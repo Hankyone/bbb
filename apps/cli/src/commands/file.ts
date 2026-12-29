@@ -1,3 +1,4 @@
+import { readFile, writeFile } from "node:fs/promises";
 import { outputJson } from "../command-result.js";
 import { Command } from "commander";
 import { action } from "../action.js";
@@ -8,6 +9,10 @@ interface FileTargetOptions {
   host?: string;
   json?: boolean;
   root?: string;
+}
+
+interface FileReadOptions extends FileTargetOptions {
+  toFile?: string;
 }
 
 interface FileListOptions extends FileTargetOptions {
@@ -31,6 +36,7 @@ function listFilterArgs(opts: FileListOptions): {
 
 interface FileWriteOptions extends FileTargetOptions {
   content?: string;
+  fromFile?: string;
   createParents?: boolean;
   expectedSha256?: string;
   stdin?: boolean;
@@ -75,16 +81,30 @@ export function registerFileCommands(
 
   file
     .command("read <path>")
-    .description("Read a file")
+    .description("Read a file (binary content prints as base64)")
+    .option(
+      "--to-file <path>",
+      "Save the file's exact bytes to this path on this machine",
+    )
     .option("--host <id>", "Machine ID")
     .option("--root <path>", "Confining root path")
     .option("--json", "Print machine-readable JSON output")
     .action(
-      action(async (path: string, opts: FileTargetOptions) => {
+      action(async (path: string, opts: FileReadOptions) => {
         const result = await createCliBbSdk(getUrl()).files.read({
           path,
           ...commonTarget(opts),
         });
+        if (opts.toFile !== undefined) {
+          const bytes = Buffer.from(result.content, result.contentEncoding);
+          await writeFile(opts.toFile, bytes);
+          if (outputJson(opts, { path: opts.toFile, bytes: bytes.length }))
+            return;
+          console.log(
+            `Saved ${path} to ${opts.toFile} (${bytes.length} bytes)`,
+          );
+          return;
+        }
         if (outputJson(opts, result)) return;
         if (result.contentEncoding === "utf8")
           process.stdout.write(result.content);
@@ -94,9 +114,15 @@ export function registerFileCommands(
 
   file
     .command("write <path>")
-    .description("Write a UTF-8 file")
+    .description(
+      "Write a file: text from --content or --stdin, any file with --from-file",
+    )
     .option("--content <text>", "File content")
     .option("--stdin", "Read file content from stdin")
+    .option(
+      "--from-file <path>",
+      "Copy this file's exact bytes from this machine (any file type)",
+    )
     .option("--host <id>", "Machine ID")
     .option("--root <path>", "Confining root path")
     .option("--create-parents", "Create missing parent directories")
@@ -107,13 +133,27 @@ export function registerFileCommands(
     .option("--json", "Print machine-readable JSON output")
     .action(
       action(async (path: string, opts: FileWriteOptions) => {
-        if ((opts.content === undefined) === (opts.stdin !== true)) {
-          throw new Error("Provide exactly one of --content or --stdin.");
+        const sources = [
+          opts.content !== undefined,
+          opts.stdin === true,
+          opts.fromFile !== undefined,
+        ].filter(Boolean).length;
+        if (sources !== 1) {
+          throw new Error(
+            "Provide exactly one of --content, --stdin or --from-file.",
+          );
         }
-        const content = opts.stdin ? await readStdin() : (opts.content ?? "");
+        const fromFile =
+          opts.fromFile !== undefined ? await readFile(opts.fromFile) : null;
+        const content = fromFile
+          ? fromFile.toString("base64")
+          : opts.stdin
+            ? await readStdin()
+            : (opts.content ?? "");
         const result = await createCliBbSdk(getUrl()).files.write({
           path,
           content,
+          ...(fromFile ? { contentEncoding: "base64" as const } : {}),
           ...commonTarget(opts),
           ...(opts.createParents ? { createParents: true } : {}),
           ...(opts.expectedSha256

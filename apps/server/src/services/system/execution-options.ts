@@ -104,6 +104,7 @@ interface ProviderFilter {
 
 interface ResolveSystemProviderInfosPlanResult {
   hostId: string | null;
+  offlineHostId: string | null;
   hostLookupError: ApiError | null;
   providersPromise: Promise<ProviderInfo[]>;
 }
@@ -295,11 +296,14 @@ function resolveSystemProviderInfosPlan(
   deps: LoggedWorkSessionDeps,
   query: ListSystemProviderInfosRequest = {},
 ): ResolveSystemProviderInfosPlanResult {
+  let resolvedHostId: string | null = null;
   try {
     const hostId = resolveSystemLookupHostId(deps, query);
+    resolvedHostId = hostId;
     requireConnectedHostSession(deps, hostId);
     return {
       hostId,
+      offlineHostId: null,
       hostLookupError: null,
       providersPromise: listSystemProviderInfosForHost(deps, hostId, {
         capability: query.capability,
@@ -318,6 +322,7 @@ function resolveSystemProviderInfosPlan(
     }
     return {
       hostId: null,
+      offlineHostId: resolvedHostId,
       hostLookupError: error,
       providersPromise: Promise.resolve(
         listConfiguredSystemProviderInfos(deps, {
@@ -390,10 +395,12 @@ function buildCustomModel(
   registry: ProviderRegistryService,
   customModel: CustomProviderModel,
 ): AvailableModel {
+  const routeProviderId = customModel.model.split("/")[0];
   return {
     id: customModel.model,
     model: customModel.model,
     displayName: customModel.displayName ?? customModel.model,
+    ...(routeProviderId ? { routeProviderId } : {}),
     description: "Custom model from config.json",
     reasoningDiscovery: "known",
     supportedReasoningEfforts: reasoningEffortsForLevels(
@@ -404,6 +411,66 @@ function buildCustomModel(
   };
 }
 
+function prioritizeLatestCodexModels(
+  models: AvailableModel[],
+  selectedOnlyModels: AvailableModel[],
+): AppendCustomModelsResult {
+  const versions = new Intl.Collator("en", { numeric: true });
+  const families = models.flatMap((model) => {
+    const match = /^(.*\/)?gpt-(\d+(?:\.\d+)*)-(astra|sol|terra|luna)$/u.exec(
+      model.model,
+    );
+    return match === null
+      ? []
+      : [
+          {
+            model,
+            family: `${model.routeProviderId ?? ""}:${match[1] ?? ""}${match[3]}`,
+            version: match[2],
+          },
+        ];
+  });
+  const latest = new Map<string, (typeof families)[number]>();
+  for (const entry of families) {
+    const current = latest.get(entry.family);
+    if (
+      current === undefined ||
+      versions.compare(entry.version, current.version) > 0
+    ) {
+      latest.set(entry.family, entry);
+    }
+  }
+  const superseded = new Set<string>();
+  const replacementDefaults = new Set<string>();
+  for (const entry of families) {
+    const replacement = latest.get(entry.family);
+    if (
+      replacement === undefined ||
+      replacement.model.model === entry.model.model
+    )
+      continue;
+    superseded.add(entry.model.model);
+    if (entry.model.isDefault) replacementDefaults.add(replacement.model.model);
+  }
+  return {
+    models: models
+      .filter((model) => !superseded.has(model.model))
+      .map((model) =>
+        replacementDefaults.has(model.model)
+          ? { ...model, isDefault: true }
+          : model,
+      ),
+    selectedOnlyModels: [
+      ...models.filter((model) => superseded.has(model.model)),
+      ...selectedOnlyModels,
+    ],
+  };
+}
+
+// A configured custom-model list is an allowlist for that provider. Catalog
+// metadata still wins on model-id collision, while the configured display
+// label and inferred route provider keep the curated picker stable. This also
+// runs when provider discovery fails so configured models stay selectable.
 export function appendCustomModels(
   registry: ProviderRegistryService,
   {
@@ -417,11 +484,12 @@ export function appendCustomModels(
     (customModel) => customModel.providerId === providerId,
   );
   if (providerCustomModels.length === 0) {
-    return { models, selectedOnlyModels };
+    return providerId === "codex"
+      ? prioritizeLatestCodexModels(models, selectedOnlyModels)
+      : { models, selectedOnlyModels };
   }
 
   const seenModelIds = new Set(models.map((model) => model.model));
-  const promotedModelIds = new Set<string>();
   const appendedModels: AvailableModel[] = [];
 
   for (const customModel of providerCustomModels) {
@@ -433,21 +501,42 @@ export function appendCustomModels(
       (model) => model.model === customModel.model,
     );
     if (selectedOnlyMatch !== undefined) {
-      promotedModelIds.add(selectedOnlyMatch.model);
       appendedModels.push(selectedOnlyMatch);
       continue;
     }
     appendedModels.push(buildCustomModel(registry, customModel));
   }
 
+  const allowedModelIds = new Set(
+    providerCustomModels.map((customModel) => customModel.model),
+  );
+  const customModelById = new Map<string, CustomProviderModel>();
+  for (const customModel of providerCustomModels) {
+    if (!customModelById.has(customModel.model)) {
+      customModelById.set(customModel.model, customModel);
+    }
+  }
+
   return {
-    models: [...models, ...appendedModels],
-    selectedOnlyModels:
-      promotedModelIds.size === 0
-        ? selectedOnlyModels
-        : selectedOnlyModels.filter(
-            (model) => !promotedModelIds.has(model.model),
-          ),
+    models: [...models, ...appendedModels]
+      .filter((model) => allowedModelIds.has(model.model))
+      .map((model) => {
+        const configured = customModelById.get(model.model);
+        const routeProviderId = model.model.split("/")[0];
+        return {
+          ...model,
+          ...(configured?.displayName !== undefined
+            ? { displayName: configured.displayName }
+            : {}),
+          ...(configured?.submenu !== undefined
+            ? { submenu: configured.submenu }
+            : {}),
+          ...(model.routeProviderId || !routeProviderId
+            ? {}
+            : { routeProviderId }),
+        };
+      }),
+    selectedOnlyModels: [],
   };
 }
 
@@ -459,7 +548,11 @@ export function resolveSystemExecutionOptions(
     deps,
     query,
     query.preferCached === "true"
-      ? { kind: "picker", selectedModel: query.selectedModel }
+      ? {
+          kind: "picker",
+          passive: query.passive === "true",
+          selectedModel: query.selectedModel,
+        }
       : {
           kind: "validation",
           requiredModel: query.selectedModel ?? null,
@@ -492,13 +585,14 @@ async function resolveExecutionOptions(
   if (query.projectId !== undefined) {
     requireProject(deps.db, query.projectId);
   }
-  const { hostId, hostLookupError, providersPromise } =
+  const { hostId, offlineHostId, hostLookupError, providersPromise } =
     resolveSystemProviderInfosPlan(deps, query);
+  const catalogHostId = hostId ?? offlineHostId;
   const cwd =
     query.environmentId !== undefined
       ? (requireEnvironment(deps.db, query.environmentId).path ?? undefined)
-      : query.projectId !== undefined && hostId !== null
-        ? projectCheckoutPathOnHost(deps, query.projectId, hostId)
+      : query.projectId !== undefined && catalogHostId !== null
+        ? projectCheckoutPathOnHost(deps, query.projectId, catalogHostId)
         : undefined;
   const configuredRequestedProvider = query.providerId
     ? includeRequestedRegisteredProvider(
@@ -563,13 +657,25 @@ async function resolveExecutionOptions(
       deps,
       modelsProvider.id,
     );
+    const lastKnown =
+      serverPlaced === null && offlineHostId !== null
+        ? deps.lifecycleDedupers.providerModelCatalogs.getLastKnownCatalog(
+            deps,
+            {
+              hostId: offlineHostId,
+              providerId: modelsProvider.id,
+              cwd: cwd ?? null,
+            },
+          )
+        : null;
+    const listed = serverPlaced ?? lastKnown;
     const { models, selectedOnlyModels } = appendCustomModels(
       deps.providerRegistry,
       {
         customModels: listVisibleCustomModels(deps),
-        models: serverPlaced?.models ?? [],
+        models: listed?.models ?? [],
         providerId: modelsProvider.id,
-        selectedOnlyModels: serverPlaced?.selectedOnlyModels ?? [],
+        selectedOnlyModels: listed?.selectedOnlyModels ?? [],
       },
     );
     return {
@@ -580,7 +686,7 @@ async function resolveExecutionOptions(
       modelLoadError:
         serverPlaced !== null
           ? serverPlaced.modelLoadError
-          : hostLookupError === null
+          : lastKnown !== null || hostLookupError === null
             ? null
             : buildModelLoadError({
                 error: hostLookupError,

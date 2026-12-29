@@ -15,7 +15,7 @@ export function piProviderDeclaration(): ProviderDeclaration {
     maintenance: { health: true, usage: false, installation: true },
     env: { passthrough: ["BB_PI_BRIDGE_COMMAND", "BB_PI_BRIDGE_ARGS"] },
     capabilities: {
-      supportsServiceTier: false,
+      supportsServiceTier: true,
       supportsNativeUserQuestion: false,
       fork: "checkpoint",
       supportsManualCompaction: true,

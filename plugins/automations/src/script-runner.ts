@@ -2,10 +2,13 @@ import { sliceUtf16Head } from "@get-bb/plugin/server";
 import {
   hostToolchain,
   execHostFile,
+  findGitBashProcessGroup,
+  stopGitBashProcessGroup,
   spawnHostProcess as spawn,
 } from "@get-bb/plugin/process";
 import type { ChildProcess } from "node:child_process";
-import { delimiter, dirname, isAbsolute, join } from "node:path";
+import { delimiter, dirname, isAbsolute, win32 } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
 import { mkdir, stat } from "node:fs/promises";
 import {
@@ -23,6 +26,7 @@ const SCRIPT_OUTPUT_MAX_BYTES = 1024 * 1024;
 const SCRIPT_FAILURE_DETAIL_MAX_CHARS = 200;
 const SCRIPT_TERMINATE_GRACE_MS = 1_000;
 const SCRIPT_STOP_WAIT_MS = 3_000;
+const WINDOWS_OUTPUT_CLOSE_GRACE_MS = 1_000;
 const SCRIPT_INTERRUPTED_REASON =
   "interrupted: the automations plugin stopped before the script finished";
 
@@ -35,6 +39,14 @@ async function commandWorks(command: string, args: string[]): Promise<boolean> {
   try {
     await execFileAsync(command, args, { timeout: 5_000 });
     return true;
+  } catch {
+    return false;
+  }
+}
+
+async function isFile(candidate: string): Promise<boolean> {
+  try {
+    return (await stat(candidate)).isFile();
   } catch {
     return false;
   }
@@ -57,6 +69,48 @@ async function resolveBbBinary(
   if (!(await commandWorks(candidate, ["--version"]))) return null;
   verifiedBbPath = candidate;
   return candidate;
+}
+
+async function resolveWindowsBashPath(
+  env: NodeJS.ProcessEnv,
+): Promise<string | null> {
+  let gitShellPath: string;
+  try {
+    const result = await execFileAsync("git", ["var", "GIT_SHELL_PATH"], {
+      env,
+      timeout: 10_000,
+    });
+    gitShellPath = win32.normalize(result.stdout.trim());
+  } catch {
+    return null;
+  }
+  if (gitShellPath.length === 0) return null;
+  const bashPath = win32.join(win32.dirname(gitShellPath), "bash.exe");
+  return (await isFile(bashPath)) ? bashPath : gitShellPath;
+}
+
+async function resolveInterpreter(
+  interpreter: AutomationScriptInterpreter,
+  env: NodeJS.ProcessEnv,
+): Promise<{ command: string; env: NodeJS.ProcessEnv; isGitBash: boolean }> {
+  if (
+    process.platform !== "win32" ||
+    (interpreter !== "bash" && interpreter !== "sh")
+  ) {
+    return { command: interpreter, env, isGitBash: false };
+  }
+  const bashPath = await resolveWindowsBashPath(env);
+  if (bashPath === null) {
+    throw new Error(
+      "bash and sh scripts on Windows need Git for Windows, and bb could not find its bash. Install Git for Windows or use the node interpreter.",
+    );
+  }
+  const unixTools = win32.dirname(bashPath);
+  return {
+    command: bashPath,
+    env: { ...env, PATH: `${unixTools}${win32.delimiter}${env.PATH ?? ""}` },
+    isGitBash: true,
+  };
 }
 
 export function scriptPathEnv(
@@ -244,6 +298,7 @@ function executeWithProcessGroup(args: {
   cwd: string;
   timeoutMs: number;
   env: NodeJS.ProcessEnv;
+  isGitBash: boolean;
   signal: AbortSignal;
 }): Promise<ScriptRunResult> {
   if (args.signal.aborted) {
@@ -271,7 +326,25 @@ function executeWithProcessGroup(args: {
       stdio: ["ignore", "pipe", "pipe"],
     });
 
+    const gitBash = { bashPath: args.command, child, env: args.env };
+    const processGroup = args.isGitBash
+      ? findGitBashProcessGroup(gitBash)
+      : Promise.resolve(null);
+    const stopWindowsProcesses = async (): Promise<void> => {
+      await stopGitBashProcessGroup({ ...gitBash, processGroup }).catch(
+        () => undefined,
+      );
+      await delay(WINDOWS_OUTPUT_CLOSE_GRACE_MS);
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    };
+    let windowsStop: Promise<void> | undefined;
+
     const terminateGroup = (): void => {
+      if (process.platform === "win32") {
+        windowsStop ??= stopWindowsProcesses();
+        return;
+      }
       signalProcessGroup(child, "SIGTERM");
       if (forceKill) return;
       forceKill = setTimeout(() => {
@@ -370,12 +443,14 @@ export async function executeStoredScript(args: {
     );
   }
   const cwd = args.workingDir;
+  const resolved = await resolveInterpreter(interpreter, scriptEnv);
   const result = await executeWithProcessGroup({
-    command: interpreter,
+    command: resolved.command,
     scriptPath,
     cwd,
     timeoutMs: Math.min(args.timeoutMs, AUTOMATION_SCRIPT_TIMEOUT_MAX_MS),
-    env: scriptEnv,
+    env: resolved.env,
+    isGitBash: resolved.isGitBash,
     signal: args.signal,
   });
   return { ...result, output: `${warning}${result.output}` };

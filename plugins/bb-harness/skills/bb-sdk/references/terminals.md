@@ -1,6 +1,6 @@
 # bb SDK: terminals
 
-9 methods of `terminals`: terminal sessions, driven by create, input (base64) and output; for one command the bash tool is simpler.
+10 methods of `terminals`: terminal sessions, driven by create, input (base64) and output; for one command the bash tool is simpler.
 Call one from a script with `await tools.bb({ method, args })`. Never pass `signal`.
 Generated from the SDK's types by `scripts/generate-sdk-catalog.mjs`; do not edit.
 
@@ -74,6 +74,7 @@ Returns: `{ id: string; threadId: string | null; environmentId: string | null; h
 ```ts
 {
   scope: TerminalEnvironmentScope |
+    TerminalActiveListScope |
     TerminalThreadScope |
     TerminalHostPathListScope;
 }
@@ -135,7 +136,30 @@ Returns: `{ id: string; threadId: string | null; environmentId: string | null; h
 
 Returns: `{ id: string; threadId: string | null; environmentId: string | null; hostId: string; title: string; initialCwd: string; cols: number; rows: number; status: "running" | "disconnected" | "starting" | "exited"; exitCode: number | null; closeReason: "user" | "process-exit" | "daemon-disconnect" | "envi…`
 
+## terminals.usage
+
+`args`:
+
+```ts
+{
+  scope: TerminalEnvironmentScope |
+    TerminalActiveListScope |
+    TerminalThreadScope |
+    TerminalHostPathListScope;
+}
+```
+
+Returns: `{ terminals: { terminalId: string; memoryBytes: number; processCount: number; }[]; }`
+
 ## Types named above
+
+### TerminalActiveListScope
+
+```ts
+{
+  kind: "active";
+}
+```
 
 ### TerminalCloseArgs
 
@@ -218,6 +242,7 @@ Returns: `{ id: string; threadId: string | null; environmentId: string | null; h
 ```ts
 {
   scope: TerminalEnvironmentScope |
+    TerminalActiveListScope |
     TerminalThreadScope |
     TerminalHostPathListScope;
 }

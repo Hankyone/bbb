@@ -1,10 +1,12 @@
 import { z } from "zod";
 import { operationResponseSchema } from "./operation.js";
 import {
+  hostIconSchema,
   hostTypeSchema,
   jsonValueSchema,
   machineKindSchema,
   permissionModeSchema,
+  threadCreateOriginSchema,
 } from "@bb/domain";
 import {
   pathsExistRequestSchema,
@@ -118,6 +120,7 @@ export type CreateHostJoinCodeResponse = z.infer<
 export const updateHostRequestSchema = z
   .object({
     name: z.string().trim().min(1).max(100).optional(),
+    icon: hostIconSchema.nullable().optional(),
     kindOverride: machineKindSchema.nullable().optional(),
     notifyWhenOffline: z.boolean().nullable().optional(),
   })
@@ -125,9 +128,10 @@ export const updateHostRequestSchema = z
   .refine(
     (request) =>
       request.name !== undefined ||
+      request.icon !== undefined ||
       request.kindOverride !== undefined ||
       request.notifyWhenOffline !== undefined,
-    { message: "Give name, kindOverride or notifyWhenOffline" },
+    { message: "Give name, icon, kindOverride or notifyWhenOffline" },
   );
 export type UpdateHostRequest = z.infer<typeof updateHostRequestSchema>;
 
@@ -152,6 +156,11 @@ export const hostRetryUpdateResponseSchema = hostActionResponseSchema;
 export type HostRetryUpdateResponse = z.infer<
   typeof hostRetryUpdateResponseSchema
 >;
+
+export const hostFixThreadRequestSchema = z
+  .object({ origin: threadCreateOriginSchema })
+  .strict();
+export type HostFixThreadRequest = z.infer<typeof hostFixThreadRequestSchema>;
 
 export const hostPathsExistRequestSchema = pathsExistRequestSchema;
 export type HostPathsExistRequest = PathsExistRequest;

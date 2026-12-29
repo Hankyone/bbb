@@ -22,8 +22,15 @@ export function hostCanRetryUpdate(host: Host): boolean {
 export function hostUpdateIsStalled(host: Host, now: number): boolean {
   return (
     hostCanRetryUpdate(host) &&
-    now - host.updatedAt >= HOST_UPDATE_STALL_THRESHOLD_MS
+    (host.lastUpdateFailure !== null ||
+      now - host.updatedAt >= HOST_UPDATE_STALL_THRESHOLD_MS)
   );
+}
+
+export function hostUnavailableFeatures(
+  host: Host,
+): Host["unavailableFeatures"] {
+  return host.status === "connected" ? host.unavailableFeatures : [];
 }
 
 export function formatHostUpdateStatus(host: Host): string | null {

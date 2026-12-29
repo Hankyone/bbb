@@ -16,7 +16,7 @@ import {
   rewindHostMachineKindColumns,
 } from "./helpers/rewind.js";
 
-const ADDITIONAL_PATH_ENTRIES_MIGRATION_TIMESTAMP = 1795550504908;
+const ADDITIONAL_PATH_ENTRIES_MIGRATION_TIMESTAMP = 1796237242328;
 
 it("turns each recorded additional path into an entry that replaces nothing, in order", () => {
   const db = createConnection(":memory:");

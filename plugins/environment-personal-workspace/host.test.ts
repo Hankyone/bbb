@@ -5,6 +5,8 @@ import {
   link,
   mkdir,
   mkdtemp,
+  readFile,
+  rm,
   stat,
   symlink,
   writeFile,
@@ -15,7 +17,10 @@ import { join } from "node:path";
 import { startHost } from "@get-bb/plugin/testing/host";
 import { afterEach, describe, expect, it } from "vitest";
 import { PersonalFolders } from "./contract.js";
-import { createPersonalWorkspaceHostEntry } from "./host.js";
+import {
+  ARCHIVE_RETENTION_MS,
+  createPersonalWorkspaceHostEntry,
+} from "./host.js";
 import { removeTree } from "./host/remove-tree.js";
 
 const temporaryRoots: string[] = [];
@@ -26,8 +31,8 @@ async function createDataDir(): Promise<string> {
   return join(root, "plugin-data");
 }
 
-function startFolders(dataDir: string) {
-  return startHost(createPersonalWorkspaceHostEntry(), {
+function startFolders(dataDir: string, now: () => number = Date.now) {
+  return startHost(createPersonalWorkspaceHostEntry({ now }), {
     paths: { dataDir, tempDir: join(dataDir, "tmp") },
   }).service(PersonalFolders);
 }
@@ -124,6 +129,68 @@ describe("personal workspace host entry", () => {
       }),
     ).toEqual({ removed: true });
     expect(existsSync(legacyPath)).toBe(false);
+
+    expect(
+      await folders.restore({
+        pathKey: "env_migrated-2",
+        path: legacyPath,
+      }),
+    ).toEqual({ path: legacyPath, restored: true });
+    expect(await readFile(join(legacyPath, "notes.md"), "utf8")).toBe(
+      "hello\n",
+    );
+  });
+
+  it("sets an archived workspace's files aside and moves them back on restore", async () => {
+    const dataDir = await createDataDir();
+    const folders = startFolders(dataDir);
+    const created = await folders.create({
+      pathKey: "thr_kept",
+    });
+    await mkdir(join(created.path, "reports"));
+    await writeFile(join(created.path, "reports", "findings.md"), "kept\n");
+    await folders.remove({
+      pathKey: "thr_kept",
+      path: created.path,
+    });
+    expect(existsSync(created.path)).toBe(false);
+
+    expect(
+      await folders.restore({
+        pathKey: "thr_kept-2",
+        path: created.path,
+      }),
+    ).toEqual({ path: created.path, restored: true });
+    expect(
+      await readFile(join(created.path, "reports", "findings.md"), "utf8"),
+    ).toBe("kept\n");
+    expect(existsSync(join(dataDir, "workspaces", "thr_kept-2"))).toBe(false);
+  });
+
+  it("deletes archived files after the retention window, so a later restore starts empty", async () => {
+    const dataDir = await createDataDir();
+    let clock = 1_000_000;
+    const folders = startFolders(dataDir, () => clock);
+    const created = await folders.create({
+      pathKey: "thr_old",
+    });
+    await writeFile(join(created.path, "notes.md"), "old\n");
+    await folders.remove({
+      pathKey: "thr_old",
+      path: created.path,
+    });
+
+    clock += ARCHIVE_RETENTION_MS;
+    expect(
+      await folders.restore({
+        pathKey: "thr_old-2",
+        path: created.path,
+      }),
+    ).toEqual({ path: created.path, restored: false });
+    expect(existsSync(join(created.path, "notes.md"))).toBe(false);
+    expect(
+      existsSync(join(dataDir, "archived-workspaces", `thr_old@1000000`)),
+    ).toBe(false);
   });
 
   it("finds an interrupted workspace from its path key when the path is unknown", async () => {
@@ -189,6 +256,9 @@ describe("personal workspace host entry", () => {
         pathKey: "outside",
         path: outside,
       }),
+    ).rejects.toThrow(/outside the personal folder roots/);
+    await expect(
+      folders.restore({ pathKey: "outside-2", path: outside }),
     ).rejects.toThrow(/outside the personal folder roots/);
     await expect(folders.create({ pathKey: "../escape" })).rejects.toThrow(
       /single path segment/,

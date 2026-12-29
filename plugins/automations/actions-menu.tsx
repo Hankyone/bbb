@@ -5,12 +5,14 @@ export function AutomationActionsMenu({
   pending,
   runDisabledReason,
   onRunNow,
+  onDismissFailure,
   onDelete,
 }: {
   name: string;
   pending: boolean;
   runDisabledReason?: string;
   onRunNow: () => void;
+  onDismissFailure?: () => void;
   onDelete: () => void;
 }) {
   return (
@@ -25,6 +27,15 @@ export function AutomationActionsMenu({
           disabledReason: runDisabledReason,
           onSelect: onRunNow,
         },
+        ...(onDismissFailure === undefined
+          ? []
+          : [
+              {
+                label: "Dismiss failure",
+                icon: "Check" as const,
+                onSelect: onDismissFailure,
+              },
+            ]),
         { kind: "separator" },
         {
           label: "Delete",

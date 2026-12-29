@@ -120,4 +120,43 @@ describe("daemon file streaming", () => {
       3 * HOST_FILE_CHUNK_MAX_BYTES,
     ]);
   });
+
+  it("adds the scroll script to an HTML page only for bb's own preview frame", async () => {
+    const page = new TextEncoder().encode(
+      `<p>${"é".repeat(HOST_FILE_CHUNK_MAX_BYTES / 2)}</p>`,
+    );
+    const html = {
+      ...metadata,
+      mimeType: "text/html",
+      sizeBytes: page.byteLength,
+    };
+    const read = async (offset: number, length: number) => ({
+      ...html,
+      offset,
+      content: page.slice(offset, offset + length),
+    });
+    const load = (query: string, method = "GET") =>
+      createDaemonFileStreamResponse(
+        html,
+        read,
+        new Request(`http://bb.test/page.html${query}`, { method }),
+        new Headers({ "content-type": "text/html; charset=utf-8" }),
+      );
+    const source = new TextDecoder().decode(page);
+
+    const plain = await load("");
+    expect(await plain.text()).toBe(source);
+    const framed = await load("?bb-preview-scroll=1");
+    const body = await framed.text();
+    expect(body.startsWith(source)).toBe(true);
+    expect(body.slice(source.length)).toMatch(/^\n<script>[^]+<\/script>\n$/u);
+    expect(framed.headers.get("content-length")).toBe(
+      String(new TextEncoder().encode(body).byteLength),
+    );
+    expect(framed.headers.get("etag")).not.toBe(plain.headers.get("etag"));
+
+    const check = await load("", "HEAD");
+    expect(check.headers.get("etag")).toBe(plain.headers.get("etag"));
+    expect(await check.text()).toBe("");
+  });
 });

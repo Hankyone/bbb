@@ -57,6 +57,7 @@ function moveThreadStatus(
     if (thread?.status !== from) throw new Error(`thread is not ${from}`);
     return writeThreadLifecycleStateInTransaction(tx, {
       failureKind: null,
+      silent: false,
       next: { ...empty, status: to },
       previous: empty,
       thread,
@@ -824,6 +825,46 @@ describe("threads", () => {
       now.mockRestore();
       db.$client.close();
     }
+  });
+
+  it("orders recent-sorted threads by last activity across archived state", async () => {
+    const { db, project } = setup();
+    const first = createThread(db, noopNotifier, {
+      projectId: project.id,
+      providerId: "codex",
+      createdByUserId: getOwnerUserId(db),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    const second = createThread(db, noopNotifier, {
+      projectId: project.id,
+      providerId: "codex",
+      createdByUserId: getOwnerUserId(db),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    const third = createThread(db, noopNotifier, {
+      projectId: project.id,
+      providerId: "codex",
+      createdByUserId: getOwnerUserId(db),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    archiveThread(db, noopNotifier, first.id);
+
+    const recent = listThreadsWithPendingInteractionState(db, { projectId: project.id, sort: "recent" });
+    expect(recent.map((thread) => thread.id)).toEqual([
+      first.id,
+      third.id,
+      second.id,
+    ]);
+
+    const recentLimited = listThreadsWithPendingInteractionState(db, {
+      projectId: project.id,
+      sort: "recent",
+      limit: 2,
+    });
+    expect(recentLimited.map((thread) => thread.id)).toEqual([
+      first.id,
+      third.id,
+    ]);
   });
 
   it("counts archived assigned child threads", () => {

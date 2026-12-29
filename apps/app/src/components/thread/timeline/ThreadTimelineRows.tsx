@@ -32,6 +32,7 @@ import {
   buildTimelineViewRows,
   createTimelineViewRowsCache,
   findActiveLatestBundleId,
+  isDeliveredGeneratedImage,
   parseSentThreadMessage,
   workRowGlyph,
   workRowPluginGlyph,
@@ -97,6 +98,8 @@ import {
   type TimelineTitleActionResolver,
 } from "./TimelineTitleView.js";
 import { WorkRowBody } from "./TimelineRowDetails.js";
+import { RunningCommandBackgroundButton } from "./RunningCommandBackgroundButton.js";
+import { useThreadProvider } from "../thread-provider-context.js";
 import { ToolCallDetailBlock } from "./ToolCallDetailBlock.js";
 import { TimelineDetailScroll } from "./TimelineDetailScroll.js";
 import { Button } from "@bb/shared-ui/button";
@@ -675,7 +678,7 @@ export function findStreamingAssistantMessageId(
       return lastRow.role === "assistant" ? lastRow.id : null;
     }
     if (
-      lastRow.kind === "turn" &&
+      (lastRow.kind === "turn" || lastRow.kind === "background-turns") &&
       lastRow.status === "pending" &&
       lastRow.children !== null
     ) {
@@ -842,6 +845,14 @@ function isEditableUserMessage(row: TimelineUserConversationRow): boolean {
   );
 }
 
+function isUndeliveredUserMessage(row: TimelineUserConversationRow): boolean {
+  return (
+    row.initiator === "user" &&
+    row.turnRequest.kind === "message" &&
+    row.turnRequest.status === "rejected"
+  );
+}
+
 const ConversationRowContent = memo(function ConversationRowContent({
   row,
   showAssistantMessageActions,
@@ -960,6 +971,7 @@ const ConversationRowContent = memo(function ConversationRowContent({
           timestamp={row.startedAt}
           threadId={row.threadId}
           turnRequest={row.turnRequest}
+          undelivered={isUndeliveredUserMessage(row)}
         />
       </>
     );
@@ -1123,6 +1135,19 @@ function TimelineExpandableBodyContent({
           showAssistantMessageActions={
             showAssistantMessageActions && row.status === "pending"
           }
+        />
+      );
+    case "background-turns":
+      return (
+        <TimelineRowsList
+          rows={row.children}
+          scopeActive={row.status === "pending"}
+          showAssistantMessageActions={showAssistantMessageActions}
+          compactActivityIntents={compactActivityIntents}
+          spacing="nested"
+          className={NESTED_TIMELINE_GROUP_LINE_CLASS_NAME}
+          unreadDividerAutoScroll={false}
+          unreadDividerPlacement={null}
         />
       );
     case "work":
@@ -1494,8 +1519,6 @@ function DelegationRowBody({ row }: { row: TimelineViewDelegationWorkRow }) {
 
 export const PAST_ROW_DIM_CLASS_NAME = "opacity-40";
 
-const WARNING_ROW_ICON_STYLE: CSSProperties = { color: "var(--warning-text)" };
-
 function isWarningRow(row: ThreadTimelineViewRow): boolean {
   return (
     row.kind === "system" &&
@@ -1523,6 +1546,7 @@ export function pastRowDimClassName({
     case "turn":
     case "bundle-summary":
     case "step-summary":
+    case "background-turns":
       return row.status === "completed" ? PAST_ROW_DIM_CLASS_NAME : undefined;
     case "conversation":
       return undefined;
@@ -1566,16 +1590,55 @@ function systemOperationLeadingIcon(
   }
 }
 
+type ProviderNoticeTone = "warning" | "error";
+
+function providerNoticeTone(
+  row: ThreadTimelineViewRow,
+): ProviderNoticeTone | null {
+  if (row.kind !== "system") return null;
+  switch (row.systemKind) {
+    case "error":
+      return "error";
+    case "reconnect":
+      return "warning";
+    case "operation":
+      return row.operationKind === "warning" ||
+        row.operationKind === "deprecation"
+        ? "warning"
+        : null;
+    case "debug":
+      return null;
+    default:
+      return assertNever(row);
+  }
+}
+
+const PROVIDER_NOTICE_ICON_STYLES = {
+  warning: { color: "var(--warning-text)" },
+  error: { color: "var(--destructive-text)" },
+} satisfies Record<ProviderNoticeTone, CSSProperties>;
+
 function leadingIconForSystemRow(
   row: ThreadTimelineViewRow,
 ): IconName | undefined {
-  if (row.kind !== "system" || row.systemKind !== "operation") {
+  if (row.kind !== "system") {
     return undefined;
   }
-  return systemOperationLeadingIcon(
-    row.operationKind,
-    row.operationKind === "parent-change" ? row.parentChange.action : null,
-  );
+  switch (row.systemKind) {
+    case "operation":
+      return systemOperationLeadingIcon(
+        row.operationKind,
+        row.operationKind === "parent-change" ? row.parentChange.action : null,
+      );
+    case "error":
+      return "AlertCircle";
+    case "reconnect":
+      return "AlertTriangle";
+    case "debug":
+      return undefined;
+    default:
+      return assertNever(row);
+  }
 }
 
 function leadingIconForRow(row: ThreadTimelineViewRow): IconName | undefined {
@@ -1585,13 +1648,11 @@ function leadingIconForRow(row: ThreadTimelineViewRow): IconName | undefined {
 function leadingIconStyleForRow(
   row: ThreadTimelineViewRow,
 ): CSSProperties | undefined {
-  if (isWarningRow(row)) {
-    return WARNING_ROW_ICON_STYLE;
+  if (row.kind === "work") {
+    return presentationTintStyle(workRowPresentation(row));
   }
-  if (row.kind !== "work") {
-    return undefined;
-  }
-  return presentationTintStyle(workRowPresentation(row));
+  const tone = providerNoticeTone(row);
+  return tone === null ? undefined : PROVIDER_NOTICE_ICON_STYLES[tone];
 }
 
 function useLeadingIconUrlForRow(
@@ -1742,12 +1803,17 @@ function TimelineRowView({
           scopeActive,
         })}
       >
-        <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
-          <TimelineLeadingIcon
-            icon={staticLeadingIcon}
-            iconUrl={staticLeadingIconUrl}
-            style={staticLeadingIconStyle}
-          />
+        <span className="inline-flex min-w-0 max-w-full items-start gap-1.5">
+          {staticLeadingIcon !== undefined ||
+          staticLeadingIconUrl !== undefined ? (
+            <span className="flex h-5 shrink-0 items-center">
+              <TimelineLeadingIcon
+                icon={staticLeadingIcon}
+                iconUrl={staticLeadingIconUrl}
+                style={staticLeadingIconStyle}
+              />
+            </span>
+          ) : null}
           <TitleView title={titleState.title} onTitleAction={onTitleAction} />
         </span>
       </TimelineStaticRowHeader>
@@ -1809,9 +1875,18 @@ function TimelineExpandableRowView({
   const leadingIcon = leadingIconForRow(row);
   const leadingIconUrl = useLeadingIconUrlForRow(row);
   const leadingIconStyle = leadingIconStyleForRow(row);
+  const { supportsCommandBackground } = useThreadProvider();
+  const collapsedPreview =
+    supportsCommandBackground &&
+    row.kind === "work" &&
+    row.workKind === "command" &&
+    row.status === "pending" ? (
+      <RunningCommandBackgroundButton row={row} />
+    ) : undefined;
 
   return (
     <ExpandableTimelineRow
+      collapsedPreview={collapsedPreview}
       reasoningExpansionKey={
         row.kind === "system" &&
         row.systemKind === "operation" &&
@@ -1836,7 +1911,10 @@ function TimelineExpandableRowView({
       leadingIconStyle={leadingIconStyle}
       autoExpanded={
         liveAutoExpandedRowIds.has(row.id) ||
-        initialAutoExpandedRowIds.has(row.id)
+        initialAutoExpandedRowIds.has(row.id) ||
+        (row.kind === "work" &&
+          row.workKind === "image-generation" &&
+          isDeliveredGeneratedImage(row))
       }
       forceExpanded={searchExpandedRowIds.has(row.id)}
       terminalAutoExpanded={terminalAutoExpandedRowIds.has(row.id)}

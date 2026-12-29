@@ -98,6 +98,7 @@ function summarizeTurn(turn: EventProjectionTurn): EventProjectionTurn {
     completedAt: turn.completedAt,
     status: turn.status,
     summaryCount,
+    background: turn.background,
     ...(turn.externalUserBoundarySeqs
       ? { externalUserBoundarySeqs: turn.externalUserBoundarySeqs }
       : {}),

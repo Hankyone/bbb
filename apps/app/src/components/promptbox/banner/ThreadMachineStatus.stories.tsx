@@ -29,6 +29,7 @@ function PausedMachine({ hostName }: { hostName: string }) {
       host={{
         name: hostName,
         type: "ephemeral",
+        icon: null,
         machineProviderId: modalProvider.id,
         kind: null,
         os: null,
@@ -55,6 +56,7 @@ export function States() {
             host={{
               name: "Modal Sandbox",
               type: "ephemeral",
+              icon: null,
               machineProviderId: modalProvider.id,
               kind: null,
               os: null,
@@ -72,6 +74,7 @@ export function States() {
             host={{
               name: "Modal Sandbox",
               type: "ephemeral",
+              icon: null,
               machineProviderId: modalProvider.id,
               kind: null,
               os: null,
@@ -92,6 +95,7 @@ export function States() {
             host={{
               name: "Modal Sandbox",
               type: "ephemeral",
+              icon: null,
               machineProviderId: modalProvider.id,
               kind: null,
               os: null,

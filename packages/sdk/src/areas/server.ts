@@ -1,4 +1,5 @@
 import type {
+  DirectLinkListResponse,
   ServerMoveCheckRequest,
   ServerMoveCheckResponse,
   ServerMoveStartRequest,
@@ -10,6 +11,9 @@ import type {
 import { signalRequestArgs, type CreateSdkAreaArgs } from "./common.js";
 
 export type {
+  DirectLinkListResponse,
+  DirectLinkPath,
+  DirectLinkPeerSummary,
   ServerMoveCheckItem,
   ServerMoveCheckRequest,
   ServerMoveCheckResponse,
@@ -35,6 +39,10 @@ export interface ServerExportArgs {
   signal?: AbortSignal;
 }
 
+export interface DirectLinksArgs {
+  signal?: AbortSignal;
+}
+
 export interface ServerSweepFailuresArgs {
   signal?: AbortSignal;
 }
@@ -51,6 +59,7 @@ export interface ExperimentalServerArea {
   moveStatus(args?: ServerMoveStatusArgs): Promise<ServerMoveStatusResponse>;
   cancelMove(): Promise<ServerMoveStatus>;
   export(args?: ServerExportArgs): Promise<ServerExportResult>;
+  directLinks(args?: DirectLinksArgs): Promise<DirectLinkListResponse>;
   sweepFailures(
     args?: ServerSweepFailuresArgs,
   ): Promise<ServerSweepFailuresResponse>;
@@ -110,6 +119,14 @@ export function createServerArea(
     },
     async cancelMove() {
       return transport.readJson(transport.api.v1.server.move.cancel.$post());
+    },
+    async directLinks(input) {
+      return transport.readJson(
+        transport.api.v1.server["direct-links"].$get(
+          {},
+          ...signalRequestArgs(input?.signal),
+        ),
+      );
     },
     async sweepFailures(input) {
       return transport.readJson(

@@ -34,15 +34,23 @@ vi.mock("@pierre/diffs/react", async () => {
 
 const ENVIRONMENT_ID = "env-1";
 const PREVIEW_PATH = "src/index.ts";
-const fetchMock = vi.fn(
-  async () =>
-    new Response("export const answer = 42;\n", {
-      headers: { "content-type": "text/plain" },
-    }),
-);
+const fetchMock = vi.fn();
+const versionCheck = vi.fn();
+
+function answer(_url: string, init?: RequestInit) {
+  const headers = { "content-type": "text/plain", etag: '"file-1"' };
+  if (init?.method === "HEAD") {
+    versionCheck();
+    return Promise.resolve(new Response(null, { headers }));
+  }
+  fetchMock();
+  return Promise.resolve(
+    new Response("export const answer = 42;\n", { headers }),
+  );
+}
 
 beforeEach(() => {
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", answer);
 });
 
 afterEach(() => {

@@ -44,12 +44,16 @@ does not prove reachability.
     --bootstrap-env <NAME>                Alternative private bundle source
   bb machine show <id-or-name>            Show machine details
   bb machine rename <id-or-name> <name>   Rename a machine
+  bb machine icon <id-or-name> <icon>     Set the machine icon (apple, windows, linux, laptop,
+                                          desktop, shield, cloud, terminal) or auto for its OS logo
   bb machine set <id-or-name>             Set a machine's type or offline warning
     --kind <kind>                         laptop, desktop, server or cloud; detected
                                           goes back to the detected type
     --warn-when-offline <on|off|default>  Whether the sidebar warns while it is offline
     --json                                Print the updated machine as JSON
   bb machine retry-update <id-or-name>    Retry a pending daemon update now
+  bb machine fix <id-or-name> [--json]    Start an agent thread that fixes a failed update
+                                          or missing feature
   bb machine reconcile <id-or-name>       Reconcile compute with core’s recorded state
   bb machine suspend <id-or-name>         Suspend a provider-managed machine
   bb machine resume <id-or-name>          Resume a machine (already active is a no-op)
@@ -141,7 +145,15 @@ use retry cleanup then.
 
 Machines installed from Settings run as launchd or systemd services with
 `--auto-update`: when the server is upgraded, each daemon updates its private
-bb install to match and restarts. A daemon never downgrades. Use Settings →
+bb install to match and restarts. Before switching, the daemon installs the
+new package into a scratch prefix and starts it with `--preflight`; a package
+that fails the check is never installed, and the machine reports the reason as
+`lastUpdateFailure`. A connected daemon also reports optional features it runs
+without, such as `direct-link`, in `unavailableFeatures`. Settings → Updates
+shows either problem with a "Fix with agent" button, and
+`bb machine fix <id-or-name>` does the same: it starts an agent thread in the
+private build's update project (or Personal) to diagnose and repair it, and
+answers 409 when nothing is wrong. A daemon never downgrades. Use Settings →
 Machines or `bb machine retry-update` to retry a failed update now. To opt out,
 remove `--auto-update` from the launchd plist or systemd user unit and reload
 that service; foreground `bb-app host-daemon` runs leave it off unless you pass
@@ -178,6 +190,10 @@ CLI counterpart of Settings → Updates.
                                           every persistent machine
     --machine <id-or-name>                Limit to one machine (including a sandbox)
     --json                                Print the aggregate as JSON
+  bb updates private                      Show the staged private server and desktop builds
+    --json                                Print build metadata as JSON
+  bb updates draft [version]              Prepare the private project's public-update prompt
+    --json                                Print project, release version, and prompt as JSON
   bb updates apply                        Run every available provider CLI install/update,
                                           one at a time
     --machine <id-or-name>                Limit to one machine
@@ -237,12 +253,21 @@ are viewing from unless that desktop hosts this server.
 `bb updates apply` covers provider CLIs only. It exits non-zero, with or
 without `--json`, when an install fails or a connected machine's provider
 status cannot be read; `bb machine provider-cli install` exits non-zero when
-its install fails. `bb updates app apply` updates
-bb itself when it was started from `npx bb-app` (or a global `bb-app`) without
-`--no-in-app-updates`: it installs the new version next to the running one and
-restarts into it. It does not roll back if the new version fails to start.
+its install fails. `bb updates app apply` updates bb itself when it was
+started from `npx bb-app` (or a global `bb-app`) with `--in-app-updates`
+(this private build keeps them off otherwise): it installs the new version
+next to the running one and restarts into it. It does not roll back if the
+new version fails to start.
 Desktop users update through the desktop app's relaunch, and `bb-server` cannot
 update itself. Connected daemons follow the server version automatically.
+
+Private builds use `bb updates draft` to prepare an upstream update for their
+source project instead of replacing the app with an official binary. The
+command returns a prompt without creating or starting a thread. The sidebar
+opens that prompt in a separate editable draft with the normal model picker.
+Private build notes and dates are available through `bb updates private`.
+The SDK equivalents are `sdk.system.privateBuild()` and
+`sdk.system.experimental_privateBuildUpdateDraft({ version })`.
 
 Targeting machines
 
@@ -367,6 +392,11 @@ plugins: `bb account login|status|logout` signs this server in (bb-account
 skill), and `bb connect status|on|off|expose|unexpose|unexpose-all|shares`
 serves it at `<handle>.getbb.app` and shares HTTP ports from any enrolled host
 (share-server-links skill). `bb connect servers` lists every bb on the account.
+The desktop app and connect machines use the getbb.app relay to introduce
+themselves to the server, then move their traffic to a direct WebRTC link when
+their network allows it (usually on the same local network, often over the
+internet). They fall back to the relay on their own whenever the link drops.
+`bb connect links [--json]` lists the devices on an open direct link.
 `bb connect machine-code` mints a one-time, 10-minute code that pairs the bb
 mobile app (also shown under Settings → Mobile → Add mobile device); `--json`
 prints `{code, serverUrl, apex, expiresAt}`. Without an installed bb, pair a

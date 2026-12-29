@@ -89,6 +89,7 @@ function createFakeLogger(): HostDaemonLogger {
 class FakeTerminalPty implements TerminalPtyProcess {
   disposeCount: number;
   exited = false;
+  readonly pid = process.pid;
   paused = false;
   pauseCount = 0;
   readonly killCalls: (string | null)[];
@@ -224,6 +225,7 @@ function createFakeRuntime(): AgentRuntime {
     steerTurn: vi.fn(async () => steerTurnResult),
     stopThread: vi.fn(async () => ({ providerCheckpointId: null })),
     clearThreadGoal: vi.fn(async () => ({ cleared: true })),
+    backgroundThreadCommands: vi.fn(async () => ({ backgrounded: 0 })),
     stopBackgroundTask: vi.fn(async () => ({ stopped: true })),
     renameThread: vi.fn(async () => undefined),
     archiveThread: vi.fn(async () => undefined),
@@ -278,6 +280,7 @@ function createFakeWorkspace(path: string): HostWorkspace {
       commitSha: "commit-1",
       commitSubject: "commit",
     })),
+    push: vi.fn(async () => ({ upstreamRef: "origin/main" })),
   };
 }
 
@@ -503,6 +506,29 @@ describe("TerminalManager", () => {
     expect(harness.runtimeManager.get("env-1")).toBeDefined();
     expect(harness.runtime.shutdown).not.toHaveBeenCalled();
   });
+
+  it("reports memory only for terminals whose process is still running", async () => {
+    const harness = createHarness();
+    const pty = await openTerminal(harness);
+
+    const usage = await harness.manager.readResourceUsage([
+      "term-1",
+      "term-missing",
+    ]);
+    expect(usage).toEqual([
+      {
+        terminalId: "term-1",
+        memoryBytes: expect.any(Number),
+        processCount: expect.any(Number),
+      },
+    ]);
+    expect(usage[0]?.memoryBytes).toBeGreaterThan(0);
+
+    pty.exited = true;
+    await expect(
+      harness.manager.readResourceUsage(["term-1"]),
+    ).resolves.toEqual([]);
+  }, 20_000);
 
   it("injects host credentials into a PTY and forwards terminal output as-is", async () => {
     const harness = createHarness();

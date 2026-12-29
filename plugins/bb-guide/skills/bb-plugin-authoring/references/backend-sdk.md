@@ -27,7 +27,8 @@ signatures (see "Looking up the exact API" in distribution.md).
   `restoreEnvironment` `getPluginMetadata` `updatePluginMetadata`
   `experimental_listPluginMetadata` `experimental_listAncestors`
   `experimental_listDescendants` `experimental_listCascade`
-  `experimental_regenerateTitle` `experimental_headState`; sub-areas `events` (`list` `wait`),
+  `experimental_regenerateTitle` `experimental_headState`
+  `experimental_backgroundCommands`; sub-areas `events` (`list` `wait`),
   `interactions` (`get` `list` `cancel` `resolve` `respond`), `queue`
   (`list`), `queuedMessages` (`create` `list` `update` `delete` `send`
   `reorder` `setGroupBoundary` `experimental_holdForEdit`
@@ -37,7 +38,8 @@ signatures (see "Looking up the exact API" in distribution.md).
 - `threadSections`: `list` `create` `update` `delete`
 - `projects`: `list` `get` `create` `update` `delete` `reorder` `paths`
   `files` `fileContent` `branches` `commands` `defaultExecutionOptions`
-  `newThreadExecution` `promptHistory` `sidebarBootstrap` `machineEnvironment`
+  `newThreadExecution` `promptHistory` `sidebarBootstrap` `hostRankings`
+  `machineEnvironment`
   `replaceMachineEnvironment` `setMachineEnvironmentVariable`
   `deleteMachineEnvironmentVariable`; sub-areas `attachments` (`upload` `read`
   `copy`), `sources` (`add` `update` `delete`)
@@ -479,3 +481,16 @@ export in the background, as above. A throw, a timeout or any other answer
 counts as `wait`. A disabled or uninstalled plugin is not asked, so its threads
 are removed without a copy. Core removes nothing while plugins are still
 loading and never asks again once the removal has started.
+
+## Private build exports
+
+These `@get-bb/plugin-sdk` types exist only in this private build:
+
+- `ExperimentalHostStartFixThreadArgs` and `ExperimentalHostStartFixThreadResult`
+  type `bb.sdk.hosts.experimental_startFixThread`.
+- `ExperimentalSystemPrivateBuildUpdateDraftArgs` and
+  `ExperimentalSystemPrivateBuildUpdateDraftResult` type
+  `bb.sdk.system.experimental_privateBuildUpdateDraft`, which drafts an
+  editable upgrade prompt for a requested public release version.
+- `PluginAiCompleteQuality` is the `quality` option of an AI completion:
+  `"fast"` or `"thorough"`.

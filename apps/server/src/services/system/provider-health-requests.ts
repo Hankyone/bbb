@@ -31,6 +31,13 @@ function inFlightRequests(
   return requests;
 }
 
+function healthAccount(result: ProviderHealthResult): string | null {
+  if (!result.supported) return null;
+  const { status, accountEmail, planLabel } = result.health;
+  if (status === "unknown" || status === "unsupported_version") return null;
+  return JSON.stringify([status, accountEmail, planLabel]);
+}
+
 function requestKey(args: ProviderHealthRequestArgs): string {
   return JSON.stringify([args.hostId, args.providerId, args.cwd ?? null]);
 }
@@ -67,6 +74,14 @@ export function requestProviderHealth(
         },
       }),
     )
+    .then((result) => {
+      deps.lifecycleDedupers.providerModelCatalogs.noteAccount(
+        deps,
+        { ...args, source: `health ${args.cwd ?? ""}` },
+        healthAccount(result),
+      );
+      return result;
+    })
     .finally(() => {
       if (requests.get(key) === request) requests.delete(key);
     });

@@ -57,6 +57,10 @@ then asks for the model's Daybreak program, blue when listed and otherwise red.
 After it is turned off, turns ask for the standard program. A thread that never
 set it leaves the choice to Codex.
 
+A Codex child thread starts with its parent's Daybreak choice unless the spawn
+passes `--option daybreak=...`. When the child's named model can't run with it,
+the child starts on that model without Daybreak.
+
 In `--json`, `sessionOptions` shows whether a model runs with Daybreak, without
 it, or both; `fixed: true` means only the listed value. The
 `gpt-daybreak-*-latest` aliases stay selectable only on threads that already use
@@ -75,6 +79,24 @@ them.
   visible history stay, and so does the original session. A copied goal waits
   for the next explicit turn. If the copy fails, the turn stops with the
   provider's error.
+
+## File citations and suggested follow-ups
+
+bb renders this Codex markup in assistant replies, including old ones:
+
+```text
+:codex-file-citation{path="output/report.pdf" purpose="output"}
+:codex-followup[Review the report]{prompt="Help me review the report."}
+```
+
+- Citations open the thread's file preview. Absolute paths belong to the
+  thread's host; relative paths resolve in its workspace. Use ordinary Markdown
+  links for external URLs.
+- Follow-up buttons append the prompt to the open thread's draft and keep what is
+  already there. They never send. From the CLI, send one with
+  `bb thread tell <id> "<prompt>"`.
+- Code examples and incomplete directives stay literal, and stored messages are
+  never rewritten.
 
 ## Read when needed
 

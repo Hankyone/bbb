@@ -14,6 +14,7 @@ import type {
   ProjectBranchesQuery,
   ProjectCommandsQuery,
   ProjectFilesQuery,
+  ProjectHostRankingsResponse,
   ProjectResponse,
   ProjectWithThreadsResponse,
   ProjectListQuery,
@@ -144,6 +145,10 @@ export interface ProjectSidebarBootstrapArgs {
   signal?: AbortSignal;
 }
 
+export interface ProjectHostRankingsArgs {
+  signal?: AbortSignal;
+}
+
 export interface ProjectAttachmentFileLike {
   arrayBuffer(): Promise<ArrayBuffer>;
   readonly name: string;
@@ -248,6 +253,7 @@ export type ProjectPathsResult = WorkspaceSearchPathListResponse;
 export type ProjectPromptHistoryResult = PromptHistoryResponse;
 export type ProjectReorderResult = ProjectResponse[];
 export type ProjectSidebarBootstrapResult = SidebarBootstrapResponse;
+export type ProjectHostRankingsResult = ProjectHostRankingsResponse;
 export type ProjectSourceAddResult = ProjectSource;
 export type ProjectSourceDeleteResult = OperationResponse;
 export type ProjectSourceUpdateResult = ProjectSource;
@@ -300,6 +306,9 @@ export interface ProjectsArea {
   fileContent(args: ProjectFileContentArgs): Promise<ProjectFileContentResult>;
   files(args: ProjectFilesArgs): Promise<ProjectFilesResult>;
   get(args: ProjectGetArgs): Promise<ProjectGetResult>;
+  hostRankings(
+    args?: ProjectHostRankingsArgs,
+  ): Promise<ProjectHostRankingsResult>;
   list(args?: ProjectListArgs): Promise<ProjectListResult>;
   /**
    * The provider and model a new thread in the project would start with.
@@ -326,6 +335,8 @@ export interface ProjectsArea {
 function projectUpdateJson(args: ProjectUpdateArgs): UpdateProjectRequest {
   return {
     name: args.name,
+    priority: args.priority,
+    hidden: args.hidden,
   };
 }
 
@@ -784,6 +795,14 @@ export function createProjectsArea(args: CreateSdkAreaArgs): ProjectsArea {
             nextProjectId: input.nextProjectId,
           },
         }),
+      );
+    },
+    async hostRankings(input = {}) {
+      return transport.readJson(
+        transport.api.v1["project-host-rankings"].$get(
+          {},
+          ...signalRequestArgs(input.signal),
+        ),
       );
     },
     async sidebarBootstrap(input = {}) {

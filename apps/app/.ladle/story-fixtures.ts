@@ -616,6 +616,8 @@ export function makeWorkspaceStatus(
     branch: {
       currentBranch: BRANCH_NAMES.feature,
       defaultBranch: BRANCH_NAMES.default,
+      upstream: null,
+      remotes: [],
     },
     checkout: {
       kind: "branch",

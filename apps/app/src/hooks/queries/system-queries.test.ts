@@ -125,6 +125,7 @@ describe("useSystemProviderInfo", () => {
       capabilities: {
         supportsThreadArchive: true,
         supportsThreadRename: true,
+        supportsCommandBackground: false,
         supportsServiceTier: true,
         supportsNativeUserQuestion: false,
         supportsFork: true,
@@ -320,6 +321,7 @@ describe("useSystemExecutionOptions", () => {
         capabilities: {
           supportsThreadArchive: false,
           supportsThreadRename: false,
+          supportsCommandBackground: false,
           supportsFork: false,
           permissionModes: ["full"],
         },
@@ -424,6 +426,7 @@ describe("useSystemExecutionOptions", () => {
       capabilities: {
         supportsThreadArchive: false,
         supportsThreadRename: false,
+        supportsCommandBackground: false,
         supportsServiceTier: false,
         supportsNativeUserQuestion: false,
         supportsFork: true,

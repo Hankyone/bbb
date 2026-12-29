@@ -101,6 +101,47 @@ describe("split layout persistence", () => {
     },
   );
 
+  it("closes a saved pane whose plugin page was removed", () => {
+    const thread = {
+      type: "pane" as const,
+      paneId: "pane-1",
+      content: {
+        kind: "thread" as const,
+        projectId: "project-1",
+        threadId: "thread-1",
+      },
+    };
+    const triage = {
+      type: "pane" as const,
+      paneId: "pane-2",
+      content: {
+        kind: "plugin-panel" as const,
+        pluginId: "bb-recap",
+        panelPath: "triage",
+        subPath: "",
+      },
+    };
+
+    expect(
+      deserializeSplitLayout(
+        serializeSplitLayout({
+          root: {
+            type: "split",
+            dir: "row",
+            sizes: [0.5, 0.5],
+            children: [thread, triage],
+          },
+          focusedPaneId: "pane-2",
+        }),
+      ),
+    ).toEqual({ root: thread, focusedPaneId: "pane-1" });
+    expect(
+      deserializeSplitLayout(
+        serializeSplitLayout({ root: triage, focusedPaneId: "pane-2" }),
+      ),
+    ).toBeNull();
+  });
+
   it("round-trips and restores all eight panes with focus and sizes intact", () => {
     const eightPanes = layoutWithPaneCount(8);
 

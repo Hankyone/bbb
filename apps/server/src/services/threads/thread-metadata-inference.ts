@@ -5,10 +5,12 @@ import {
   applyGeneratedThreadTitle,
   generateThreadMetadataWithOutcome,
   readTitleInput,
+  sanitizeGeneratedTitle,
 } from "./title-generation.js";
 import { dispatchThreadRenameCommand } from "./thread-commands.js";
 import { runtimeErrorLogFields } from "../lib/error-log-fields.js";
 import { perDbRegistry } from "../lib/per-db-registry.js";
+import { buildThreadRetitlePrompt } from "./thread-retitle.js";
 
 const pendingTitles = new WeakMap<object, Map<string, Promise<void>>>();
 
@@ -75,4 +77,50 @@ export async function threadTitleSettled(
   threadId: string,
 ): Promise<void> {
   await perDbRegistry(pendingTitles, deps.db).get(threadId);
+}
+
+export async function inferAttachmentThreadTitle(
+  deps: LoggedPendingInteractionWorkSessionDeps,
+  threadId: string,
+): Promise<void> {
+  const thread = getThread(deps.db, threadId);
+  if (
+    !thread ||
+    thread.deletedAt !== null ||
+    thread.title !== null ||
+    thread.titleFallback !== null
+  ) {
+    return;
+  }
+  const prompt = buildThreadRetitlePrompt(deps.db, threadId);
+  if (prompt === null) return;
+  const outcome = await deps.aiServices.complete({
+    task: "thread-title",
+    label: "Attachment thread title generation",
+    log: { threadId },
+    prompt,
+    quality: "fast",
+  });
+  if (!outcome.ok) return;
+  const title = sanitizeGeneratedTitle(outcome.text);
+  if (title === null || !applyGeneratedThreadTitle(deps, { threadId, title })) {
+    return;
+  }
+  const titledThread = getThread(deps.db, threadId);
+  const environment = titledThread?.environmentId
+    ? getEnvironment(deps.db, titledThread.environmentId)
+    : null;
+  if (
+    !titledThread ||
+    !environment ||
+    (titledThread.status !== "active" && titledThread.status !== "idle")
+  ) {
+    return;
+  }
+  dispatchThreadRenameCommand(deps, {
+    environment: { id: environment.id, hostId: environment.hostId },
+    providerId: titledThread.providerId,
+    threadId,
+    title,
+  });
 }

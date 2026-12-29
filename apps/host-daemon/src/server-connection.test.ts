@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import type { HostUnavailableFeature } from "@bb/domain";
 import {
   hostDaemonDaemonWsMessageSchema,
   type HostDaemonServerRoutes,
@@ -38,6 +39,7 @@ interface ConnectionFixtureArgs extends CreateServerClientFixtureArgs {
   serverHeaders?: Record<string, string>;
   routes?: ServerRouteResolver;
   protocolSelfUpdater?: ProtocolSelfUpdater;
+  unavailableFeatures?: HostUnavailableFeature[];
   onSelfUpdateInstalled?: () => void | Promise<void>;
   onMachineShutdown?: () => void | Promise<void>;
   onInteractiveRequestsEnded?: ServerConnectionOptions["onInteractiveRequestsEnded"];
@@ -282,6 +284,7 @@ function createConnectionFixture(args: ConnectionFixtureArgs = {}) {
       }),
     serverClient: serverClient.serverClient,
     protocolSelfUpdater: args.protocolSelfUpdater,
+    unavailableFeatures: args.unavailableFeatures,
     onSelfUpdateInstalled: args.onSelfUpdateInstalled,
     onMachineShutdown: args.onMachineShutdown,
     onInteractiveRequestsEnded: args.onInteractiveRequestsEnded,
@@ -789,7 +792,10 @@ describe("ServerConnection", () => {
     });
     const { connection } = createConnectionFixture({
       openSessionError: protocolError,
-      protocolSelfUpdater: { handleProtocolMismatch },
+      protocolSelfUpdater: {
+        handleProtocolMismatch,
+        readUpdateFailure: async () => null,
+      },
       onSelfUpdateInstalled,
     });
 
@@ -798,6 +804,32 @@ describe("ServerConnection", () => {
       expect(handleProtocolMismatch).toHaveBeenCalledOnce();
       expect(handleProtocolMismatch).toHaveBeenCalledWith({ force: false });
       expect(onSelfUpdateInstalled).toHaveBeenCalledOnce();
+    });
+    await connection.shutdown();
+  });
+
+  it("tells the server why its last update failed and which features are off", async () => {
+    const updateFailure =
+      "The new bb host package could not start: Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'node-datachannel'";
+    const unavailableFeatures: HostUnavailableFeature[] = [
+      {
+        feature: "direct-link",
+        reason: "direct link: the WebRTC runtime could not load",
+      },
+    ];
+    const { connection, openSession } = createConnectionFixture({
+      protocolSelfUpdater: {
+        handleProtocolMismatch: vi.fn(async () => "failed" as const),
+        readUpdateFailure: async () => updateFailure,
+      },
+      unavailableFeatures,
+    });
+
+    void connection.start();
+    await vi.waitFor(() => {
+      expect(openSession).toHaveBeenCalledWith(
+        expect.objectContaining({ updateFailure, unavailableFeatures }),
+      );
     });
     await connection.shutdown();
   });
@@ -815,7 +847,10 @@ describe("ServerConnection", () => {
     });
     const { connection } = createConnectionFixture({
       openSessionError: protocolError,
-      protocolSelfUpdater: { handleProtocolMismatch },
+      protocolSelfUpdater: {
+        handleProtocolMismatch,
+        readUpdateFailure: async () => null,
+      },
     });
 
     void connection.start();
@@ -838,7 +873,10 @@ describe("ServerConnection", () => {
     });
     const { connection, webSocket } = createConnectionFixture({
       openSessionError: protocolError,
-      protocolSelfUpdater: { handleProtocolMismatch },
+      protocolSelfUpdater: {
+        handleProtocolMismatch,
+        readUpdateFailure: async () => null,
+      },
       startupTimeoutMs: 100,
     });
 
@@ -1436,6 +1474,95 @@ describe("ServerConnection", () => {
       expect(frames[0]).toBeInstanceOf(Uint8Array);
       expect(typeof frames[1]).toBe("string");
       expect(JSON.parse(String(frames[1])).message).toEqual(reply);
+    } finally {
+      await connection.shutdown();
+    }
+  });
+
+  it("lets a file asked for during a large download go after one piece of it", async () => {
+    const { connection, webSocket } = createConnectionFixture();
+    try {
+      await connection.start();
+      const socket = webSocket.sockets[0];
+      if (!socket) throw new Error("Expected test socket");
+      vi.mocked(socket.send).mockClear();
+      webSocket.setBufferedAmount(socket, 10 * 1024 * 1024);
+      const answer = (requestId: string, path: string) =>
+        connection.sendMessage({
+          type: "host-rpc.response",
+          requestId,
+          commandType: "host.read_file_chunk",
+          ok: true,
+          result: {
+            path,
+            sizeBytes: 64 * 1024,
+            modifiedAtMs: 1,
+            mimeType: null,
+            revision: "a".repeat(64),
+            offset: 0,
+            content: new Uint8Array(32 * 1024),
+          },
+        });
+      for (const piece of ["big-1", "big-2", "big-3", "big-4"]) {
+        answer(piece, "/tmp/clip.mp4");
+      }
+      answer("small", "/tmp/notes.txt");
+      await webSocket.drain(socket);
+
+      const order = vi
+        .mocked(socket.send)
+        .mock.calls.map(
+          ([frame]) =>
+            /"requestId":"([^"]+)"/u.exec(
+              typeof frame === "string" ? frame : Buffer.from(frame).toString(),
+            )?.[1],
+        );
+      expect(order).toEqual(["big-1", "small", "big-2", "big-3", "big-4"]);
+    } finally {
+      await connection.shutdown();
+    }
+  });
+
+  it("drops waiting file chunks when their request is cancelled", async () => {
+    const { connection, webSocket } = createConnectionFixture();
+    try {
+      await connection.start();
+      const socket = webSocket.sockets[0];
+      if (!socket) throw new Error("Expected test socket");
+      vi.mocked(socket.send).mockClear();
+      webSocket.setBufferedAmount(socket, 10 * 1024 * 1024);
+      for (const requestId of ["left", "wanted"]) {
+        connection.sendMessage({
+          type: "host-rpc.response",
+          requestId,
+          commandType: "host.read_file_chunk",
+          ok: true,
+          result: {
+            path: "/tmp/clip.mp4",
+            sizeBytes: 64 * 1024,
+            modifiedAtMs: 1,
+            mimeType: "video/mp4",
+            revision: "a".repeat(64),
+            offset: 0,
+            content: new Uint8Array(64 * 1024),
+          },
+        });
+      }
+      webSocket.deliver(socket, {
+        type: "host-rpc.cancel",
+        requestId: "left",
+      });
+      await webSocket.drain(socket);
+
+      const frames = vi
+        .mocked(socket.send)
+        .mock.calls.map(([frame]) =>
+          typeof frame === "string" ? frame : Buffer.from(frame).toString(),
+        );
+      expect(frames.filter((frame) => frame.includes('"left"'))).toEqual([]);
+      expect(frames.filter((frame) => frame.includes('"wanted"'))).toHaveLength(
+        1,
+      );
     } finally {
       await connection.shutdown();
     }

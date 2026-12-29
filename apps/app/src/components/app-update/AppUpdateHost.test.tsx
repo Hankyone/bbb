@@ -18,6 +18,10 @@ import { appToast } from "@/components/ui/app-toast";
 import { systemAppUpdateQueryKey } from "@/hooks/queries/query-keys";
 import { sdk } from "@/lib/sdk";
 import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
+import {
+  clearTrackedPrivateBuildInstall,
+  trackPrivateBuildInstall,
+} from "@/components/private-build/private-build-install-session";
 import { AppUpdateHost } from "./AppUpdateHost";
 import {
   closeAppUpdateResultDetails,
@@ -187,6 +191,31 @@ describe("AppUpdateHost", () => {
     await waitFor(() => expect(onRevisionChanged).toHaveBeenCalledOnce());
     expect(appToast.success).not.toHaveBeenCalled();
     expect(sdk.system.acknowledgeAppUpdate).not.toHaveBeenCalled();
+  });
+
+  it("leaves the reload to the private build update screen while it follows an install", async () => {
+    trackPrivateBuildInstall({
+      id: "install-1",
+      version: "0.46.0",
+      startedAt: Date.now(),
+    });
+    vi.mocked(sdk.system.appUpdate).mockResolvedValue(
+      status({ current: { commit: null, version: "1.0.0" } }),
+    );
+    const onRevisionChanged = vi.fn();
+    const { queryClient } = renderHost({ onRevisionChanged });
+    await waitFor(() =>
+      expect(queryClient.getQueryData(systemAppUpdateQueryKey())).toBeDefined(),
+    );
+
+    vi.mocked(sdk.system.appUpdate).mockResolvedValue(
+      status({ lastResult: result() }),
+    );
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => expect(sdk.system.appUpdate).toHaveBeenCalledTimes(2));
+
+    expect(onRevisionChanged).not.toHaveBeenCalled();
+    clearTrackedPrivateBuildInstall();
   });
 
   it("keeps the details open when dismissing the result fails", async () => {

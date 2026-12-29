@@ -43,8 +43,9 @@ export function booleanQueryValue(
 
 export async function readExecutionOptions(
   transport: BbSdkTransport,
-  input: Omit<SystemExecutionOptionsQuery, "preferCached"> & {
+  input: Omit<SystemExecutionOptionsQuery, "preferCached" | "passive"> & {
     preferCached?: boolean;
+    passive?: boolean;
     signal?: AbortSignal;
   },
 ): Promise<SystemExecutionOptionsResponse> {
@@ -63,6 +64,7 @@ export async function readExecutionOptions(
               : input.preferCached
                 ? "true"
                 : "false",
+          ...(input.passive ? { passive: "true" as const } : {}),
         },
       },
       ...signalRequestArgs(input.signal),

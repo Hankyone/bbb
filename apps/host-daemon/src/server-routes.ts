@@ -56,6 +56,7 @@ interface Candidate extends ServerRouteTarget {
 export interface ServerRouteResolverOptions {
   anchorUrl: string;
   anchorHeaders: Record<string, string>;
+  preferred?: { url: string; headers: Record<string, string> } | null;
   persisted: PersistedServerRoutes | null;
   persist?: (routes: PersistedServerRoutes) => Promise<void>;
   logger: HostDaemonLogger;
@@ -80,6 +81,7 @@ export function sameServerRoute(
 
 export class ServerRouteResolver {
   private readonly anchor: Candidate;
+  private readonly preferred: Candidate | null;
   private readonly fetchFn: RouteFetch;
   private serverId: string | null;
   private learned: HostDaemonServerRoutes["routes"];
@@ -98,9 +100,18 @@ export class ServerRouteResolver {
       routeKey(options.persisted.anchorUrl) === this.anchor.key
         ? options.persisted
         : null;
+    this.preferred =
+      options.preferred == null
+        ? null
+        : {
+            key: routeKey(options.preferred.url),
+            url: options.preferred.url,
+            headers: options.preferred.headers,
+            route: null,
+          };
     this.serverId = persisted?.serverId ?? null;
     this.learned = persisted?.routes ?? [];
-    this.activeKey = this.anchor.key;
+    this.activeKey = this.preferred?.key ?? this.anchor.key;
     this.fetchFn = options.fetchFn ?? ((input, init) => fetch(input, init));
   }
 
@@ -212,7 +223,8 @@ export class ServerRouteResolver {
   }
 
   private rankedCandidates(): Candidate[] {
-    const candidates: Candidate[] = [];
+    const candidates: Candidate[] =
+      this.preferred === null ? [] : [this.preferred];
     for (const route of this.learned) {
       const key = routeKey(route.url);
       if (candidates.some((candidate) => candidate.key === key)) continue;

@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -62,5 +64,25 @@ describe.skipIf(process.platform === "win32")("removeTree", () => {
       symlinked: await permissions(symlinkedFile),
       hardLinked: await permissions(hardLinkedFile),
     }).toEqual({ directory: "555", symlinked: "444", hardLinked: "444" });
+  });
+});
+
+describe.runIf(process.platform === "win32")("removeTree on Windows", () => {
+  it("waits for a process that is exiting inside the tree to release it", async () => {
+    const root = await createRoot();
+    const tree = path.join(root, "workspace");
+    await fs.mkdir(path.join(tree, "src"), { recursive: true });
+    await fs.writeFile(path.join(tree, "src", "index.ts"), "export {};\n");
+    const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 600)"], {
+      cwd: tree,
+      stdio: "ignore",
+    });
+    const exited = once(child, "exit");
+    await once(child, "spawn");
+
+    await removeTree(tree);
+
+    await expect(fs.lstat(tree)).rejects.toMatchObject({ code: "ENOENT" });
+    await exited;
   });
 });

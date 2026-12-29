@@ -34,6 +34,8 @@ it("keeps the last known status when a refresh fails", async () => {
                   branch: {
                     currentBranch: "feature",
                     defaultBranch: "main",
+                    upstream: null,
+                    remotes: [],
                   },
                 }),
               },

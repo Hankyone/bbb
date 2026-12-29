@@ -37,10 +37,16 @@ The native Windows host is alpha. It runs from the Windows desktop installer or
   setup and teardown scripts
 - project paths are drive-letter paths such as `C:\Users\me\repo`; UNC paths
   are refused
-- terminals run PowerShell 7 when installed, otherwise Windows PowerShell
+- terminals run Git Bash, so commands work the same as on macOS and Linux;
+  without Git they fall back to PowerShell 7, then Windows PowerShell
 - a Windows machine can be added to another server from Settings → Machines
   with the PowerShell command; its daemon runs in the signed-in user's session
 - the server cannot be moved to a Windows machine
+- a server on Windows raises its own process priority class to above normal at
+  startup, so builds and tests that saturate every core cannot starve its event
+  loop (99th-percentile delay fell from about 96 ms to 22 ms with 16 busy
+  cores); processes it spawns still start at normal priority. Check it with
+  `Get-Process -Id <server pid> | Select-Object PriorityClass`
 
 ## Mobile app
 

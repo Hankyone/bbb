@@ -571,6 +571,7 @@ describe("thread runtime display", () => {
     ]) {
       for (let index = 0; index < count; index += 1) {
         createQueuedThreadMessage(db, noopNotifier, {
+          background: false,
           senderUserId: null,
           threadId: thread.id,
           content: [{ type: "text", text: `queued ${index}`, mentions: [] }],
@@ -852,4 +853,51 @@ describe("thread runtime display", () => {
       activePlanModeCount: 1,
     });
   });
+});
+
+it("returns the same durable retry phase in thread detail and sidebar data", () => {
+  const { db, hostId, hub } = setup();
+  const { thread } = createThreadWithEnvironment({
+    db,
+    hostId,
+    status: "active",
+  });
+  const session = openTestSession({ db, hostId });
+  registerTestDaemon(hub, { hostId, sessionId: session.id });
+  appendStoredThreadEvent(db, noopNotifier, {
+    threadId: thread.id,
+    scope: turnScope("turn"),
+    type: "turn/started",
+    data: { providerThreadId: "provider" },
+  });
+  appendStoredThreadEvent(db, noopNotifier, {
+    threadId: thread.id,
+    scope: turnScope("turn"),
+    type: "provider/error",
+    data: {
+      providerThreadId: "provider",
+      message: "Timeout",
+      willRetry: true,
+      retry: { attempt: 2, maxAttempts: 8, delayMs: 6000 },
+    },
+  });
+  const runtime = resolveThreadRuntimeState(
+    { db, hub },
+    {
+      threadId: thread.id,
+      environmentHostId: hostId,
+      status: "active",
+      failure: null,
+    },
+  );
+  expect(runtime.execution).toMatchObject({
+    phase: "retrying",
+    attempt: 2,
+    maxAttempts: 8,
+  });
+  const entries = toThreadListEntryResponses(
+    { db, hub, providerRegistry },
+    { threads: [createThreadListEntry({ thread, environmentHostId: hostId })] },
+  );
+  expect(entries[0]?.runtime.execution).toEqual(runtime.execution);
 });

@@ -29,6 +29,7 @@ export const codexAiCompleteInputSchema = z
   .object({
     model: z.string().min(1),
     prompt: z.string().min(1),
+    reasoningEffort: z.enum(["none", "low"]),
     timeoutMs: z.number().int().positive(),
   })
   .strict();

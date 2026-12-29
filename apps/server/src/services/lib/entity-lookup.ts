@@ -94,6 +94,8 @@ export function toHostRecord(
     name: row.name,
     type: row.type,
     status,
+    platform: row.platform,
+    icon: row.icon,
     route,
     machineProviderId: row.machineProviderId,
     ownerThreadId: row.ownerThreadId,
@@ -128,6 +130,8 @@ export function toHostRecord(
     maxPermissionMode: row.maxPermissionMode,
     lastSeenAt: row.lastSeenAt,
     lastRejectedProtocolVersion: row.lastRejectedProtocolVersion,
+    lastUpdateFailure: row.lastUpdateFailure,
+    unavailableFeatures: row.unavailableFeatures,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

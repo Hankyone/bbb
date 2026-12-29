@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { createDesktopQuitController } from "../src/desktop-quit.js";
+import {
+  createDesktopQuitController,
+  formatDesktopQuitPrompt,
+  readDesktopQuitRisk,
+  type DesktopQuitRisk,
+} from "../src/desktop-quit.js";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -11,11 +16,11 @@ function deferred<T>() {
 
 function setup() {
   const deps = {
-    readStatus: vi.fn(async () => ({
-      confirmDesktopQuit: true,
-      runningAgentCount: 2,
+    readRisk: vi.fn(async (): Promise<DesktopQuitRisk | null> => ({
+      kind: "agents",
+      count: 2,
     })),
-    confirm: vi.fn(async (_count: number | null) => ({
+    confirm: vi.fn(async (_risk: DesktopQuitRisk) => ({
       quit: false,
       dontAskAgain: false,
     })),
@@ -48,7 +53,7 @@ describe("desktop quit confirmation", () => {
       const { deps, controller } = setup();
       expect(controller.shouldCloseWindow(platform, true)).toBe(false);
       await settle();
-      expect(deps.confirm).toHaveBeenCalledWith(2);
+      expect(deps.confirm).toHaveBeenCalledWith({ kind: "agents", count: 2 });
       expect(deps.finishQuit).not.toHaveBeenCalled();
       deps.confirm.mockResolvedValue({ quit: true, dontAskAgain: false });
       expect(controller.shouldCloseWindow(platform, true)).toBe(false);
@@ -77,7 +82,7 @@ describe("desktop quit confirmation", () => {
     const { deps, request } = setup();
     expect(request().preventDefault).toHaveBeenCalledOnce();
     await settle();
-    expect(deps.confirm).toHaveBeenCalledWith(2);
+    expect(deps.confirm).toHaveBeenCalledWith({ kind: "agents", count: 2 });
     expect(deps.finishQuit).not.toHaveBeenCalled();
     expect(deps.quitApplication).not.toHaveBeenCalled();
     deps.confirm.mockResolvedValue({ quit: true, dontAskAgain: false });
@@ -118,12 +123,9 @@ describe("desktop quit confirmation", () => {
     expect(deps.finishQuit).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { confirmDesktopQuit: true, runningAgentCount: 0 },
-    { confirmDesktopQuit: false, runningAgentCount: 3 },
-  ])("quits without prompting for %j", async (status) => {
+  it("quits without prompting when nothing would stop", async () => {
     const { deps, request } = setup();
-    deps.readStatus.mockResolvedValue(status);
+    deps.readRisk.mockResolvedValue(null);
     request();
     await settle();
     expect(deps.confirm).not.toHaveBeenCalled();
@@ -132,10 +134,13 @@ describe("desktop quit confirmation", () => {
 
   it("asks conservatively when the server is unavailable", async () => {
     const { deps, request } = setup();
-    deps.readStatus.mockRejectedValue(new Error("offline"));
+    deps.readRisk.mockRejectedValue(new Error("offline"));
     request();
     await settle();
-    expect(deps.confirm).toHaveBeenCalledWith(null);
+    expect(deps.confirm).toHaveBeenCalledWith({
+      kind: "agents",
+      count: null,
+    });
     expect(deps.finishQuit).not.toHaveBeenCalled();
   });
 
@@ -143,12 +148,9 @@ describe("desktop quit confirmation", () => {
     "system shutdown or update supersedes a pending %s",
     async (pending) => {
       const { deps, controller, request } = setup();
-      const status = deferred<{
-        confirmDesktopQuit: boolean;
-        runningAgentCount: number;
-      }>();
+      const risk = deferred<DesktopQuitRisk | null>();
       const decision = deferred<{ quit: boolean; dontAskAgain: boolean }>();
-      if (pending === "lookup") deps.readStatus.mockReturnValue(status.promise);
+      if (pending === "lookup") deps.readRisk.mockReturnValue(risk.promise);
       else deps.confirm.mockReturnValue(decision.promise);
       request();
       await settle();
@@ -157,7 +159,7 @@ describe("desktop quit confirmation", () => {
       await settle();
       expect(deps.finishQuit).toHaveBeenCalledOnce();
       expect(deps.quitApplication).toHaveBeenCalledOnce();
-      status.resolve({ confirmDesktopQuit: true, runningAgentCount: 2 });
+      risk.resolve({ kind: "agents", count: 2 });
       decision.resolve({ quit: true, dontAskAgain: true });
       await settle();
       expect(deps.finishQuit).toHaveBeenCalledOnce();
@@ -184,5 +186,103 @@ describe("desktop quit confirmation", () => {
     await settle();
     expect(deps.quitApplication).toHaveBeenCalledOnce();
     expect(deps.onError).toHaveBeenCalledTimes(2);
+  });
+});
+
+function respond(status: number, body: unknown) {
+  return vi.fn(async (_url: string) => Response.json(body, { status }));
+}
+
+const serverMoved = {
+  code: "server_moved",
+  message: "This bb server moved to Studio desktop.",
+  details: {
+    serverUrl: "https://studio.example",
+    toHostName: "Studio desktop",
+    movedAt: 1,
+  },
+};
+
+function readRisk(
+  fetchImpl: (url: string) => Promise<Response>,
+  service: string | null = null,
+) {
+  return readDesktopQuitRisk({
+    fetchImpl,
+    findMachineService: async () => service,
+    serverUrl: "http://127.0.0.1:38886",
+  });
+}
+
+describe("what quitting the desktop app would stop", () => {
+  it.each([
+    [{ confirmDesktopQuit: true, runningAgentCount: 0 }, null],
+    [{ confirmDesktopQuit: false, runningAgentCount: 3 }, null],
+    [
+      { confirmDesktopQuit: true, runningAgentCount: 3 },
+      { kind: "agents", count: 3 },
+    ],
+  ])("reads %j from a server that runs here", async (status, expected) => {
+    const fetchImpl = respond(200, status);
+    await expect(readRisk(fetchImpl)).resolves.toEqual(expected);
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(
+      "http://127.0.0.1:38886/api/v1/system/quit-status",
+    );
+  });
+
+  it("stops nothing once the server moved and a background service runs this computer", async () => {
+    await expect(
+      readRisk(respond(410, serverMoved), "/LaunchAgents/bb.plist"),
+    ).resolves.toBeNull();
+  });
+
+  it("disconnects this computer when the server moved and only the app connects it", async () => {
+    await expect(readRisk(respond(410, serverMoved))).resolves.toEqual({
+      kind: "connection",
+      toHostName: "Studio desktop",
+    });
+  });
+
+  it.each([
+    ["a server error", respond(500, { code: "internal_error" })],
+    ["another 410 answer", respond(410, { code: "gone" })],
+    [
+      "no answer",
+      async () => {
+        throw new TypeError("fetch failed");
+      },
+    ],
+  ])(
+    "fails on %s instead of assuming it is safe",
+    async (_label, fetchImpl) => {
+      await expect(readRisk(fetchImpl, "/bb.plist")).rejects.toThrow();
+    },
+  );
+
+  it("says what stops, and offers Don't ask again only where it can be saved", () => {
+    expect(
+      formatDesktopQuitPrompt(
+        { kind: "connection", toHostName: "Studio desktop" },
+        "darwin",
+      ),
+    ).toEqual({
+      canDisable: false,
+      detail: "Quitting bb disconnects it and stops any agents working on it.",
+      message:
+        "This Mac stays connected to Studio desktop only while bb is open",
+    });
+    expect(
+      formatDesktopQuitPrompt({ kind: "agents", count: 1 }, "win32"),
+    ).toEqual({
+      canDisable: true,
+      detail: "Quitting bb stops it.",
+      message: "1 agent is working on this computer's bb server",
+    });
+    expect(
+      formatDesktopQuitPrompt({ kind: "agents", count: null }, "darwin"),
+    ).toMatchObject({
+      canDisable: true,
+      message: "Agents may be working on this Mac's bb server",
+    });
   });
 });

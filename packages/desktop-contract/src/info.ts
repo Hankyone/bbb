@@ -47,6 +47,16 @@ export type BbDesktopClipboardContent = z.infer<
   typeof bbDesktopClipboardContentSchema
 >;
 
+export const bbDesktopKeepPdfPlaceRequestSchema = z
+  .object({
+    fromUrl: z.string().startsWith("blob:"),
+    toUrl: z.string().startsWith("blob:"),
+  })
+  .strict();
+export type BbDesktopKeepPdfPlaceRequest = z.infer<
+  typeof bbDesktopKeepPdfPlaceRequestSchema
+>;
+
 export const bbDesktopPairServerRequestSchema = z
   .object({ code: z.string().min(1).max(64) })
   .strict();
@@ -92,6 +102,7 @@ export interface BbDesktopAttentionThreads {
 
 export interface BbDesktopApi extends BbDesktopInfo {
   browser: BbDesktopBrowserApi;
+  directLinkBaseUrl?(): string | null;
   getServerChoices?(): Promise<BbDesktopServerChoice[]>;
   listServerChoices?(): Promise<BbDesktopServerChoice[]>;
   onServerChoicesChange?(
@@ -110,6 +121,7 @@ export interface BbDesktopApi extends BbDesktopInfo {
   setAttentionThreads?(threads: BbDesktopAttentionThreads): void;
   getWindowState?(): Promise<BbDesktopWindowState>;
   installUpdate(): Promise<void>;
+  keepPdfPlace?(request: BbDesktopKeepPdfPlaceRequest): Promise<void>;
   macosTrafficLightInset?: number;
   macosTrafficLightTopInset?: number;
   onChange(listener: BbDesktopInfoChangeHandler): BbDesktopInfoUnsubscribe;

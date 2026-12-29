@@ -123,6 +123,29 @@ export async function refreshGitState(
   );
 }
 
+export async function readWorkspaceStatus(
+  plugins: GitPluginRpc,
+  user: ExperimentalPluginRpcUser,
+  args: {
+    environmentId: string;
+    workspacePath: string;
+    mergeBaseBranch: string | undefined;
+  },
+): Promise<WorkspaceStatus> {
+  const status = gitStatusResultSchema.parse(
+    await callGitPlugin(plugins, user, "workspaceStatus", {
+      environmentId: args.environmentId,
+      ...(args.mergeBaseBranch === undefined
+        ? {}
+        : { mergeBaseBranch: args.mergeBaseBranch }),
+    }),
+  );
+  if (status.outcome !== "available") {
+    throwUnavailableRead(status, args.workspacePath);
+  }
+  return status.workspace;
+}
+
 export async function readCommitInputs(
   plugins: GitPluginRpc,
   user: ExperimentalPluginRpcUser,

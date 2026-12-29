@@ -65,6 +65,12 @@ export function shouldShowFaviconAttentionDot({
   );
 }
 
+export function countUnreadSidebarThreads(
+  sidebarThreads: readonly FaviconSidebarThread[],
+): number {
+  return sidebarThreads.filter(isUnreadSidebarThread).length;
+}
+
 export function desktopAttentionThreads(
   sidebarThreads: readonly FaviconSidebarThread[],
 ): { pendingThreadIds: string[]; unreadThreadIds: string[] } {

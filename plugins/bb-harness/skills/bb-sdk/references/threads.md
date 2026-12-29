@@ -1,6 +1,6 @@
 # bb SDK: threads
 
-53 methods of `threads`: threads: read, start, send to, stop, organise.
+58 methods of `threads`: threads: read, start, send to, stop, organise.
 Call one from a script with `await tools.bb({ method, args })`. Never pass `signal`.
 Generated from the SDK's types by `scripts/generate-sdk-catalog.mjs`; do not edit.
 
@@ -129,6 +129,7 @@ How many threads match every filter given, counted in the database without listi
   projectId?: string;
   providerId?: string;
   status?: "active" | "error" | "idle" | "pending" | "starting" | "stopping";
+  unread?: boolean;
 }
 ```
 
@@ -211,6 +212,20 @@ Returns: `{ ok: true; progress: "complete" | "in-progress"; }`
 Deeper fields are named only. The whole shape: `references/full/threads.editMessage.md`.
 
 Returns: `{ ok: true; operationId: string; requestSequence: number; }`
+
+## threads.experimental_backgroundCommands
+
+Move the thread's running shell commands to the background so the agent continues and reads queued messages. The commands keep running and the agent hears when they finish. Answers 409 when the thread's provider cannot do this; `backgrounded` is 0 when nothing was running.
+
+`args`:
+
+```ts
+{
+  threadId: string;
+}
+```
+
+Returns: `{ backgrounded: number; }`
 
 ## threads.experimental_export
 
@@ -318,6 +333,21 @@ Returns: `{ threads: { threadId: string; descendantIds: string[]; }[]; }`
 
 Returns: `{ threads: { threadId: string; metadata: JsonObject; }[]; }`
 
+## threads.experimental_moveToProject
+
+Move `threadIds` (1–200) to `projectId` with every thread below them and the workspaces they use. Rejects with 409 and changes nothing when a workspace is shared with a thread that is not moving. Threads already in the project are skipped. Experimental: see docs/api_to_audit.md.
+
+`args`:
+
+```ts
+{
+  projectId: string;
+  threadIds: string[];
+}
+```
+
+Returns: `{ movedThreadIds: string[]; movedEnvironmentIds: string[]; }`
+
 ## threads.experimental_regenerateTitle
 
 Generate a new title from the thread's first task message, its latest user messages, and the agent's latest replies, in the task's language. The current title is kept when it still fits, when no title service is available, or when generation fails, and the call rejects with the reason on failure. Experimental: see docs/api_to_audit.md.
@@ -331,6 +361,18 @@ Generate a new title from the thread's first task message, its latest user messa
 ```
 
 Returns: `{ id: string; projectId: string; environmentId: string | null; providerId: string; title: string | null; titleFallback: string | null; sectionId: string | null; status: "error" | "pending" | "active" | "idle" | "starting" | "stopping"; parentThreadId: string | null; lifecycleOwnerThreadId: string |…`
+
+## threads.experimental_release
+
+`args`:
+
+```ts
+{
+  threadId: string;
+}
+```
+
+Returns: `{ released: boolean; }`
 
 ## threads.fork
 
@@ -445,6 +487,18 @@ Returns: `{ id: string; projectId: string; environmentId: string | null; provide
 
 Returns: `JsonObject`
 
+## threads.inputAvailability
+
+`args`:
+
+```ts
+{
+  threadId: string;
+}
+```
+
+Returns: `{ status: "available"; } | { status: "unavailable" | "locked"; message: string; }`
+
 ## threads.list
 
 A page of the threads that match every filter given; `limit`, the page size, is required. `threadIds` reads up to 200 threads by ID in one call, which is how to read the status of many threads at once.
@@ -465,6 +519,7 @@ A page of the threads that match every filter given; `limit`, the page size, is 
   parentThreadId?: string;
   projectId?: string;
   sectionId?: string;
+  sort?: "recent";
   sourceThreadId?: string;
   threadIds?: string[];
   unsectioned?: boolean;
@@ -631,6 +686,20 @@ Ask the environment provider to restore the destroyed environment of a thread an
 
 Returns: `{ id: string; projectId: string; environmentId: string | null; providerId: string; title: string | null; titleFallback: string | null; sectionId: string | null; status: "error" | "pending" | "active" | "idle" | "starting" | "stopping"; parentThreadId: string | null; lifecycleOwnerThreadId: string |…`
 
+## threads.retitle
+
+Rename the thread from its conversation: an emoji and a specific name, shown as "original → current" when the thread drifted. Reads the opening and recent user messages and the latest replies, and asks the AI service chosen for thread titles for a thorough answer. Replaces any existing title. Rejects with 409 when the thread has no messages or thread titles are turned off, and 503 when the service fails.
+
+`args`:
+
+```ts
+{
+  threadId: string;
+}
+```
+
+Returns: `{ id: string; projectId: string; environmentId: string | null; providerId: string; title: string | null; titleFallback: string | null; sectionId: string | null; status: "error" | "pending" | "active" | "idle" | "starting" | "stopping"; parentThreadId: string | null; lifecycleOwnerThreadId: string |…`
+
 ## threads.retry
 
 Re-submit a failed turn. The retry is an ordinary dispatch attempt, so a `sendAt` in the future queues it on the clock and a `message.dispatch` hook can still hold it; the response says which of the two happened. Refused unless the thread's `failedTurn` is set and its `retryQueued` is false.
@@ -667,6 +736,7 @@ Returns: `{ active: { total: number; totalCapped: boolean; results: { thread: { 
 
 ```ts
 {
+  background?: boolean;
   compactFirst?: true;
   executionInputSources?: {
     model?: "client-preference" | "explicit";

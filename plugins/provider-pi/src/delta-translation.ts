@@ -42,6 +42,7 @@ const piEventTypeSchema = z
     type: z.enum([
       "agent_end",
       "agent_start",
+      "auto_retry_start",
       "compaction_end",
       "compaction_start",
       "message_end",
@@ -821,6 +822,28 @@ export function createPiDeltaTranslator(
           return [];
         }
         return [{ kind: "input.provider", text, ...parentRefField }];
+      }
+
+      case "auto_retry_start": {
+        const parsed = z
+          .object({
+            attempt: z.number().int().positive(),
+            maxAttempts: z.number().int().positive(),
+            delayMs: z.number().nonnegative(),
+            errorMessage: z.string().optional(),
+          })
+          .safeParse(event);
+        if (!parsed.success) return unexpectedSdkEventDeltas(event, context);
+        const { errorMessage, ...retry } = parsed.data;
+        return [
+          {
+            kind: "provider.error",
+            message: "Retrying automatically",
+            ...(errorMessage ? { detail: errorMessage } : {}),
+            willRetry: true,
+            retry,
+          },
+        ];
       }
 
       case "compaction_start": {

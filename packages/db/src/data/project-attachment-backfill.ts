@@ -1,6 +1,7 @@
 import { and, asc, eq, gt, gte, ne, notInArray, sql } from "drizzle-orm";
 import { storedAttachmentPaths } from "@bb/domain";
 import type { DbConnection, DbQueryConnection } from "../connection.js";
+import { eventData } from "./event-data.js";
 import { acquireProjectAttachmentOwnership } from "./project-attachments.js";
 import {
   events,
@@ -139,7 +140,7 @@ export function readAttachmentBackfillInput(
     state = startAttachmentBackfillPhase(state, "events", thread.id);
   if (state.phase === "events") {
     const row = db
-      .select({ data: events.data, sequence: events.sequence })
+      .select({ data: eventData, sequence: events.sequence })
       .from(events)
       .where(
         and(

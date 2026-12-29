@@ -327,11 +327,11 @@ function describeParsedPiRawEvent(
         case "agent_start":
         case "compaction_end":
         case "compaction_start":
+        case "auto_retry_start":
         case "tool_execution_end":
         case "tool_execution_update":
           return { kind: `sdk/${event.sdkType}`, coverage: "normalized" };
         case "auto_retry_end":
-        case "auto_retry_start":
         case "entry_appended":
         case "queue_update":
         case "session_info_changed":

@@ -21,6 +21,7 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { useImmediateRouteNavigate } from "@/components/ui/app-route-anchor";
+import { EDITION } from "@bb/domain";
 import type { ProjectResponse } from "@bb/server-contract";
 import { Icon } from "@bb/shared-ui/icon";
 import { useRedirectRetiredPluginPaths } from "@/lib/retired-plugin-redirect";
@@ -100,6 +101,7 @@ import {
 import { useDesktopWindowState } from "@/hooks/useDesktopWindowState";
 import { useDataDirectoryCommand } from "@/hooks/useDataDirectoryCommand";
 import { useWindowReloadCommand } from "@/hooks/useWindowReloadCommand";
+import { useHoldScreenWhenEnabled } from "@/hooks/useKeepScreenOn";
 import { usePluginSafeModeCommands } from "@/hooks/usePluginSafeModeCommands";
 import { usePluginCachePruneCommand } from "@/hooks/usePluginCachePruneCommand";
 import { useServerDaemonLogsCommand } from "@/hooks/useServerDaemonLogsCommand";
@@ -116,6 +118,7 @@ import { dispatchBrowserViewBoundsSync } from "@/lib/browser-view-bounds-sync";
 import { useFaviconBadge } from "@/lib/favicon-color-preference";
 import { shellSetBadge } from "@/lib/native-shell";
 import {
+  countUnreadSidebarThreads,
   desktopAttentionThreads,
   shouldShowFaviconAttentionDot,
 } from "./faviconAttentionDot";
@@ -335,7 +338,7 @@ function SidebarTriggerOverlay({
           : APP_OVERLAY_LAYER.sidebarTrigger,
       }}
       className={cn(
-        "fixed top-[env(safe-area-inset-top)] left-[env(safe-area-inset-left)]",
+        "fixed top-[env(safe-area-inset-top)] left-(--bb-edge-inset-left)",
         COMPACT_SHELF_HIDDEN_FIXED_CHROME_CLASS,
         CHROME_ROW_CLASS,
         BROWSER_SIDEBAR_TRIGGER_INSET_CLASS,
@@ -560,6 +563,7 @@ function AppLayoutContent({ children }: AppLayoutProps) {
   useWindowReloadCommand();
   usePluginSafeModeCommands();
   usePluginCachePruneCommand();
+  useHoldScreenWhenEnabled();
   const archivedSectionId = isArchivedView
     ? new URLSearchParams(location.search).get("sectionId")
     : null;
@@ -707,7 +711,7 @@ function AppLayoutContent({ children }: AppLayoutProps) {
       return projectLabel ?? projectId;
     }
     const routeTitle = resolveRouteTitle(location.pathname)?.title;
-    return routeTitle && routeTitle.length > 0 ? routeTitle : "BB";
+    return routeTitle && routeTitle.length > 0 ? routeTitle : EDITION.name;
   })();
   const currentThreadPendingInteractionsQuery = useThreadPendingInteractions(
     threadId ?? "",
@@ -736,14 +740,16 @@ function AppLayoutContent({ children }: AppLayoutProps) {
     () => compactPage?.attention ?? desktopAttentionThreads(sidebarThreads),
     [compactPage?.attention, sidebarThreads],
   );
-  const pendingThreadCount =
-    compactPage?.pendingCount ?? attentionThreads.pendingThreadIds.length;
+  const unreadThreadCount = useMemo(
+    () => countUnreadSidebarThreads(sidebarThreads),
+    [sidebarThreads],
+  );
   useEffect(() => {
     window.bbDesktop?.setAttentionThreads?.(attentionThreads);
   }, [attentionThreads]);
   useEffect(() => {
-    shellSetBadge(pendingThreadCount);
-  }, [pendingThreadCount]);
+    shellSetBadge(unreadThreadCount);
+  }, [unreadThreadCount]);
   useEffect(
     () => () =>
       window.bbDesktop?.setAttentionThreads?.({
@@ -866,7 +872,7 @@ function AppLayoutContent({ children }: AppLayoutProps) {
                   ref={setContentShell}
                   data-testid="app-layout-content-shell"
                   data-app-content-shell=""
-                  className="relative flex h-full min-h-0 min-w-0 w-full flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-(--bb-content-bottom-inset) pl-[env(safe-area-inset-left)] [--bb-content-bottom-inset:var(--bb-safe-area-bottom,env(safe-area-inset-bottom))]"
+                  className="relative flex h-full min-h-0 min-w-0 w-full flex-col pt-[env(safe-area-inset-top)] pr-(--bb-edge-inset-right) pb-(--bb-content-bottom-inset) pl-(--bb-edge-inset-left) [--bb-content-bottom-inset:var(--bb-safe-area-bottom,env(safe-area-inset-bottom))]"
                 >
                   {showHeader ? (
                     <AppHeader

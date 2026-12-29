@@ -1,8 +1,10 @@
 import { createCipheriv, randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   projects,
   appSettingsValues,
@@ -237,14 +239,26 @@ it("migrates legacy settings without changing ciphertext or requiring its key", 
     })
     .run();
   db.$client.exec("DROP TABLE environment_variables");
-  const sql = await readFile(
-    new URL(
-      "../../../../../packages/db/drizzle/0123_cheerful_tomorrow_man.sql",
-      import.meta.url,
+  const environmentMigration = readMigrationFiles({
+    migrationsFolder: fileURLToPath(
+      new URL("../../../../../packages/db/drizzle", import.meta.url),
     ),
-    "utf8",
+  }).find((migration) =>
+    migration.sql.some((statement) =>
+      statement.includes("CREATE TABLE `environment_variables`"),
+    ),
   );
-  db.$client.exec(sql);
+  if (!environmentMigration) {
+    throw new Error("environment_variables migration not found");
+  }
+  for (const statement of environmentMigration.sql) {
+    if (
+      statement.includes("environment_variables") ||
+      statement.includes("machineEnvironment:")
+    ) {
+      db.$client.exec(statement);
+    }
+  }
   expect(
     db
       .select()

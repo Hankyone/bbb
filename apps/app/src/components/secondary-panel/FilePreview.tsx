@@ -1,7 +1,8 @@
 import { SourceLoadingSkeleton } from "@/components/code/code-loading-skeletons";
 import {
-  type CSSProperties,
   type ReactNode,
+  type Ref,
+  type SyntheticEvent,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -47,7 +48,7 @@ import {
 } from "@bb/shared-ui/tooltip";
 import { copyToClipboardWithToast } from "@/lib/clipboard";
 import { formatByteSize } from "@bb/shared-ui/lib/format-byte-size";
-import { saveFile } from "@/lib/save-file";
+import { saveFile, saveShownFile } from "@/lib/save-file";
 import { openUrlInExternalBrowser } from "@/lib/url-open-routing";
 import type {
   FilePreviewLineRange,
@@ -67,6 +68,9 @@ import {
   FilePreviewPath,
 } from "./FilePreviewChrome.js";
 import { useImageTabLightbox } from "./ImageTabLightboxContext.js";
+import { HtmlPreviewFrame } from "./HtmlPreviewFrame.js";
+import { PdfFilePreview } from "./PdfFilePreview.js";
+import type { FilePreviewStatus } from "./useFilePreviewUpdates.js";
 
 export interface FilePreviewFile {
   cacheKey?: string;
@@ -82,10 +86,8 @@ export interface UnsupportedFilePreviewFile {
   url: string;
 }
 
-type IframePreviewSandbox = "allow-scripts";
-
 interface IframeFilePreviewTarget {
-  sandbox: IframePreviewSandbox;
+  sandbox: "allow-scripts";
   title: string;
   url: string;
 }
@@ -97,6 +99,7 @@ export type FilePreviewState =
   | { kind: "error"; message?: string }
   | { kind: "unsupported"; file: UnsupportedFilePreviewFile }
   | { kind: "image"; url: string }
+  | { kind: "pdf"; url: string }
   | { kind: "video"; url: string }
   | {
       kind: "html";
@@ -126,6 +129,9 @@ interface FilePreviewProps {
   onOpenInEditor?: (path: string) => void;
   onRefresh?: () => void;
   isRefreshing?: boolean;
+  fileStatus?: FilePreviewStatus;
+  reloadCount?: number;
+  rootRef?: Ref<HTMLDivElement>;
   markdownLinkRouting?: MarkdownLinkRouting;
   statusLabel?: string | null;
   headerAccessory?: ReactNode;
@@ -135,6 +141,7 @@ interface FilePreviewProps {
 interface FilePreviewBodyProps {
   iframePreview: ReactNode;
   notFoundMessage: string;
+  reloadCount: number;
   state: FilePreviewState;
   path: string;
   lineOverflowMode: CodeOverflowMode;
@@ -153,7 +160,7 @@ interface HtmlFilePreviewBodyProps {
 
 interface FilePreviewHeaderProps {
   accessory: ReactNode;
-  download: FilePreviewDownload | null;
+  onDownload: (() => void) | null;
   previewIcon: ReactNode;
   path: string;
   copyPath: string | null;
@@ -162,6 +169,7 @@ interface FilePreviewHeaderProps {
   onOpenInEditor?: (path: string) => void;
   onRefresh?: () => void;
   isRefreshing: boolean;
+  fileStatus: FilePreviewStatus;
   statusLabel: string | null;
   toggleKind: FilePreviewToggleKind | null;
   showLineOverflowToggle: boolean;
@@ -238,11 +246,6 @@ const CSV_PREVIEW_MAX_ROWS = 500;
 const CSV_PREVIEW_ROW_HEIGHT_PX = 29;
 const CSV_PREVIEW_OVERSCAN_ROWS = 8;
 
-const HTML_FILE_PREVIEW_IFRAME_STYLE = {
-  width: "100%",
-  height: "100%",
-  border: 0,
-} as CSSProperties;
 const IFRAME_LOADING_INDICATOR_DELAY_MS = 160;
 const FILE_PREVIEW_HEADER_ICON_BUTTON_CLASS =
   "h-5 w-5 rounded-sm p-0 [&_[data-icon-root]]:size-3 max-md:pointer-coarse:h-9 max-md:pointer-coarse:w-9 max-md:pointer-coarse:[&_[data-icon-root]]:size-5";
@@ -465,16 +468,22 @@ export function FilePreview({
   onOpenInEditor,
   onRefresh,
   isRefreshing = false,
+  fileStatus = "current",
+  reloadCount = 0,
+  rootRef,
   markdownLinkRouting,
   statusLabel = null,
   headerAccessory = null,
   notFoundMessage = "File not found.",
 }: FilePreviewProps) {
+  const saveDownload =
+    state.kind === "image" || state.kind === "ready" ? saveShownFile : saveFile;
   const iframeTarget = state.kind === "html" ? state.iframe : null;
   const iframeKey = JSON.stringify([
     state.kind,
     iframeTarget?.url,
     state.kind === "html" ? state.file.cacheKey : null,
+    reloadCount,
   ]);
   const [iframeLoad, setIframeLoad] = useState<{
     key: string;
@@ -491,8 +500,9 @@ export function FilePreview({
   const iframePreview =
     iframeTarget === null ? null : (
       <IframeFilePreview
-        key={iframeKey}
+        key={iframeTarget.url}
         {...iframeTarget}
+        reloadKey={iframeKey}
         loadState={iframeLoadState}
         onLoadStateChange={(status) =>
           setIframeLoad((current) =>
@@ -561,6 +571,7 @@ export function FilePreview({
     !usesCustomPreviewLayout;
   const usesFullHeightLayout =
     usesIframeLayout ||
+    state.kind === "pdf" ||
     usesCsvPreviewLayout ||
     usesCodeLayout ||
     usesMarkdownPreviewLayout ||
@@ -568,6 +579,7 @@ export function FilePreview({
 
   return (
     <div
+      ref={rootRef}
       className={
         usesFullHeightLayout
           ? cn(
@@ -584,7 +596,9 @@ export function FilePreview({
       {headerMode === "file" ? (
         <FilePreviewHeader
           accessory={headerAccessory}
-          download={download}
+          onDownload={
+            download === null ? null : () => void saveDownload(download)
+          }
           previewIcon={
             <FilePreviewIcon
               key={path}
@@ -601,6 +615,7 @@ export function FilePreview({
           onOpenInEditor={onOpenInEditor}
           onRefresh={onRefresh}
           isRefreshing={isRefreshing}
+          fileStatus={fileStatus}
           statusLabel={statusLabel}
           toggleKind={toggleKind}
           showLineOverflowToggle={showLineOverflowToggle}
@@ -618,6 +633,7 @@ export function FilePreview({
         <FilePreviewBody
           iframePreview={iframePreview}
           notFoundMessage={notFoundMessage}
+          reloadCount={reloadCount}
           state={state}
           path={path}
           lineOverflowMode={lineOverflowMode}
@@ -633,6 +649,7 @@ export function FilePreview({
 function FilePreviewBody({
   iframePreview,
   notFoundMessage,
+  reloadCount,
   state,
   path,
   lineOverflowMode,
@@ -661,7 +678,17 @@ function FilePreviewBody({
     return <UnsupportedFilePreview file={state.file} />;
   }
   if (state.kind === "image") {
-    return <FilePreviewImage url={state.url} alt={path} />;
+    return <FilePreviewImage key={path} url={state.url} alt={path} />;
+  }
+  if (state.kind === "pdf") {
+    return (
+      <PdfFilePreview
+        key={path}
+        path={path}
+        reloadCount={reloadCount}
+        url={state.url}
+      />
+    );
   }
   if (state.kind === "video") {
     return <FilePreviewVideo url={state.url} title={path} />;
@@ -707,7 +734,7 @@ function FilePreviewBody({
 
 function FilePreviewHeader({
   accessory,
-  download,
+  onDownload,
   previewIcon,
   path,
   copyPath,
@@ -716,6 +743,7 @@ function FilePreviewHeader({
   onOpenInEditor,
   onRefresh,
   isRefreshing,
+  fileStatus,
   statusLabel,
   toggleKind,
   showLineOverflowToggle,
@@ -747,9 +775,14 @@ function FilePreviewHeader({
           </span>
         )}
         <TooltipProvider delayDuration={300}>
+          <FileStatusIndicator
+            isRefreshing={isRefreshing}
+            onRefresh={onRefresh}
+            status={fileStatus}
+          />
           {!isNarrow ? (
             <>
-              {onRefresh ? (
+              {onRefresh && fileStatus !== "changed" ? (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -774,7 +807,7 @@ function FilePreviewHeader({
                   </TooltipContent>
                 </Tooltip>
               ) : null}
-              {download !== null ? (
+              {onDownload !== null ? (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -782,7 +815,7 @@ function FilePreviewHeader({
                       variant="ghost"
                       size="icon"
                       className={FILE_PREVIEW_HEADER_ICON_BUTTON_CLASS}
-                      onClick={() => void saveFile(download)}
+                      onClick={onDownload}
                       aria-label="Download"
                     >
                       <Icon name="Download" aria-hidden />
@@ -948,8 +981,8 @@ function FilePreviewHeader({
                     <Icon name="Copy" aria-hidden /> {copyFileContentsLabel}
                   </DropdownMenuItem>
                 ) : null}
-                {download !== null ? (
-                  <DropdownMenuItem onSelect={() => void saveFile(download)}>
+                {onDownload !== null ? (
+                  <DropdownMenuItem onSelect={onDownload}>
                     <Icon name="Download" aria-hidden /> Download
                   </DropdownMenuItem>
                 ) : null}
@@ -988,6 +1021,54 @@ function FilePreviewHeader({
         </div>
       ) : null}
     </FilePreviewHeaderFrame>
+  );
+}
+
+function FileStatusIndicator({
+  isRefreshing,
+  onRefresh,
+  status,
+}: {
+  isRefreshing: boolean;
+  onRefresh?: () => void;
+  status: FilePreviewStatus;
+}) {
+  if (status === "current") return null;
+  if (status === "deleted" || onRefresh === undefined) {
+    return (
+      <span
+        role="status"
+        className={cn(
+          "shrink-0 leading-5 text-muted-foreground",
+          COARSE_POINTER_TEXT_SM_CLASS,
+        )}
+      >
+        {status === "deleted" ? "File deleted" : "File changed"}
+      </span>
+    );
+  }
+  return (
+    <span role="status" className="shrink-0">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className={cn(
+              "h-5 gap-1 rounded-sm px-1.5 max-md:pointer-coarse:h-9 max-md:pointer-coarse:px-2.5 [&_[data-icon-root]]:size-3",
+              COARSE_POINTER_TEXT_SM_CLASS,
+            )}
+            disabled={isRefreshing}
+            onClick={onRefresh}
+          >
+            <Icon name="RotateCcw" aria-hidden />
+            File changed
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">Load the new version</TooltipContent>
+      </Tooltip>
+    </span>
   );
 }
 
@@ -1225,7 +1306,24 @@ function CsvFilePreview({ file, onSelectionAddToChat }: CsvFilePreviewProps) {
   );
 }
 
-function FilePreviewImage({ url, alt }: FilePreviewImageProps) {
+function useLoadedImageUrl(url: string): string {
+  const [loadedUrl, setLoadedUrl] = useState(url);
+  useEffect(() => {
+    if (url === loadedUrl) return;
+    const image = new Image();
+    image.onload = () => setLoadedUrl(url);
+    image.onerror = () => setLoadedUrl(url);
+    image.src = url;
+    return () => {
+      image.onload = null;
+      image.onerror = null;
+    };
+  }, [loadedUrl, url]);
+  return loadedUrl;
+}
+
+function FilePreviewImage({ url: latestUrl, alt }: FilePreviewImageProps) {
+  const url = useLoadedImageUrl(latestUrl);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const imageTabLightbox = useImageTabLightbox();
 
@@ -1263,11 +1361,46 @@ function FilePreviewImage({ url, alt }: FilePreviewImageProps) {
   );
 }
 
+interface VideoPlayback {
+  isPlaying: boolean;
+  rate: number;
+  time: number;
+}
+
 function FilePreviewVideo({ url, title }: FilePreviewVideoProps) {
+  const playback = useRef<VideoPlayback>({
+    isPlaying: false,
+    rate: 1,
+    time: 0,
+  });
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const remember = (event: SyntheticEvent<HTMLVideoElement>) => {
+    if (loadedUrl !== url) return;
+    const video = event.currentTarget;
+    playback.current = {
+      isPlaying: !video.paused && !video.ended,
+      rate: video.playbackRate,
+      time: video.currentTime,
+    };
+  };
   return (
     <div className="pt-4">
       <video
         src={url}
+        onLoadedMetadata={(event) => {
+          const video = event.currentTarget;
+          const { isPlaying, rate, time } = playback.current;
+          setLoadedUrl(url);
+          if (loadedUrl === null || loadedUrl === url) return;
+          video.playbackRate = rate;
+          video.currentTime = Math.min(time, video.duration);
+          if (isPlaying) void video.play().catch(() => {});
+        }}
+        onPause={remember}
+        onPlay={remember}
+        onRateChange={remember}
+        onSeeked={remember}
+        onTimeUpdate={remember}
         title={title}
         className="block max-h-[34rem] w-full bg-black"
         controls
@@ -1320,9 +1453,11 @@ function IframeFilePreview({
   title,
   url,
   loadState,
+  reloadKey,
   onLoadStateChange,
 }: IframeFilePreviewTarget & {
   loadState: IframeLoadState;
+  reloadKey: string;
   onLoadStateChange: (state: IframeLoadState) => void;
 }) {
   if (loadState === "error") {
@@ -1337,16 +1472,14 @@ function IframeFilePreview({
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-hidden">
-      <iframe
-        title={title}
-        src={url}
-        sandbox={sandbox}
-        style={HTML_FILE_PREVIEW_IFRAME_STYLE}
-        onLoad={() => onLoadStateChange("loaded")}
-        onError={() => onLoadStateChange("error")}
-      />
-    </div>
+    <HtmlPreviewFrame
+      title={title}
+      url={url}
+      reloadKey={reloadKey}
+      sandbox={sandbox}
+      onLoad={() => onLoadStateChange("loaded")}
+      onError={() => onLoadStateChange("error")}
+    />
   );
 }
 

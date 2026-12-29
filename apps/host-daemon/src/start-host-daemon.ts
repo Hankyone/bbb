@@ -8,6 +8,7 @@ import {
   setParcelWatcherBackend,
 } from "@bb/host-watcher";
 import { createLogger } from "@bb/logger";
+import { hostProblemMessage, type HostUnavailableFeature } from "@bb/domain";
 import { createHostDaemonApp } from "./app.js";
 import {
   readHostAuthState,
@@ -15,6 +16,7 @@ import {
   writeHostAuthState,
 } from "./auth-state.js";
 import type { HostDaemon } from "./daemon.js";
+import { startDaemonDirectLink, type DaemonDirectLink } from "./direct-link.js";
 import { enrollDaemonHost } from "./enroll.js";
 import { loadHostIdentity, persistHostId } from "./identity.js";
 import { acquireDaemonLock } from "./lock.js";
@@ -24,6 +26,7 @@ import { ServerResponseError } from "./server-client.js";
 import {
   prepareRuntimeShellEnv,
   resolvePowerShellExecutionPolicyDefault,
+  ensureBbExecutable,
   resolveBbExecutablePathInDirectory,
   resolveLocalBbExecutablePath,
 } from "./runtime-shell-env.js";
@@ -80,6 +83,7 @@ export async function startHostDaemon(
 
   let app: Awaited<ReturnType<typeof createHostDaemonApp>> | undefined;
   let machineAuthProxy: MachineAuthProxy | undefined;
+  let directLink: DaemonDirectLink | undefined;
   try {
     const persistedAuth = await readHostAuthState(dataDir);
     const identity = await loadHostIdentity({
@@ -140,9 +144,45 @@ export async function startHostDaemon(
       dataDir,
     });
     lockDiagnosticsLogger = logger;
+    try {
+      if (await ensureBbExecutable(bbExecutablePath)) {
+        logger.warn(
+          { bbExecutablePath },
+          "Restored the executable permission on the bb CLI",
+        );
+      }
+    } catch (error) {
+      logger.warn(
+        { err: error, bbExecutablePath },
+        "Could not make the bb CLI executable",
+      );
+    }
+    const unavailableFeatures: HostUnavailableFeature[] = [];
+    if (options.serverHeaders !== undefined) {
+      directLink = await startDaemonDirectLink({
+        serverUrl,
+        serverHeaders: options.serverHeaders,
+        label: `${identity.hostName} machine`,
+        logger,
+      }).catch((error: unknown) => {
+        logger.warn(
+          { err: error },
+          "The direct link is unavailable; this machine will use the relay",
+        );
+        unavailableFeatures.push({
+          feature: "direct-link",
+          reason: hostProblemMessage(error),
+        });
+        return undefined;
+      });
+    }
     const routes = new ServerRouteResolver({
       anchorUrl: serverUrl,
       anchorHeaders: options.serverHeaders ?? {},
+      preferred:
+        directLink === undefined
+          ? null
+          : { url: directLink.url, headers: directLink.headers },
       persisted: await readPersistedServerRoutes(dataDir, logger),
       persist: persistServerRoutes(dataDir),
       logger,
@@ -197,6 +237,7 @@ export async function startHostDaemon(
       dataDir,
       routes,
       hostKey,
+      unavailableFeatures,
       autoUpdate: options.autoUpdate,
       supervised: options.supervised,
       bridgeBundleDir: options.bridgeBundleDir,
@@ -216,7 +257,10 @@ export async function startHostDaemon(
       runtimeShellEnvResolvedAtMs,
       resolveRuntimeShellEnv,
       hostWatcher,
-      closeMachineAuthProxy: machineAuthProxy?.close,
+      closeMachineAuthProxy: async () => {
+        await machineAuthProxy?.close();
+        await directLink?.close();
+      },
       exitProcess: (code) => process.exit(code),
     });
     const startedApp = app;
@@ -237,6 +281,7 @@ export async function startHostDaemon(
   } catch (error) {
     if (!app) {
       await machineAuthProxy?.close().catch(() => undefined);
+      await directLink?.close().catch(() => undefined);
       await releaseLock().catch(() => undefined);
     }
     throw error;

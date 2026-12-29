@@ -5,11 +5,20 @@ const TOKEN_COMPACT_FORMATTER = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0,
 });
 
+export function contextWindowUsageLimit(
+  usage: ThreadContextWindowUsage,
+): number {
+  return usage.autoCompactAtTokens === undefined
+    ? usage.modelContextWindow
+    : Math.min(usage.autoCompactAtTokens, usage.modelContextWindow);
+}
+
 export function calculateContextWindowUsagePercent(
   usage: ThreadContextWindowUsage,
 ): number {
-  if (usage.modelContextWindow <= 0) return 0;
-  const ratio = usage.usedTokens / usage.modelContextWindow;
+  const limit = contextWindowUsageLimit(usage);
+  if (limit <= 0) return 0;
+  const ratio = usage.usedTokens / limit;
   const clampedRatio = Math.min(Math.max(ratio, 0), 1);
   return Math.round(clampedRatio * 100);
 }

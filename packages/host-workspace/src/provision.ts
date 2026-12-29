@@ -4,6 +4,8 @@ import {
   type CommitOptions,
   type LocalStateSnapshot,
   type CommitResult,
+  type PushOptions,
+  type PushResult,
   Workspace,
 } from "./host-workspace.js";
 import { inspectGitRepository, type SharedGitRefsSnapshot } from "./git.js";
@@ -37,6 +39,7 @@ export interface HostWorkspace {
   getSharedGitRefsSnapshot(): Promise<SharedGitRefsSnapshot>;
   getAdditionalWorkspaceWriteRoots(): Promise<string[]>;
   commit(options: CommitOptions): Promise<CommitResult>;
+  push(options: PushOptions): Promise<PushResult>;
 }
 
 export function provisionWorkspace(

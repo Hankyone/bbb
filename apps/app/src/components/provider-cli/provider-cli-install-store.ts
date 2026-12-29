@@ -319,10 +319,6 @@ function runInstall(job: ProviderCliInstallJob): void {
 
       if (completedEvent?.success) {
         recordOutcome("succeeded");
-        void invalidateHostProviderCliStatus({
-          queryClient: appQueryClient,
-          hostId,
-        });
         void invalidateSystemExecutionOptions({
           queryClient: appQueryClient,
           hostId,
@@ -366,6 +362,12 @@ function runInstall(job: ProviderCliInstallJob): void {
         toastId: failureToastId,
       });
     })
+    .then(() =>
+      invalidateHostProviderCliStatus({
+        queryClient: appQueryClient,
+        hostId,
+      }).catch(() => undefined),
+    )
     .finally(() => {
       if (snapshot.runningJobKey === jobKey) {
         setSnapshot({ runningJobKey: null });

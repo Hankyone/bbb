@@ -1,6 +1,6 @@
 {
   "bb--git": {
-    "version": "1.0",
+    "version": "1.1",
     "members": {
       "branches": "state 3e0ef57cd7c3",
       "clearViewed": "method 82f1f8a0305b",
@@ -14,9 +14,9 @@
       "refresh": "method fc6fec62a871",
       "repos": "state ac0821265f28",
       "setMergeBase": "method 720e01d562fb",
-      "status": "state 7389881380e1",
+      "status": "state dbeb90120e86",
       "viewed": "state 3afa76292a37",
-      "workspaceStatus": "state f31068232d1f"
+      "workspaceStatus": "state 7409837cecf2"
     }
   },
   "bb--github-pr-status": {

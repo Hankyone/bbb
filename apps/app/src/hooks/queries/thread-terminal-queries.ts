@@ -5,6 +5,7 @@ import type {
   TerminalCreateTarget,
   TerminalListResponse,
   TerminalSession,
+  TerminalUsageResponse,
   UpdateTerminalRequest,
 } from "@bb/server-contract";
 import { BbHttpError, sdk } from "@/lib/sdk";
@@ -13,7 +14,11 @@ import {
   applyTerminalSessionMissing,
   applyTerminalSessionUpsert,
 } from "../cache-owners/terminal-cache-owner";
-import { terminalsQueryKey, type TerminalQueryScope } from "./query-keys";
+import {
+  activeTerminalUsageQueryKey,
+  terminalsQueryKey,
+  type TerminalQueryScope,
+} from "./query-keys";
 import { requireEnabledQueryArg, type QueryOptions } from "./query-helpers";
 import { REALTIME_OWNED_NO_FOCUS_QUERY_POLICY } from "./query-policies";
 
@@ -74,6 +79,33 @@ export function useEnvironmentTerminals(id: string, options?: QueryOptions) {
     id ? { kind: "environment", environmentId: id } : null,
     options,
   );
+}
+
+const ACTIVE_TERMINALS_REFETCH_INTERVAL_MS = 30_000;
+
+export function useActiveTerminals() {
+  return useQuery<TerminalListResponse>({
+    queryKey: terminalsQueryKey({ kind: "active" }),
+    queryFn: ({ signal }) =>
+      sdk.terminals.list({ scope: { kind: "active" }, signal }),
+    ...REALTIME_OWNED_NO_FOCUS_QUERY_POLICY,
+    refetchInterval: ACTIVE_TERMINALS_REFETCH_INTERVAL_MS,
+  });
+}
+
+const ACTIVE_TERMINAL_USAGE_REFETCH_INTERVAL_MS = 5_000;
+
+export function useActiveTerminalUsage(options: { enabled: boolean }) {
+  return useQuery<TerminalUsageResponse>({
+    queryKey: activeTerminalUsageQueryKey(),
+    queryFn: ({ signal }) =>
+      sdk.terminals.usage({ scope: { kind: "active" }, signal }),
+    enabled: options.enabled,
+    refetchInterval: options.enabled
+      ? ACTIVE_TERMINAL_USAGE_REFETCH_INTERVAL_MS
+      : false,
+    staleTime: ACTIVE_TERMINAL_USAGE_REFETCH_INTERVAL_MS,
+  });
 }
 
 export function useCreateTerminal() {

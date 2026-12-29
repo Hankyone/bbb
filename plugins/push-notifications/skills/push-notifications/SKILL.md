@@ -57,6 +57,9 @@ Read `status` first, and change only the channel or device the user named.
   permission, and must confirm within 5 seconds. With no device in use, every
   channel is notified at once. `status` lists devices in use as
   `activeChannels`.
+- With `mobileEnabled` on, iOS devices show the unread thread count
+  (`bb thread count --unread`) as the app icon badge: on each alert, and as a
+  silent badge-only push within seconds of the count changing.
 - `expoPushUrl` sets another push service address.
 
 ## When one doesn't arrive

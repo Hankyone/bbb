@@ -71,14 +71,20 @@ describe("migration journal integrity", () => {
     expect(violations).toEqual([]);
   });
 
-  it("has `idx` values matching array position", () => {
+  it("has strictly increasing `idx` values that match each tag prefix", () => {
     const { entries } = readJournal();
 
     const mismatches: string[] = [];
     for (let i = 0; i < entries.length; i++) {
-      if (entries[i].idx !== i) {
+      const prefix = Number.parseInt(entries[i].tag.slice(0, 4), 10);
+      if (entries[i].idx !== prefix) {
         mismatches.push(
-          `entries[${i}] ${entries[i].tag} has idx=${entries[i].idx}, expected ${i}`,
+          `entries[${i}] ${entries[i].tag} has idx=${entries[i].idx}, expected ${prefix}`,
+        );
+      }
+      if (i > 0 && entries[i].idx <= entries[i - 1].idx) {
+        mismatches.push(
+          `entries[${i}] ${entries[i].tag} has idx=${entries[i].idx}, not after ${entries[i - 1].idx}`,
         );
       }
     }

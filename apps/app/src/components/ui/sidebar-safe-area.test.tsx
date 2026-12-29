@@ -35,7 +35,7 @@ it.each([
     const css = compiler.build([...sidebar.classList]);
     const style = document.createElement("style");
     style.textContent = `* { padding: 0; } ${css
-      .replaceAll("env(safe-area-inset-left)", `${left}px`)
+      .replaceAll("var(--bb-edge-inset-left)", `${left}px`)
       .replaceAll("env(safe-area-inset-right)", `${right}px`)
       .replaceAll("env(safe-area-inset-top)", "20px")
       .replaceAll("env(safe-area-inset-bottom)", "30px")}`;

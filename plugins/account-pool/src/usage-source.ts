@@ -1,6 +1,7 @@
 import type { Implementation } from "@get-bb/plugin";
 import { accountPlan, type AccountSummary } from "./contracts.js";
 import type { AccountPoolHub } from "./hub.js";
+import { isSignInRejected } from "./provider-adapter.js";
 import type { PoolUsage, UsageResource } from "./usage-contract.js";
 
 export function usageWindowLabel(
@@ -158,8 +159,9 @@ export function createUsageSource(
           label: account.label,
           scope: { kind: "shared" },
           observedAt: account.observedAt,
-          usage:
-            error === null
+          usage: isSignInRejected(account.error)
+            ? { status: "expired", ...accountFields }
+            : error === null
               ? { status: "ok", ...accountFields, windows }
               : { status: "error", ...accountFields, message: error },
         };

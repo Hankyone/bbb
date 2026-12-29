@@ -12,7 +12,7 @@ import {
 } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { execFile } from "node:child_process";
 import {
@@ -568,7 +568,9 @@ describe("external plugin scaffold types", () => {
 
   it("typechecks the starter and runs it against the packed testing runtimes", async () => {
     const packedListing = (
-      await execFileAsync("tar", ["-tzf", tarball])
+      await execFileAsync("tar", ["-tzf", basename(tarball)], {
+        cwd: dirname(tarball),
+      })
     ).stdout.split(/\r?\n/);
     expect(packedListing).toContain("package/dist/testing/index.js");
     expect(packedListing).toContain("package/dist/testing/app.js");

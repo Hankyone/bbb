@@ -5,6 +5,8 @@ export * from "./api/thread-environments.js";
 export * from "./api/thread-tabs.js";
 export * from "./common.js";
 export * from "./errors.js";
+export * from "./json-text-delta.js";
+export * from "./local-file-grant.js";
 export * from "./public-api.js";
 export * from "./thread-timeline.js";
 export * from "./thread-timeline-delta.js";

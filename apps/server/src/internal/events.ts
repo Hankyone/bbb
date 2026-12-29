@@ -69,6 +69,8 @@ import {
   getInactiveSessionLogFields,
   requireAuthenticatedDaemonSession,
 } from "./session-state.js";
+import { THREAD_EXECUTION_EVENT_TYPES } from "@bb/thread-view";
+import { resolveThreadExecutionState } from "../services/threads/thread-runtime-display.js";
 import { getAuthenticatedDaemon } from "./auth.js";
 import { validateExtensionPayloads } from "./extension-payloads.js";
 import { validatePresentationIcons } from "./presentation-icons.js";
@@ -306,13 +308,23 @@ function notifyInsertedEventThreads(
     }
   }
   for (const [threadId, eventTypes] of eventTypesByThreadId) {
-    deps.hub.notifyThread(threadId, ["events-appended"], {
-      ...(backgroundActivityThreadIds.has(threadId)
-        ? { backgroundActivityChanged: true }
-        : {}),
-      eventTypes: Array.from(eventTypes),
-      timelineSequence: getLatestThreadSequence(deps.db, { threadId }),
-    });
+    const executionChanged = [...eventTypes].some((type) =>
+      THREAD_EXECUTION_EVENT_TYPES.has(type),
+    );
+    deps.hub.notifyThread(
+      threadId,
+      ["events-appended"],
+      {
+        ...(backgroundActivityThreadIds.has(threadId)
+          ? { backgroundActivityChanged: true }
+          : {}),
+        eventTypes: Array.from(eventTypes),
+        timelineSequence: getLatestThreadSequence(deps.db, { threadId }),
+      },
+      executionChanged
+        ? () => resolveThreadExecutionState(deps.db, threadId)
+        : undefined,
+    );
   }
 }
 
@@ -450,6 +462,17 @@ async function applyEventEffects(
         }
         if (idleFollowUp !== null) {
           followUps.push(idleFollowUp);
+        }
+        if (
+          idle &&
+          event.status === "completed" &&
+          outcome.thread?.title === null &&
+          outcome.thread.titleFallback === null
+        ) {
+          followUps.push({
+            kind: "attachment-thread-title",
+            threadId: entry.threadId,
+          });
         }
         continue;
       }

@@ -135,6 +135,7 @@ export function extractThreadContextWindowUsage(
   }
 
   modelContextWindow = retainedWindow ?? modelContextWindow;
+  const autoCompactAtTokens = snapshot?.autoCompactAtTokens ?? undefined;
 
   return {
     ...(snapshot?.contextWindowTokens === modelContextWindow
@@ -143,6 +144,7 @@ export function extractThreadContextWindowUsage(
     estimated: estimated ?? false,
     modelContextWindow,
     usedTokens,
+    ...(autoCompactAtTokens === undefined ? {} : { autoCompactAtTokens }),
     ...(cost === undefined ? {} : { cost }),
   };
 }

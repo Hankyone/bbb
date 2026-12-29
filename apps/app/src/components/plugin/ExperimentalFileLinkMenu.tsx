@@ -16,6 +16,7 @@ import {
 } from "@/lib/live-file-navigation";
 import { getFileOpenerClaim } from "@/lib/plugin-slot-resolvers";
 import { usePluginSlotKind } from "@/lib/plugin-slots";
+import { partitionFileManagerTarget } from "@/lib/workspace-open-target-preference";
 
 export function ExperimentalFileLinkMenu({
   intent,
@@ -35,6 +36,9 @@ export function ExperimentalFileLinkMenu({
       ? []
       : (getFileOpenerClaim(fileOpeners, intent.target.path)?.claimants ?? []);
   const location = getExperimentalFileLocationStart(intent.location);
+  const { fileManager, others: otherTargets } = partitionFileManagerTarget(
+    localTargets.fileOpenTargets,
+  );
 
   return (
     <>
@@ -77,11 +81,26 @@ export function ExperimentalFileLinkMenu({
       >
         Open externally
       </ContextMenuItem>
-      {absolutePath !== null && localTargets.fileOpenTargets.length > 0 ? (
+      {absolutePath !== null && fileManager !== null ? (
+        <ContextMenuItem
+          onSelect={() => {
+            void localTargets.openPathInFileTarget({
+              columnNumber: location.columnNumber,
+              lineNumber: location.lineNumber,
+              path: absolutePath,
+              rememberTarget: false,
+              targetId: fileManager.id,
+            });
+          }}
+        >
+          Show in {fileManager.label}
+        </ContextMenuItem>
+      ) : null}
+      {absolutePath !== null && otherTargets.length > 0 ? (
         <ContextMenuSub>
           <ContextMenuSubTrigger>Open in</ContextMenuSubTrigger>
           <ContextMenuSubContent className="min-w-52">
-            {localTargets.fileOpenTargets.map((target) => (
+            {otherTargets.map((target) => (
               <ContextMenuItem
                 key={target.id}
                 onSelect={() => {

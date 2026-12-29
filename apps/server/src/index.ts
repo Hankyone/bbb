@@ -4,6 +4,7 @@ import {
   installSocketTypeOfServiceGuard,
   writeSafeProcessDiagnosticReport,
 } from "@bb/process-utils";
+import { constants as osConstants, setPriority } from "node:os";
 import { join } from "node:path";
 import { loadServerConfig } from "@bb/config/server";
 
@@ -15,6 +16,14 @@ installSafeProcessDiagnostics({
   processName: "server",
 });
 installSocketTypeOfServiceGuard();
+raiseWindowsSchedulingPriority();
+
+function raiseWindowsSchedulingPriority(): void {
+  if (process.platform !== "win32") return;
+  try {
+    setPriority(osConstants.priority.PRIORITY_ABOVE_NORMAL);
+  } catch {}
+}
 
 function reportStartupFailure(error: unknown): void {
   try {

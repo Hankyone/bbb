@@ -60,8 +60,8 @@ Settings stored server-side apply to every window and survive restarts.
 
 bb settings show
 bb settings ai-services
-bb settings ai-services set <thread-title|commit-message|voice> <automatic|off|service-id> [--plugin <plugin-id>]
-bb settings ai-services test <thread-title|commit-message>
+bb settings ai-services set <thread-title|thread-retitle|commit-message|voice> <automatic|off|service-id> [--plugin <plugin-id>]
+bb settings ai-services test <thread-title|thread-retitle|commit-message>
 bb settings general <key> <value>
 bb settings replay-onboarding
 bb settings completed-turns [provider-id] [collapse|flat|default]
@@ -72,7 +72,8 @@ bb settings version [--force]
 bb settings reload Reload bb-managed configuration
 
 AI services: `bb settings ai-services` shows which AI service writes thread
-titles (and so branch names), commit messages, and voice transcripts, plus
+titles (and so branch names), retitles (`bb thread retitle`), commit messages,
+and voice transcripts, plus
 every service a plugin registers and whether it is ready. `set` picks
 `automatic` (bb cloud first, then all other compatible services by plugin id
 and service id in lexicographic order, including third-party plugins), `off`,
@@ -83,6 +84,8 @@ message through the current choice. Settings → AI services has the same
 controls. Each plugin chooses its own model. The removed `BB_INFERENCE`,
 `BB_INFERENCE_FALLBACK`, and `BB_TRANSCRIPTION` variables are ignored with a
 warning in `~/.bb/config.json`, and `bb-app config set` refuses them.
+Threads started with only attachments get an automatic title from the
+conversation after a successful turn, using the thread-title selection.
 
 General keys: `bb settings general` accepts any key from `generalSettings` in
 `bb settings show`; an unknown key or wrongly shaped value is rejected with the
@@ -150,7 +153,7 @@ in `bb guide machines`; prefer `bb server access` for the route keys.
 - `providerOrder` (default `[]`) is a JSON array of provider ids, and
   `defaultProviderId` (default `null`) names the default provider; `null`
   clears it.
-- `idleProviderSessionTimeoutMinutes` (default `30`; Settings → Providers → Configuration → Release idle agent sessions) sets how long an agent can sit idle after its last turn before every machine stops its provider process. Allowed values are `0` (ASAP), `5`, `10`, `30`, and `60`, for example `bb settings general idleProviderSessionTimeoutMinutes 5`. Machines check every five minutes, so release can take up to five minutes beyond the timeout. Changes apply live and on reconnect. Only restorable sessions without active or pending work are eligible; threads keep their history and resume on the next message. `bb thread stop` still releases a runtime manually. This is not a limit on loaded processes or memory. Read the value with `bb settings show`; SDK callers use `system.config()` and `system.updateGeneralSettings({ ...config.generalSettings, idleProviderSessionTimeoutMinutes: 5 })`.
+- `idleProviderSessionTimeoutMinutes` (default `30`; Settings → Providers → Configuration → Release idle agent sessions) sets how long an agent can sit idle after its last turn before every machine stops its provider process. Allowed values are `0` (ASAP), `5`, `10`, `30`, and `60`, for example `bb settings general idleProviderSessionTimeoutMinutes 5`. Machines check every minute, so release can take up to a minute beyond the timeout. Changes apply live and on reconnect. Only restorable sessions without active or pending work are eligible; threads keep their history and resume on the next message. `bb thread stop` still releases a runtime manually. This is not a limit on loaded processes or memory. Read the value with `bb settings show`; SDK callers use `system.config()` and `system.updateGeneralSettings({ ...config.generalSettings, idleProviderSessionTimeoutMinutes: 5 })`.
 - `telemetryEnabled`: see Telemetry below.
 
 `bb settings replay-onboarding` clears `onboardingCompletedAt`, so the
@@ -471,7 +474,11 @@ bb voice transcribe <audio-file> [--type <mime>] [--prompt <context>]
 
 `bb file` supports `--host` for remote machines and `--root` on mutating
 commands to confine access beneath an absolute directory. `bb file write`
-takes exactly one of `--content` or `--stdin`; `bb file paths` lists files and
+takes exactly one of `--content`, `--stdin` or `--from-file <local path>`;
+`--from-file` copies any file, including PDFs and images, byte for byte from
+the CLI's machine. `bb file read --to-file <local path>` copies a file back
+the same way. Together they move files between your machines from anywhere,
+up to 25 MB. `bb file paths` lists files and
 directories unless `--files` or `--directories` narrows it. `bb file list` and
 `bb file paths` include dot-prefixed entries; pass `--no-hidden` to skip them.
 Both skip a default set of dependency and cache directories such as

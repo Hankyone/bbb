@@ -99,6 +99,54 @@ describe("context snapshot projection", () => {
   });
 });
 
+describe("auto-compact point", () => {
+  const withPoint = event(1, {
+    usedTokens: 100,
+    modelContextWindow: 1_000,
+    snapshot: { ...snapshot, autoCompactAtTokens: 500 },
+  });
+  const measured = (seq: number, usedTokens: number) => {
+    const update = event(seq, { usedTokens, modelContextWindow: 1_000 });
+    if (update.event.type === "thread/contextWindowUsage/updated") {
+      update.event.contextWindowUsage.estimated = false;
+    }
+    return update;
+  };
+
+  it("keeps the snapshot's point through later estimates and drops it after a measurement", () => {
+    expect(
+      extractThreadContextWindowUsage([
+        withPoint,
+        event(2, { usedTokens: 200, modelContextWindow: 1_000 }),
+      ]),
+    ).toMatchObject({ usedTokens: 200, autoCompactAtTokens: 500 });
+    expect(
+      extractThreadContextWindowUsage([withPoint, measured(2, 200)]),
+    ).not.toHaveProperty("autoCompactAtTokens");
+  });
+
+  it("follows the newest snapshot, including one with auto-compaction off", () => {
+    const off = event(3, {
+      usedTokens: 300,
+      modelContextWindow: 1_000,
+      snapshot,
+    });
+    expect(
+      extractThreadContextWindowUsage([withPoint, off]),
+    ).not.toHaveProperty("autoCompactAtTokens");
+  });
+
+  it("drops the point from an earlier provider session", () => {
+    const next = event(2, { usedTokens: 200, modelContextWindow: 1_000 });
+    if (next.event.type === "thread/contextWindowUsage/updated") {
+      next.event.providerThreadId = "session-2";
+    }
+    expect(
+      extractThreadContextWindowUsage([withPoint, next]),
+    ).not.toHaveProperty("autoCompactAtTokens");
+  });
+});
+
 describe("auto-compact display window", () => {
   const compactSnapshot = {
     ...snapshot,
@@ -127,6 +175,7 @@ describe("auto-compact display window", () => {
         usedTokens,
         modelContextWindow: 256_000,
         estimated: true,
+        autoCompactAtTokens: 230_000,
         snapshot: compactSnapshot,
       });
     }
@@ -146,6 +195,7 @@ describe("auto-compact display window", () => {
       usedTokens: 160_000,
       modelContextWindow: 300_000,
       estimated: true,
+      autoCompactAtTokens: 230_000,
       snapshot: nextSnapshot,
     });
   });

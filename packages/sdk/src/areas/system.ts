@@ -16,6 +16,11 @@ import type {
 } from "@bb/domain";
 import type { ProviderUsageResponse } from "@bb/host-daemon-contract";
 import type {
+  InstallPrivateBuildRequest,
+  InstallPrivateBuildResponse,
+  PrivateBuildStatusResponse,
+  PrivateBuildUpdateDraftQuery,
+  PrivateBuildUpdateDraftResponse,
   SetAiServiceSelectionRequest,
   SystemAiServicesResponse,
   SystemAppUpdateAcknowledgeRequest,
@@ -61,9 +66,10 @@ export interface SystemConfigArgs {
 
 export interface SystemExecutionOptionsArgs extends Omit<
   SystemExecutionOptionsQuery,
-  "preferCached"
+  "preferCached" | "passive"
 > {
   preferCached?: boolean;
+  passive?: boolean;
   signal?: AbortSignal;
 }
 
@@ -77,6 +83,14 @@ export interface SystemUsageLimitsArgs extends Omit<
 
 export interface SystemVersionArgs {
   force?: boolean;
+  signal?: AbortSignal;
+}
+
+export interface SystemPrivateBuildArgs {
+  signal?: AbortSignal;
+}
+
+export interface ExperimentalSystemPrivateBuildUpdateDraftArgs extends PrivateBuildUpdateDraftQuery {
   signal?: AbortSignal;
 }
 
@@ -139,6 +153,11 @@ export interface SystemProviderStatesArgs extends SystemProviderStatesQuery {
 }
 export type SystemProviderStatesResult = SystemProviderStatesResponse;
 export type SystemVersionResult = SystemVersionResponse;
+export type SystemPrivateBuildResult = PrivateBuildStatusResponse;
+export type ExperimentalSystemPrivateBuildUpdateDraftResult =
+  PrivateBuildUpdateDraftResponse;
+export type SystemInstallPrivateBuildArgs = InstallPrivateBuildRequest;
+export type SystemInstallPrivateBuildResult = InstallPrivateBuildResponse;
 
 export interface SystemUiPreferencesArgs {
   signal?: AbortSignal;
@@ -215,6 +234,15 @@ export interface SystemArea {
   updateKeyboardSettings(
     args: AppKeybindingOverrides,
   ): Promise<SystemUpdateKeyboardSettingsResult>;
+  privateBuild(
+    args?: SystemPrivateBuildArgs,
+  ): Promise<SystemPrivateBuildResult>;
+  installPrivateBuild(
+    args: SystemInstallPrivateBuildArgs,
+  ): Promise<SystemInstallPrivateBuildResult>;
+  experimental_privateBuildUpdateDraft(
+    args: ExperimentalSystemPrivateBuildUpdateDraftArgs,
+  ): Promise<ExperimentalSystemPrivateBuildUpdateDraftResult>;
   providerStates(
     args?: SystemProviderStatesArgs,
   ): Promise<SystemProviderStatesResult>;
@@ -376,6 +404,29 @@ export function createSystemArea(args: CreateSdkAreaArgs): SystemArea {
     },
     async reloadConfig() {
       return transport.readJson(transport.api.v1.system.config.reload.$post());
+    },
+    async privateBuild(input) {
+      return transport.readJson(
+        transport.api.v1.system["private-build"].$get(
+          {},
+          ...signalRequestArgs(input?.signal),
+        ),
+      );
+    },
+    async installPrivateBuild(input) {
+      return transport.readJson(
+        transport.api.v1.system["private-build"].install.$post({
+          json: input,
+        }),
+      );
+    },
+    async experimental_privateBuildUpdateDraft(input) {
+      return transport.readJson(
+        transport.api.v1.system["private-build"]["update-draft"].$get(
+          { query: { version: input.version } },
+          ...signalRequestArgs(input.signal),
+        ),
+      );
     },
     async transcribeVoice(input) {
       if (input.file.size === 0) {

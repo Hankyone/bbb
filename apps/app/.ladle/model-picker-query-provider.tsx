@@ -70,6 +70,7 @@ const STORY_PROVIDER_INFOS: ProviderInfo[] = STORY_PROVIDER_OPTIONS.map(
     capabilities: {
       supportsThreadArchive: true,
       supportsThreadRename: true,
+      supportsCommandBackground: false,
       supportsServiceTier: STORY_SERVICE_TIER_SUPPORT[provider.value] ?? false,
       supportsNativeUserQuestion: true,
       supportsFork: true,

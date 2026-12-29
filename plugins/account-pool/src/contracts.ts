@@ -5,6 +5,7 @@ export const DEFAULT_ACCOUNT_POOL_CONFIG = {
   codexUpstreamBaseUrl: "https://chatgpt.com/backend-api/codex",
   switchThreshold: 0.98,
   accountSelection: "stay" as const,
+  claudeRoutingMode: "sequential" as const,
   parentMode: "proxy" as const,
 };
 
@@ -23,6 +24,7 @@ const switchThresholdSchema = z
   .max(1, "Must be at most 1.");
 
 export const parentModeSchema = z.enum(["proxy", "isolate"]);
+export const claudeRoutingModeSchema = z.enum(["sequential", "primary"]);
 
 export const accountSelectionSchema = z.enum([
   "stay",
@@ -49,6 +51,9 @@ export const accountPoolConfigSchema = z
     parentMode: parentModeSchema.default(
       DEFAULT_ACCOUNT_POOL_CONFIG.parentMode,
     ),
+    claudeRoutingMode: claudeRoutingModeSchema.default(
+      DEFAULT_ACCOUNT_POOL_CONFIG.claudeRoutingMode,
+    ),
   })
   .strict();
 
@@ -61,6 +66,7 @@ export const accountPoolConfigSetInputSchema = z
     switchThreshold: switchThresholdSchema.optional(),
     accountSelection: accountSelectionSchema.optional(),
     parentMode: parentModeSchema.optional(),
+    claudeRoutingMode: claudeRoutingModeSchema.optional(),
   })
   .strict();
 
@@ -384,6 +390,13 @@ export const routingSetInputSchema = z
 
 export const tokenRotateInputSchema = z
   .object({ machine: z.string().min(1) })
+  .strict();
+
+export const preferredAccountInputSchema = z
+  .object({
+    threadId: z.string().min(1),
+    accountId: z.string().min(1).nullable(),
+  })
   .strict();
 
 export const bypassInputSchema = z

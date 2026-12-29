@@ -109,7 +109,7 @@ import {
   unarchiveThread,
   unpinThread,
   updateThread,
-  upsertThreadSearchSegmentBatch,
+  indexThreadEventSearchSegments,
   upsertThreadSearchSegments,
   type ReorderPinnedThreadArgs,
   clearThreadForkHistoryCopyMark,
@@ -233,9 +233,9 @@ function requireReorderArgs(): Omit<
 
 const THREAD_CASES: readonly QueryCostCase<ThreadsSeed>[] = [
   {
-    name: `${THREADS}#upsertThreadSearchSegmentBatch`,
+    name: `${THREADS}#indexThreadEventSearchSegments`,
     run: (db, fixture, seed) =>
-      upsertThreadSearchSegmentBatch(db, {
+      indexThreadEventSearchSegments(db, {
         updatedAt: Date.now(),
         segments: fixture.turns
           .slice(-FORK_HISTORY_COPY_BATCH_ROWS / 2)
@@ -643,6 +643,7 @@ const RUN_STATE_CASES: readonly QueryCostCase<ThreadsSeed>[] = [
             },
           },
           previous: { heldCompletion: null, requests: [], stop: null },
+          silent: false,
           thread,
         });
       }),

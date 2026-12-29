@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { MAX_PANES, countPanes, listPanes } from "./ops";
+import { isRetiredPluginPanel } from "@/lib/retired-plugin-panels";
+import { MAX_PANES, countPanes, listPanes, removePane } from "./ops";
 import type { LayoutNode, PaneNode, SplitLayout, SplitNode } from "./types";
 
 export const SPLIT_LAYOUT_SCHEMA_VERSION = 1;
@@ -114,6 +115,17 @@ export function serializeSplitLayout(layout: SplitLayout): string {
   return JSON.stringify({ version: SPLIT_LAYOUT_SCHEMA_VERSION, layout });
 }
 
+function withoutRetiredPanels(layout: SplitLayout): SplitLayout | null {
+  const isRetired = ({ content }: PaneNode) =>
+    content.kind === "plugin-panel" && isRetiredPluginPanel(content);
+  const retired = listPanes(layout.root).filter(isRetired);
+  const kept = retired.reduce(
+    (current, pane) => removePane(current, pane.paneId),
+    layout,
+  );
+  return listPanes(kept.root).some(isRetired) ? null : kept;
+}
+
 export function deserializeSplitLayout(
   storedValue: string | null,
 ): SplitLayout | null {
@@ -123,7 +135,7 @@ export function deserializeSplitLayout(
   try {
     const parsed: unknown = JSON.parse(storedValue);
     const result = storedSplitLayoutSchema.safeParse(parsed);
-    return result.success ? result.data.layout : null;
+    return result.success ? withoutRetiredPanels(result.data.layout) : null;
   } catch {
     return null;
   }

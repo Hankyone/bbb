@@ -4,6 +4,7 @@ import {
   type RetryAvailability,
 } from "./retry-contract.js";
 import { HUB_TOKEN_HEADER } from "./parent-pool.js";
+import { z } from "zod";
 import type {
   Account,
   AccountPoolConfig,
@@ -22,6 +23,7 @@ import {
 } from "./codex-adapter.js";
 import type { ProviderAdapter } from "./provider-adapter.js";
 import {
+  isSignInRejected,
   OAuthRefreshError,
   TransientOAuthRefreshError,
 } from "./provider-adapter.js";
@@ -43,10 +45,23 @@ import type {
   PoolAffinityStore,
   QuotaStore,
 } from "./store.js";
-import { parentRequestHeaders, type ParentPool } from "./parent-pool.js";
+import {
+  parentRequestHeaders,
+  PREFERRED_ACCOUNT_HEADER,
+  type ParentPool,
+} from "./parent-pool.js";
 import { isHostUnreachableTransportError } from "./upstream-transport.js";
 
 const ROUTE = "/api/v1/plugins/account-pool/http";
+const compactionSchema = z
+  .object({
+    sessionId: z
+      .string()
+      .min(1)
+      .max(512)
+      .regex(/^[^\u0000-\u001f\u007f-\u009f]+$/u),
+  })
+  .strict();
 const DEFAULT_REFRESH_URL = "https://platform.claude.com/v1/oauth/token";
 const DEFAULT_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 const DEFAULT_PROFILE_URL = "https://api.anthropic.com/api/oauth/profile";
@@ -104,6 +119,7 @@ interface HubOptions {
   drainTimeoutMs: number;
   getParentRoute: () => ParentPool | null;
   onAccountsChanged: () => void;
+  onSignInRejected: (accountId: string) => void;
   onUpstreamError: (provider: PoolProvider, error: unknown) => void;
   onOAuthRefresh: (
     provider: PoolProvider,
@@ -275,6 +291,42 @@ export class AccountPoolHub {
       adapter,
       hostId,
     );
+  }
+
+  async handleCompaction(request: Request): Promise<Response> {
+    const hostId = await this.authenticate(request);
+    if (hostId === null) return new Response(null, { status: 401 });
+    if (!this.accepting) return new Response(null, { status: 503 });
+    const parent = this.options.getParentRoute();
+    if (parent !== null)
+      return this.forwardToParent(
+        request,
+        this.adapter("claude"),
+        "/session/compacted",
+        parent,
+      );
+    const input = compactionSchema.safeParse(
+      await request.json().catch(() => null),
+    );
+    if (!input.success) return new Response(null, { status: 400 });
+    if (this.options.getSettings().claudeRoutingMode === "primary") {
+      const key = JSON.stringify([
+        "claude",
+        hostId,
+        `session:${input.data.sessionId}`,
+      ]);
+      const binding = this.affinityBindings.get(key);
+      if (binding !== undefined) {
+        const next: AccountBinding = {
+          ...binding,
+          lastUsedAt: this.options.now(),
+          reconsiderAfterCompaction: true,
+        };
+        this.options.affinity.putBinding(key, next);
+        this.affinityBindings.set(key, next);
+      }
+    }
+    return new Response(null, { status: 204 });
   }
 
   private trackRequest(
@@ -645,6 +697,7 @@ export class AccountPoolHub {
           affinityKey,
           parentAffinityKey,
           previousAccountId,
+          request.headers.get(PREFERRED_ACCOUNT_HEADER),
           routing,
           signal,
         );
@@ -1075,6 +1128,7 @@ export class AccountPoolHub {
     affinityKey: string | null,
     parentAffinityKey: string | null,
     previousAccountId: string | null,
+    preferredAccountId: string | null,
     routing: RoutingAttempt,
     signal: AbortSignal,
   ): Promise<SelectedAccount | null> {
@@ -1145,8 +1199,22 @@ export class AccountPoolHub {
         candidates.find((candidate) => candidate.account.id === account.id),
       )
       .find((candidate) => candidate !== undefined);
+    const preferPrimary =
+      provider === "claude" &&
+      this.options.getSettings().claudeRoutingMode === "primary";
+    const preferred = candidates.find(
+      ({ account }) => account.id === preferredAccountId,
+    );
+    const reconsider =
+      (preferPrimary || preferred !== undefined) &&
+      binding?.reconsiderAfterCompaction === true;
+    const primary =
+      previousAccountId === null && (reconsider || boundAccountId === null)
+        ? (preferred ?? (preferPrimary ? candidates[0] : undefined))
+        : undefined;
     const selected =
-      bound !== undefined && isUnattempted(bound)
+      primary ??
+      (bound !== undefined && isUnattempted(bound)
         ? bound
         : (inherited ??
           (!reorders &&
@@ -1156,12 +1224,16 @@ export class AccountPoolHub {
           unattempted.includes(activeAccount)
             ? activeAccount
             : next) ??
-          null);
+          null));
     if (selected === null) return null;
     if (routing.active === null)
       routing.pinnedAccountId = boundAccountId ?? inherited?.account.id ?? null;
     if (affinityKey !== null && binding === undefined) {
-      binding = { accountId: selected.account.id, lastUsedAt: now };
+      binding = {
+        accountId: selected.account.id,
+        lastUsedAt: now,
+        reconsiderAfterCompaction: false,
+      };
       this.affinityBindings.set(affinityKey, binding);
     }
     if (binding !== undefined && binding.accountId === selected.account.id) {
@@ -1178,12 +1250,13 @@ export class AccountPoolHub {
         this.options.affinity.removeBinding(oldest.value);
       }
     }
-    if (active === undefined) {
+    const isPreferred = selected.account.id === preferredAccountId;
+    if (active === undefined && !isPreferred) {
       active = { accountId: selected.account.id };
       this.activeAccounts.set(provider, active);
     }
     routing.binding ??= binding ?? null;
-    routing.active ??= active;
+    routing.active ??= active ?? null;
     const familyDetour = (accountId: string | null) =>
       available.some(
         ({ account, quota }) =>
@@ -1193,11 +1266,14 @@ export class AccountPoolHub {
       );
     const rebind =
       affinityKey !== null &&
-      !familyDetour(boundAccountId) &&
+      (reconsider || !familyDetour(boundAccountId)) &&
       (bound === undefined ||
+        reconsider ||
         bound.account.id === selected.account.id ||
         (binding === routing.binding && attempted.has(bound.account.id)));
     const advance =
+      !isPreferred &&
+      active !== undefined &&
       !familyDetour(active.accountId) &&
       (reorders
         ? selected === next
@@ -1212,6 +1288,7 @@ export class AccountPoolHub {
           const accepted = {
             accountId: selected.account.id,
             lastUsedAt: this.options.now(),
+            reconsiderAfterCompaction: false,
           };
           this.options.affinity.putBinding(affinityKey, accepted);
           this.affinityBindings.delete(affinityKey);
@@ -1740,6 +1817,8 @@ export class AccountPoolHub {
     if (quota.error === error) return;
     this.options.quotas.put({ ...quota, error });
     this.options.onAccountsChanged();
+    if (isSignInRejected(error) && !isSignInRejected(quota.error))
+      this.options.onSignInRejected(accountId);
   }
 
   private releasePacing(accountId: string, pacing: PacingFlight): void {
@@ -1856,6 +1935,7 @@ export function createHub(options: {
   maxAffinityBindings?: number;
   getParentRoute?: () => ParentPool | null;
   onAccountsChanged?: () => void;
+  onSignInRejected?: (accountId: string) => void;
   onUpstreamError?: (provider: PoolProvider, error: unknown) => void;
   onOAuthRefresh?: HubOptions["onOAuthRefresh"];
 }): AccountPoolHub {
@@ -1889,6 +1969,7 @@ export function createHub(options: {
     drainTimeoutMs: options.drainTimeoutMs ?? 60_000,
     getParentRoute: options.getParentRoute ?? (() => null),
     onAccountsChanged: options.onAccountsChanged ?? (() => {}),
+    onSignInRejected: options.onSignInRejected ?? (() => {}),
     onUpstreamError: options.onUpstreamError ?? (() => {}),
     onOAuthRefresh: options.onOAuthRefresh ?? (() => {}),
   });

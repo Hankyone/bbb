@@ -6,6 +6,7 @@ import {
   resolveComposerBanners,
   resolveComposerDraftObservers,
   resolveComposerEditorEffects,
+  resolveComposerPlaceholder,
   resolveComposerPlusMenuItems,
   resolveComposerSendMenuItems,
 } from "@/lib/plugin-slot-resolvers";
@@ -41,6 +42,16 @@ export function useResolvedComposerActions(scopeKind: ComposerScopeKind) {
 
 export function useResolvedComposerBanners(scopeKind: ComposerScopeKind) {
   return useResolvedComposerSlot(scopeKind, resolveComposerBanners, emptyList);
+}
+
+const noPlaceholder = () => null;
+
+export function useResolvedComposerPlaceholder(scopeKind: ComposerScopeKind) {
+  return useResolvedComposerSlot(
+    scopeKind,
+    resolveComposerPlaceholder,
+    noPlaceholder,
+  );
 }
 
 export function useResolvedComposerContributions(

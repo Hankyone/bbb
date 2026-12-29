@@ -1,9 +1,20 @@
 import { hostPathEquals } from "./host-path-sql.js";
-import { and, asc, count, desc, eq, inArray, isNull, ne, notInArray } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  max,
+  ne,
+  notInArray,
+} from "drizzle-orm";
 import type { ProjectSource } from "@bb/domain";
 import type { DbConnection } from "../connection.js";
 import type { DbNotifier } from "../notifier.js";
-import { hosts, projectSources } from "../schema.js";
+import { environments, hosts, projectSources, threads } from "../schema.js";
 import { createProjectSourceId } from "../ids.js";
 
 type ProjectSourceRow = typeof projectSources.$inferSelect;
@@ -90,6 +101,42 @@ export function listProjectSourcesByProjectIds(
     .where(inArray(projectSources.projectId, [...projectIds]))
     .all()
     .map(toProjectSource);
+}
+
+export interface ProjectHostActivity {
+  projectId: string;
+  hostId: string;
+  lastStartedAt: number;
+}
+
+export function listProjectHostActivity(
+  db: DbConnection,
+  projectIds: readonly string[],
+): ProjectHostActivity[] {
+  if (projectIds.length === 0) {
+    return [];
+  }
+
+  return db
+    .select({
+      projectId: threads.projectId,
+      hostId: environments.hostId,
+      lastStartedAt: max(threads.createdAt),
+    })
+    .from(threads)
+    .innerJoin(environments, eq(environments.id, threads.environmentId))
+    .where(
+      and(
+        inArray(threads.projectId, [...projectIds]),
+        isNull(threads.parentThreadId),
+        isNull(threads.deletedAt),
+      ),
+    )
+    .groupBy(threads.projectId, environments.hostId)
+    .all()
+    .flatMap(({ projectId, hostId, lastStartedAt }) =>
+      lastStartedAt === null ? [] : [{ projectId, hostId, lastStartedAt }],
+    );
 }
 
 export function listProjectSourcesByHost(

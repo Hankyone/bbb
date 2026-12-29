@@ -5,16 +5,17 @@ summary: Command reference for discovering providers and models.
 intent: Provide complete provider command documentation for agents.
 editingNotes: Keep flags accurate against the CLI implementation.
 ---
+
 Provider commands
 
 Providers are agent backends (e.g., codex, claude-code). Each supports different models.
 
-  bb provider list [--machine <id-or-name> | --environment <id>]
-                                          List available providers
-  bb provider models [providerId] [--machine <id-or-name> | --environment <id>]
-                     [--project <id>]
-    [--selected-model <model-id>]
-                                          List models for a provider
+bb provider list [--machine <id-or-name> | --environment <id>]
+List available providers
+bb provider models [providerId] [--machine <id-or-name> | --environment <id>]
+[--project <id>]
+[--selected-model <model-id>]
+List models for a provider
 
 Use these before spawning threads if you are unsure which provider or model to use.
 `--host` is an alias for `--machine`. Machine and environment selectors are
@@ -55,7 +56,11 @@ is rejected.
 
 Model lists answer from the machine's last stored list. A request for a list
 more than a minute old starts a background refresh, and open model pickers
-update when it changes the list. The first request after a quiet period can
+update when it changes the list. The app shows a thread from the stored list
+without starting an agent and refreshes it when you open the model picker, when
+the provider's CLI or signed-in account changes, or when the list is more than
+four hours old. SDK callers get the same with `passive: true` on
+`system.executionOptions`. The first request after a quiet period can
 therefore return a list that is hours old. A provider whose refresh keeps
 failing or timing out keeps answering from its last stored list.
 
@@ -64,14 +69,24 @@ the failure code, and the underlying host message on stderr, then reports the
 empty catalog on stdout. The model pickers show the same underlying message
 beneath their summary line.
 
+When the machine's Codex config has a `[model_providers.azure]` section, this
+build also lists `GPT-6-Astra · Azure` under Codex, with model ID
+`azure/gpt-6-astra`. Use `bb thread spawn --provider codex --model
+azure/gpt-6-astra` with the usual project and prompt flags, or pass the same
+provider/model to `sdk.threads.spawn`. The regular `gpt-6-astra` uses OpenAI;
+the Azure entry uses the `azure` provider in the machine's Codex config and
+native Codex tools and compaction. It reads `AZURE_OPENAI_API_KEY`, falling back
+to the existing `Azure OpenAI API Key` macOS Keychain item. The Pi Azure entry
+remains separate. Switching routes resumes the same Codex conversation.
+
 Enabling and disabling providers
 
 Manage agents in Settings → Providers. Install provider plugins in Settings →
 Plugins.
 
-  bb provider disable <id>
-  bb provider enable <id>
-  bb provider list --all
+bb provider disable <id>
+bb provider enable <id>
+bb provider list --all
 
 Disable hides one provider from pickers and the ordinary list and rejects new
 sessions and turns. It preserves its CLI, plugin, siblings and thread history;
@@ -137,7 +152,9 @@ customAgents setting, are documented in the acp-provider skill.
 
 Top-level customModels in the app data-dir config.json adds extra picker
 entries. Each entry has a providerId (a built-in provider id or any acp-*
-provider id), a model id, and an optional displayName. bb skips an invalid
+provider id), a model id, an optional displayName, and an optional submenu
+label that groups entries into a named picker submenu (reported as submenu by
+bb provider models --json). bb skips an invalid
 entry with a warning. The entry then appears in bb provider models output and
 in the model picker, but the provider must still accept the id: claude-code
 and codex accept unlisted ids, while an ACP agent can reject an id it does

@@ -595,6 +595,38 @@ describe("ModelReasoningPicker", () => {
     });
   });
 
+  it("shows each named submenu once and keeps only one open", async () => {
+    const { onModelChange } = renderPicker({
+      modelOptions: [
+        { value: "gpt-5.5", label: "5.5" },
+        {
+          value: "refuseless/glm",
+          label: "GLM Abliterated",
+          submenu: "Uncensored",
+        },
+      ],
+      moreModelOptions: [{ value: "legacy", label: "Legacy" }],
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Provider, model and reasoning" }),
+    );
+    expect(screen.queryByRole("button", { name: /GLM Abliterated/ })).toBe(
+      null,
+    );
+    const uncensored = screen.getByRole("button", { name: "Uncensored" });
+    const moreModels = screen.getByRole("button", { name: "More models" });
+    fireEvent.pointerEnter(uncensored);
+    expect(uncensored.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.pointerEnter(moreModels);
+    expect(uncensored.getAttribute("aria-expanded")).toBe("false");
+    expect(moreModels.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.pointerEnter(uncensored);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /GLM Abliterated/ }),
+    );
+    expect(onModelChange).toHaveBeenCalledExactlyOnceWith("refuseless/glm");
+  });
+
   it("keeps submenu ArrowRight navigation from changing reasoning", async () => {
     const { onReasoningChange, onModelChange } = renderPicker({
       moreModelOptions: [{ value: "legacy", label: "Legacy" }],
@@ -730,7 +762,12 @@ describe("ModelReasoningPicker", () => {
     fireEvent.click(trigger);
     fireEvent.click(trigger);
     expect(screen.getByText("Recovered model")).toBeTruthy();
-    expect(executionOptionsRequest).toHaveBeenCalledTimes(3);
+    expect(executionOptionsRequest).toHaveBeenCalledTimes(4);
+    expect(executionOptionsRequest).toHaveBeenLastCalledWith({
+      hostId,
+      providerId: provider.id,
+      preferCached: true,
+    });
   });
 
   it("keeps a failed provider tab visible with its provider-plugin error", () => {
@@ -1278,7 +1315,7 @@ describe("ModelReasoningPicker", () => {
     expect(screen.getByRole("button", { name: "Exit handoff" })).not.toBeNull();
   });
 
-  it("loads no other provider on open and prefetches only the hovered tab on the routed host", async () => {
+  it("refreshes only the selected provider on open and prefetches only the hovered tab on the routed host", async () => {
     vi.mocked(sdk.system.executionOptions).mockImplementation(
       () => new Promise<SystemExecutionOptionsResponse>(() => undefined),
     );
@@ -1303,10 +1340,13 @@ describe("ModelReasoningPicker", () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect(screen.getByRole("dialog")).not.toBeNull();
-    expect(requested()).toEqual([]);
+    expect(requested()).toEqual(["h1/codex"]);
+    expect(
+      vi.mocked(sdk.system.executionOptions).mock.calls[0]?.[0]?.passive,
+    ).toBeUndefined();
 
     fireEvent.pointerEnter(screen.getByTitle("Pi"));
-    await vi.waitFor(() => expect(requested()).toEqual(["h1/pi"]));
+    await vi.waitFor(() => expect(requested()).toEqual(["h1/codex", "h1/pi"]));
   });
 
   it("keeps duplicate Pi models distinct by their nested provider", () => {
@@ -1595,11 +1635,16 @@ describe("ModelReasoningPicker", () => {
 });
 
 describe("buildModelNavRows", () => {
-  const primary: readonly PickerOption<string>[] = [
+  const primary: readonly ModelPickerOption[] = [
     { value: "a", label: "A" },
     { value: "b", label: "B" },
   ];
-  const more: readonly PickerOption<string>[] = [{ value: "c", label: "C" }];
+  const more: readonly ModelPickerOption[] = [{ value: "c", label: "C" }];
+  const uncensored: readonly ModelPickerOption[] = [
+    { value: "x", label: "X", submenu: "Uncensored" },
+    { value: "y", label: "Y", submenu: "Uncensored" },
+  ];
+  const moreSubmenu = { label: "More models", options: more };
 
   it("puts the desktop More models submenu row last in keyboard nav", () => {
     const rows = buildModelNavRows({
@@ -1607,60 +1652,87 @@ describe("buildModelNavRows", () => {
       moreModelOptions: more,
       isCompactViewport: false,
       isSearching: false,
-      showMoreModels: false,
+      expandedSubmenu: null,
     });
 
     expect(rows).toEqual([
       { kind: "model", option: primary[0] },
       { kind: "model", option: primary[1] },
-      { kind: "more-submenu" },
+      { kind: "submenu", submenu: moreSubmenu },
     ]);
   });
 
-  it("flattens extra models inline while searching, on any viewport", () => {
+  it("groups submenu models after ungrouped ones and before More models", () => {
+    const rows = buildModelNavRows({
+      modelOptions: [uncensored[0], primary[0], uncensored[1], primary[1]],
+      moreModelOptions: more,
+      isCompactViewport: false,
+      isSearching: false,
+      expandedSubmenu: null,
+    });
+
+    expect(rows).toEqual([
+      { kind: "model", option: primary[0] },
+      { kind: "model", option: primary[1] },
+      {
+        kind: "submenu",
+        submenu: { label: "Uncensored", options: uncensored },
+      },
+      { kind: "submenu", submenu: moreSubmenu },
+    ]);
+  });
+
+  it("flattens submenu and extra models inline while searching, on any viewport", () => {
     for (const isCompactViewport of [false, true]) {
       const rows = buildModelNavRows({
-        modelOptions: primary,
+        modelOptions: [...primary, uncensored[0]],
         moreModelOptions: more,
         isCompactViewport,
         isSearching: true,
-        showMoreModels: false,
+        expandedSubmenu: null,
       });
 
       expect(rows).toEqual([
         { kind: "model", option: primary[0] },
         { kind: "model", option: primary[1] },
+        { kind: "model", option: uncensored[0] },
         { kind: "model", option: more[0] },
       ]);
     }
   });
 
-  it("compact: a toggle precedes the extra models and only lists them when expanded", () => {
+  it("compact: each submenu gets a toggle and only the expanded one lists its models", () => {
     const collapsed = buildModelNavRows({
-      modelOptions: primary,
+      modelOptions: [...primary, ...uncensored],
       moreModelOptions: more,
       isCompactViewport: true,
       isSearching: false,
-      showMoreModels: false,
+      expandedSubmenu: null,
     });
     expect(collapsed.map((row) => row.kind)).toEqual([
       "model",
       "model",
-      "more-toggle",
+      "submenu-toggle",
+      "submenu-toggle",
     ]);
 
     const expanded = buildModelNavRows({
-      modelOptions: primary,
+      modelOptions: [...primary, ...uncensored],
       moreModelOptions: more,
       isCompactViewport: true,
       isSearching: false,
-      showMoreModels: true,
+      expandedSubmenu: "Uncensored",
     });
-    expect(expanded.map((row) => row.kind)).toEqual([
-      "model",
-      "model",
-      "more-toggle",
-      "model",
+    expect(expanded).toEqual([
+      { kind: "model", option: primary[0] },
+      { kind: "model", option: primary[1] },
+      {
+        kind: "submenu-toggle",
+        submenu: { label: "Uncensored", options: uncensored },
+      },
+      { kind: "model", option: uncensored[0] },
+      { kind: "model", option: uncensored[1] },
+      { kind: "submenu-toggle", submenu: moreSubmenu },
     ]);
   });
 });
@@ -1753,6 +1825,52 @@ describe("ModelReasoningPicker service tiers", () => {
     ).toBe("true");
     fireEvent.click(screen.getByRole("radio", { name: "Shallow" }));
     expect(onAgentOptionChange).toHaveBeenLastCalledWith("depth", "shallow");
+  });
+
+  it("names an agent switch that is on beside the model on the trigger", () => {
+    const daybreak = (value: boolean) =>
+      buildSessionOptionMenuSections(
+        [
+          {
+            type: "boolean",
+            id: "daybreak",
+            label: "Daybreak",
+            description: null,
+            category: null,
+            value,
+            pendingValue: null,
+          },
+        ],
+        {},
+      );
+    renderPicker({ agentSections: daybreak(true) });
+    expect(screen.getByTitle(/\(Daybreak\)$/)).toBeTruthy();
+    cleanup();
+
+    renderPicker({ agentSections: daybreak(false) });
+    expect(screen.queryByTitle(/\(Daybreak\)$/)).toBeNull();
+  });
+
+  it("keeps a ruled-out model under More models unselectable", async () => {
+    const { onModelChange } = renderPicker({
+      moreModelOptions: [
+        {
+          value: "gpt-daybreak-blue",
+          label: "GPT-Daybreak Blue",
+          disabled: true,
+          disabledReason: "Turn on Daybreak to use this model",
+        },
+      ],
+    });
+    openPicker();
+    fireEvent.pointerEnter(screen.getByRole("button", { name: "More models" }));
+
+    const blocked = (
+      await screen.findByTitle("Turn on Daybreak to use this model")
+    ).closest("button");
+    expect(blocked?.disabled).toBe(true);
+    if (blocked) fireEvent.click(blocked);
+    expect(onModelChange).not.toHaveBeenCalled();
   });
 
   it("greys out a model the chosen options rule out and never selects it", () => {

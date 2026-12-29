@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FILE_PREVIEW_TEXT_MAX_BYTES } from "@bb/client-core";
-import { loadFilePreview } from "./file-preview-requests";
+import { forgetKnownTextFiles, loadFilePreview } from "./file-preview-requests";
 
 const target = {
   name: "report.bin",
@@ -30,12 +30,17 @@ function requestedRange(callIndex: number): string | null {
   return new Headers(init?.headers).get("range");
 }
 
+function cacheModes(): unknown[] {
+  return fetchMock.mock.calls.map(([, init]) => init.cache);
+}
+
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 
 afterEach(() => {
-  vi.clearAllMocks();
+  forgetKnownTextFiles();
+  fetchMock.mockReset();
   vi.unstubAllGlobals();
 });
 
@@ -74,10 +79,44 @@ describe("loadFilePreview", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(requestedRange(1)).toBeNull();
+    expect(cacheModes()).toEqual(["no-store", "no-cache"]);
     expect(preview).toMatchObject({
       kind: "text",
       content: "line 1\nline 2\n",
     });
+  });
+
+  it("asks for a known text file whole, so an unchanged one costs nothing", async () => {
+    const whole = (text: string) =>
+      new Response(text, { headers: { "content-type": "text/plain" } });
+    fetchMock
+      .mockResolvedValueOnce(partialResponse("line 1\n", "text/plain", 200_000))
+      .mockResolvedValueOnce(whole("line 1\nline 2\n"))
+      .mockResolvedValueOnce(whole("line 1\nline 3\n"));
+
+    await loadFilePreview(target);
+    const reopened = await loadFilePreview(target);
+
+    expect(reopened).toMatchObject({ content: "line 1\nline 3\n" });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(requestedRange(2)).toBeNull();
+    expect(cacheModes()[2]).toBe("no-cache");
+  });
+
+  it("lets the browser keep the first bytes only of files that are never sent compressed", async () => {
+    fetchMock.mockImplementation(async () =>
+      partialResponse("x", "image/png", 200_000),
+    );
+    for (const path of ["photo.PNG", "clip.mp4", "drawing.svg", "log"]) {
+      await loadFilePreview({ ...target, path, url: `/raw/${path}` });
+    }
+
+    expect(cacheModes()).toEqual([
+      "no-cache",
+      "no-cache",
+      "no-store",
+      "no-store",
+    ]);
   });
 
   it("does not download text past the preview limit", async () => {

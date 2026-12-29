@@ -20,6 +20,7 @@ import type { UserInput as CodexUserInput } from "./generated/codex-app-server/s
 import type { AskForApproval } from "./generated/codex-app-server/schema/v2/AskForApproval.js";
 import type { ApprovalsReviewer } from "./generated/codex-app-server/schema/v2/ApprovalsReviewer.js";
 import { mapBbReasoningLevelToCodex } from "./models.js";
+import { resolveCodexModel } from "./azure-astra.js";
 
 export type CodexSessionOptions = {
   model?: string;
@@ -641,6 +642,10 @@ export function buildCodexConfig(
   args: BuildCodexConfigArgs,
 ): { [key in string]?: JsonValue } | undefined {
   const config: { [key in string]?: JsonValue } = {};
+  config["model_provider"] = resolveCodexModel(args.options?.model, {
+    ...process.env,
+    ...args.options?.envVars,
+  }).modelProvider;
   for (const name of BB_CONTEXT_ENV_NAMES) {
     const value = args.options?.envVars?.[name];
     if (value !== undefined) {

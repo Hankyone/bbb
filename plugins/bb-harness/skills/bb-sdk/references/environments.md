@@ -1,6 +1,6 @@
 # bb SDK: environments
 
-11 methods of `environments`: the working copies threads run in, and their git state.
+12 methods of `environments`: the working copies threads run in, and their git state.
 Call one from a script with `await tools.bb({ method, args })`. Never pass `signal`.
 Generated from the SDK's types by `scripts/generate-sdk-catalog.mjs`; do not edit.
 
@@ -120,6 +120,18 @@ Create an environment before any thread exists; setup runs as for a thread. Expe
 ```
 
 Returns: `{ id: string; name: string | null; projectId: string; hostId: string; path: string | null; additionalPaths: { path: string; replaces: string | null; }[]; isGitRepo: boolean; isWorktree: boolean; branchName: string | null; baseBranch: string | null; defaultBranch: string | null; mergeBaseBranch: str…`
+
+## environments.experimental_push
+
+`args`:
+
+```ts
+{
+  environmentId: string;
+}
+```
+
+Returns: `{ ok: true; action: "push"; message: string; upstreamRef: string; pushedCommitCount: number; }`
 
 ## environments.experimental_repos
 

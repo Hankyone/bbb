@@ -219,6 +219,17 @@ export const fileOpenTargetPreferenceAtom =
     { getOnInit: true },
   );
 
+export function partitionFileManagerTarget<
+  Target extends Pick<WorkspaceOpenTarget, "kind">,
+>(targets: readonly Target[]): { fileManager: Target | null; others: Target[] } {
+  const fileManager =
+    targets.find((target) => target.kind === "file-manager") ?? null;
+  return {
+    fileManager,
+    others: targets.filter((target) => target !== fileManager),
+  };
+}
+
 export function resolvePreferredWorkspaceOpenTarget(
   args: ResolvePreferredWorkspaceOpenTargetArgs,
 ): WorkspaceOpenTarget | null {

@@ -381,6 +381,7 @@ export const codexHandledThreadItemSchema = z.discriminatedUnion("type", [
       type: z.literal("agentMessage"),
       id: z.string(),
       text: z.string(),
+      phase: z.string().nullish(),
     })
     .passthrough(),
   z
@@ -636,6 +637,30 @@ const codexWarningParamsSchema = z
   .object({
     summary: z.string(),
     details: z.string().nullish(),
+  })
+  .passthrough();
+
+const codexMessageWarningParamsSchema = z
+  .object({
+    threadId: z.string().nullable(),
+    message: z.string(),
+  })
+  .passthrough();
+
+const codexGuardianWarningParamsSchema = z
+  .object({
+    threadId: z.string(),
+    message: z.string(),
+  })
+  .passthrough();
+
+const codexTerminalInteractionParamsSchema = z
+  .object({
+    threadId: z.string(),
+    turnId: z.string(),
+    itemId: z.string(),
+    processId: z.string(),
+    stdin: z.string(),
   })
   .passthrough();
 
@@ -1077,11 +1102,11 @@ export const codexHandledEventSchema = z.discriminatedUnion("method", [
   ),
   createCodexEventSchema("deprecationNotice", codexWarningParamsSchema),
   createCodexEventSchema("configWarning", codexWarningParamsSchema),
+  createCodexEventSchema("warning", codexMessageWarningParamsSchema),
+  createCodexEventSchema("guardianWarning", codexGuardianWarningParamsSchema),
   createCodexEventSchema(
-    "warning",
-    z
-      .object({ threadId: z.string().nullable(), message: z.string() })
-      .passthrough(),
+    "item/commandExecution/terminalInteraction",
+    codexTerminalInteractionParamsSchema,
   ),
   createCodexEventSchema(
     "mcpServer/startupStatus/updated",

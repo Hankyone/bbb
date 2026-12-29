@@ -30,7 +30,7 @@ beforeAll(async () => {
     format: "esm",
     platform: "node",
     conditions: ["source"],
-    external: ["pino", "pino-pretty", "pino-roll"],
+    external: ["pino", "pino-pretty"],
     logLevel: "silent",
   });
   loggerBundleUrl = pathToFileURL(outfile).href;
@@ -69,10 +69,7 @@ async function runLoggerInSubprocess(args: {
       const { createLogger } = await import(${JSON.stringify(loggerBundleUrl)});
       const logger = createLogger({ component: ${JSON.stringify(args.component)} });
       logger.info({ marker: ${JSON.stringify(args.message)} }, ${JSON.stringify(args.message)});
-      // Worker transport is async. Pino's flush callback only waits for the
-      // main-thread buffer, not the worker thread; a short settle window lets
-      // the worker drain to stdout/file before we exit.
-      setTimeout(() => process.exit(0), 250);
+      process.exit(0);
     })().catch((error) => {
       console.error(error);
       process.exit(1);
@@ -198,6 +195,35 @@ describe("createLogger", () => {
     expect(getComponentLogFiles(logDir, "server").length).toBeGreaterThan(1);
   });
 
+  it("starts a new file on the first line of a new day and keeps the newest five before it", async () => {
+    const dataDir = createTempDir();
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("BB_DATA_DIR", dataDir);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { createLogger } = await importFreshLogger();
+      const logger = createLogger({ component: "server" });
+      const logDir = path.join(dataDir, "logs");
+      const counts: number[] = [];
+      logger.info("day 0");
+      for (let day = 1; day <= 8; day += 1) {
+        vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000);
+        logger.info(`day ${day}`);
+        logger.info(`day ${day} again`);
+        counts.push(getComponentLogFiles(logDir, "server").length);
+      }
+
+      expect(counts).toEqual([2, 3, 4, 5, 6, 6, 6, 6]);
+      expect(
+        readComponentLogLines(logDir, "server")
+          .slice(-2)
+          .map((entry) => entry.msg),
+      ).toEqual(["day 8", "day 8 again"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the most recently written rotated files from earlier processes regardless of their numbers", async () => {
     const dataDir = createTempDir();
     const logDir = path.join(dataDir, "logs");
@@ -239,7 +265,7 @@ describe("createLogger", () => {
     expect(fs.existsSync(path.join(logDir, "host-daemon.1.log"))).toBe(true);
   });
 
-  it("delivers log lines to both the file and the process stdout in worker mode", async () => {
+  it("delivers log lines to both the file and stdout even when the process exits at once", async () => {
     const dataDir = createTempDir();
     const logDir = path.join(dataDir, "logs");
     const message = `stdout-behavior-${Date.now()}`;

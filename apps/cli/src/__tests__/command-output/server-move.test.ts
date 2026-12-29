@@ -25,6 +25,8 @@ const desktop: Host = {
   name: "desktop",
   type: "persistent",
   status: "connected",
+  platform: null,
+  icon: null,
   machineProviderId: "manual",
   ownerThreadId: null,
   kind: null,
@@ -45,6 +47,8 @@ const desktop: Host = {
   lastSeenAt: 1_700_000_000_000,
   route: null,
   lastRejectedProtocolVersion: null,
+  lastUpdateFailure: null,
+  unavailableFeatures: [],
   createdAt: 1,
   updatedAt: 2,
 };

@@ -116,6 +116,8 @@ describe("createServerClient", () => {
       openThreadWork: [],
       undeliveredEventThreadIds: [],
       loadedEnvironments: [],
+      updateFailure: null,
+      unavailableFeatures: [],
     });
 
     await expect(result).rejects.toMatchObject({
@@ -191,6 +193,8 @@ describe("createServerClient", () => {
           openThreadWork: [],
           undeliveredEventThreadIds: [],
           loadedEnvironments: [],
+          updateFailure: null,
+          unavailableFeatures: [],
         }),
       ).rejects.toMatchObject({
         status: 410,
@@ -248,6 +252,8 @@ describe("createServerClient", () => {
         openThreadWork: [],
         undeliveredEventThreadIds: [],
         loadedEnvironments: [],
+        updateFailure: null,
+        unavailableFeatures: [],
       });
       expect(fetchFn).toHaveBeenCalledOnce();
     },

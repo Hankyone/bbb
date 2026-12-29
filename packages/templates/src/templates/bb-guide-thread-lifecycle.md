@@ -11,6 +11,8 @@ Lifecycle commands require an explicit thread ID or --self.
 
 Lifecycle:
 
+  bb thread release [id]                   Release only an idle session; never interrupts work
+  bb thread background [id]                Move running shell commands to the background
   bb thread stop [id]                      Stop work and release the agent runtime
   bb thread compact [id]                   Request compaction of an idle or errored thread's context
   bb thread clear [id]                     Clear model context for an idle or failed thread
@@ -19,6 +21,19 @@ Lifecycle:
     --self                                 Target current thread
 
   cancel-plan and clear-goal wait for the provider to confirm.
+  `thread background` lets an agent blocked on a long shell command read new
+  messages; the command keeps running and the agent hears when it finishes.
+  Claude Code does this on its own when a message arrives mid-command.
+  Providers without the capability answer 409. `--json` returns
+  `{ threadId, backgrounded }` (0 when nothing was running); the SDK call is
+  `sdk.threads.experimental_backgroundCommands({ threadId })`.
+  Codex sessions release automatically after the last focused BB thread tab is
+  left. Active turns and background work finish before release. Viewing a
+  thread does not resume it; sending a prompt reacquires the session.
+  `bb thread release <id> --json` and
+  `sdk.threads.experimental_release({ threadId })` return `{ released: false }`
+  while work prevents immediate release, without scheduling an interruption.
+  History and drafts are preserved.
   `thread compact` enqueues the same structured /compact turn used by the
   composer. Follow the thread timeline for the eventual compaction result.
   `thread clear` keeps the BB thread, environment, durable event history, and
@@ -155,12 +170,13 @@ Background tasks:
   to build it again and attaches it, leaving the conversation where it was.
   Each provider decides what that means: a worktree is re-created on the branch
   it held, a project checkout switches back to that branch, and a personal
-  folder cannot be restored. It starts no turn — the thread settles back to
-  idle with a live environment (check `canRestoreEnvironment` on `bb thread show
-  --json`). Unarchive the thread first; the command is refused while the thread
-  is archived, while its folder is still there, and when the provider does
-  not restore, is gone, or its machine is gone. Uncommitted changes in the
-  removed folder are not recoverable.
+  folder gets back the files it had when it was archived (they are kept for
+  30 days, after which it comes back empty). It starts no turn — the thread
+  settles back to idle with a live environment (check `canRestoreEnvironment`
+  on `bb thread show --json`). Unarchive the thread first; the command is
+  refused while the thread is archived, while its folder is still there, and
+  when the provider does not restore, is gone, or its machine is gone.
+  Uncommitted changes in a removed worktree or checkout are not recoverable.
 
   bb thread delete <id>                    Delete permanently
     --yes                                  Skip confirmation

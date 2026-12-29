@@ -71,7 +71,7 @@ const macConfigSchema = z
 const linuxConfigSchema = z
   .object({
     category: z.literal("Development"),
-    executableName: z.enum(["bb", "bb-nightly"]),
+    executableName: z.enum(["bbb", "bb-nightly"]),
     icon: z.string().min(1),
     target: z.tuple([
       z
@@ -386,7 +386,13 @@ describe("electron-builder signing config", () => {
   it("excludes source maps from packaged app files", async () => {
     const config = await readStaticConfig();
 
-    expect(config.files).toContain("!**/*.map");
+    const firstFolder = config.files.findIndex(
+      (pattern) => typeof pattern !== "string",
+    );
+    expect(config.files.indexOf("!**/*.map")).toBe(firstFolder - 1);
+    expect(
+      config.files.slice(firstFolder).filter((it) => typeof it === "string"),
+    ).toEqual([]);
   });
 
   it("copies the app scaffold template as a dedicated file set", async () => {
@@ -503,7 +509,7 @@ describe("electron-builder signing config", () => {
       resolve(tmpdir(), "bb-desktop-afterpack-binary-"),
     );
     const nodeModules = resolve(appOutDir, "node_modules");
-    const productName = "bb";
+    const productName = "bbb";
     const appBinary =
       process.platform === "darwin"
         ? resolve(
@@ -648,7 +654,7 @@ describe("electron-builder signing config", () => {
 
     expect(config.linux).toMatchObject({
       category: "Development",
-      executableName: "bb",
+      executableName: "bbb",
       target: [{ arch: ["x64"], target: "AppImage" }],
     });
     expect(config.toolsets.appimage).toBe("1.0.3");

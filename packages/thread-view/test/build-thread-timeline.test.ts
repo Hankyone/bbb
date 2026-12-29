@@ -1941,6 +1941,75 @@ describe("buildThreadTimelineFromEvents", () => {
     });
   });
 
+  it.each([
+    { retryOutcome: "none", expected: "rejected" },
+    { retryOutcome: "pending", expected: "pending" },
+    { retryOutcome: "accepted", expected: "accepted" },
+    { retryOutcome: "rejected", expected: "rejected" },
+  ] as const)(
+    "gives an undelivered message the status of its latest retry ($retryOutcome)",
+    ({ retryOutcome, expected }) => {
+      const event = createTimelineEventFactory({ threadId: "thread-1" });
+      const original = event.clientTurnRequested({ text: "How much memory" });
+      const rows: Parameters<typeof fromRows>[0] = [
+        original,
+        event.clientTurnRejected({
+          requestId: original.data.requestId,
+          reason: "turn_start_unconfirmed",
+        }),
+      ];
+      if (retryOutcome !== "none") {
+        const retry = event.clientTurnRequested({
+          text: "How much memory",
+          initiator: "system",
+          input: [
+            {
+              type: "text",
+              text: "How much memory",
+              mentions: [],
+              visibility: "agent-only",
+            },
+          ],
+        });
+        rows.push({
+          ...retry,
+          data: {
+            ...retry.data,
+            retryOfRequestId: original.data.requestId,
+            retryAttempt: 2,
+          },
+        });
+        if (retryOutcome === "accepted") {
+          rows.push(
+            event.turnStarted({ turnId: "turn-2" }),
+            event.inputAccepted({
+              clientRequestId: retry.data.requestId,
+              turnId: "turn-2",
+            }),
+            event.turnCompleted({ turnId: "turn-2" }),
+          );
+        }
+        if (retryOutcome === "rejected") {
+          rows.push(
+            event.clientTurnRejected({ requestId: retry.data.requestId }),
+          );
+        }
+      }
+
+      const userRows = buildTimelineRows(
+        fromRows(rows),
+        retryOutcome === "pending" ? "active" : "idle",
+      ).filter((row) => row.kind === "conversation" && row.role === "user");
+
+      expect(userRows).toHaveLength(1);
+      expect(userRows[0]).toMatchObject({
+        text: "How much memory",
+        initiator: "user",
+        turnRequest: { kind: "message", status: expected },
+      });
+    },
+  );
+
   it("uses rejected context to render a failed steer across a page boundary", () => {
     const event = createTimelineEventFactory({ threadId: "thread-1" });
     const steerRequest = event.clientTurnRequested({
@@ -2174,7 +2243,7 @@ describe("buildThreadTimelineFromEvents", () => {
       expect.objectContaining({
         systemKind: "reconnect",
         status: null,
-        title: "Reconnecting... 3/5",
+        title: "Connection retry 3/5",
         detail:
           "stream disconnected before completion: Network is unreachable (os error 51)",
       }),

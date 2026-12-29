@@ -5,13 +5,17 @@ import {
 } from "@bb/process-utils";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { calculateExponentialBackoffDelay } from "@bb/domain";
+import {
+  calculateExponentialBackoffDelay,
+  hostProblemMessage,
+} from "@bb/domain";
 import {
   writeVerifiedFile,
   type VerifiedFileExpectation,
 } from "@bb/file-transfer";
 import { HOST_DAEMON_PROTOCOL_VERSION } from "@bb/host-daemon-contract";
 import type { HostDaemonLogger } from "./logger.js";
+import { HOST_DAEMON_PREFLIGHT_FLAG } from "./preflight.js";
 import { responseContent, type FetchFn } from "./server-client.js";
 import type { ServerRouteTarget } from "./server-routes.js";
 
@@ -20,6 +24,8 @@ export const SELF_UPDATE_INITIAL_RETRY_DELAY_MS = 5_000;
 export const SELF_UPDATE_MAX_RETRY_DELAY_MS = 5 * 60 * 1000;
 const ATTEMPT_FILE_NAME = "host-daemon-update-attempt.json";
 const INSTALLED_ARTIFACT_DIGEST_FILE_NAME = "host-artifact.sha256";
+const PACKAGE_CHECK_PREFIX_DIR_NAME = "host-update-check";
+const PREFLIGHT_TIMEOUT_MS = 120_000;
 const ARTIFACT_DIGEST_HEADER = "x-bb-artifact-sha256";
 const ARTIFACT_DIGEST_PATTERN = /^[a-f0-9]{64}$/u;
 const DOWNLOAD_DIR_NAME = "host-package-download";
@@ -34,6 +40,8 @@ interface UpdateAttempt {
   attemptedAt: number;
   attemptCount: number;
   protocolVersion: number;
+  rejectedArtifactDigest: string | null;
+  failureMessage: string | null;
 }
 
 type ProtocolSelfUpdateResult = "failed" | "skipped" | "updated";
@@ -42,11 +50,18 @@ export interface ProtocolSelfUpdater {
   handleProtocolMismatch(options?: {
     force?: boolean;
   }): Promise<ProtocolSelfUpdateResult>;
+  readUpdateFailure(): Promise<string | null>;
 }
 
 interface ProtocolSelfUpdateInstaller {
   (tarballPath: string): Promise<void>;
 }
+
+interface ProtocolSelfUpdatePackageCheck {
+  (tarballPath: string): Promise<void>;
+}
+
+export class HostPackageCheckError extends Error {}
 
 interface SelfUpdateProcessRunner {
   (
@@ -63,6 +78,7 @@ interface CreateProtocolSelfUpdaterOptions {
   downloadTarget: () => ServerRouteTarget | null;
   fetchFn?: FetchFn;
   installTarball?: ProtocolSelfUpdateInstaller;
+  checkTarball?: ProtocolSelfUpdatePackageCheck;
   runProcess?: SelfUpdateProcessRunner;
   now?: () => number;
 }
@@ -102,10 +118,24 @@ async function readLastAttempt(path: string): Promise<UpdateAttempt | null> {
       Number.isSafeInteger(parsed.protocolVersion) &&
       parsed.protocolVersion > 0
     ) {
+      const rejectedArtifactDigest =
+        "rejectedArtifactDigest" in parsed &&
+        typeof parsed.rejectedArtifactDigest === "string" &&
+        ARTIFACT_DIGEST_PATTERN.test(parsed.rejectedArtifactDigest)
+          ? parsed.rejectedArtifactDigest
+          : null;
+      const failureMessage =
+        "failureMessage" in parsed &&
+        typeof parsed.failureMessage === "string" &&
+        parsed.failureMessage !== ""
+          ? parsed.failureMessage
+          : null;
       return {
         attemptedAt: parsed.attemptedAt,
         attemptCount: parsed.attemptCount,
         protocolVersion: parsed.protocolVersion,
+        rejectedArtifactDigest,
+        failureMessage,
       };
     }
   } catch {}
@@ -206,6 +236,84 @@ export const defaultRunProcess: SelfUpdateProcessRunner = async (
 const BB_APP_ALLOW_SCRIPTS_ARG =
   "--allow-scripts=better-sqlite3,node-pty,@parcel/watcher";
 
+function startupErrorSummary(stderr: string): string {
+  const lines = stderr
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  return (
+    lines.find((line) => /^[\w.]*Error\b/u.test(line)) ?? lines.at(-1) ?? ""
+  );
+}
+
+async function runNpmGlobalInstall(
+  args: string[],
+  runProcess: SelfUpdateProcessRunner,
+): Promise<void> {
+  const npm = hostToolchain.npmCli("npm");
+  const launch =
+    npm === null
+      ? hostToolchain.command("npm", args)
+      : hostToolchain.command(npm.node, [npm.cli, ...args]);
+  await runProcess(launch.command, launch.args, { env: launch.env });
+}
+
+function globalPackageRoot(prefix: string): string {
+  return process.platform === "win32"
+    ? join(prefix, "node_modules", "bb-app")
+    : join(prefix, "lib", "node_modules", "bb-app");
+}
+
+export async function defaultCheckTarball(
+  tarballPath: string,
+  dataDir: string,
+  runProcess: SelfUpdateProcessRunner,
+): Promise<void> {
+  const prefix = join(dataDir, PACKAGE_CHECK_PREFIX_DIR_NAME);
+  await rm(prefix, { force: true, recursive: true });
+  try {
+    await runNpmGlobalInstall(
+      [
+        "install",
+        "-g",
+        BB_APP_ALLOW_SCRIPTS_ARG,
+        "--prefix",
+        prefix,
+        tarballPath,
+      ],
+      runProcess,
+    );
+    const bundlePath = join(
+      globalPackageRoot(prefix),
+      "host-daemon",
+      "dist",
+      "daemon-bundle.mjs",
+    );
+    try {
+      await execFileAsync(
+        process.execPath,
+        [bundlePath, HOST_DAEMON_PREFLIGHT_FLAG],
+        { env: process.env, timeout: PREFLIGHT_TIMEOUT_MS },
+      );
+    } catch (error) {
+      const summary =
+        error !== null &&
+        typeof error === "object" &&
+        "stderr" in error &&
+        typeof error.stderr === "string"
+          ? startupErrorSummary(error.stderr)
+          : "";
+      throw new HostPackageCheckError(
+        `The new bb host package could not start: ${
+          summary === "" ? String(error) : summary
+        }`,
+      );
+    }
+  } finally {
+    await rm(prefix, { force: true, recursive: true });
+  }
+}
+
 export async function defaultInstallTarball(
   tarballPath: string,
   runProcess: SelfUpdateProcessRunner,
@@ -218,19 +326,10 @@ export async function defaultInstallTarball(
   }
   const prefixArgs =
     configuredPrefix === undefined ? [] : ["--prefix", configuredPrefix];
-  const args = [
-    "install",
-    "-g",
-    BB_APP_ALLOW_SCRIPTS_ARG,
-    ...prefixArgs,
-    tarballPath,
-  ];
-  const npm = hostToolchain.npmCli("npm");
-  const launch =
-    npm === null
-      ? hostToolchain.command("npm", args)
-      : hostToolchain.command(npm.node, [npm.cli, ...args]);
-  await runProcess(launch.command, launch.args, { env: launch.env });
+  await runNpmGlobalInstall(
+    ["install", "-g", BB_APP_ALLOW_SCRIPTS_ARG, ...prefixArgs, tarballPath],
+    runProcess,
+  );
 }
 
 export function createProtocolSelfUpdater(
@@ -242,6 +341,14 @@ export function createProtocolSelfUpdater(
     ((tarballPath) =>
       defaultInstallTarball(
         tarballPath,
+        options.runProcess ?? defaultRunProcess,
+      ));
+  const checkTarball =
+    options.checkTarball ??
+    ((tarballPath) =>
+      defaultCheckTarball(
+        tarballPath,
+        options.dataDir,
         options.runProcess ?? defaultRunProcess,
       ));
   const now = options.now ?? Date.now;
@@ -328,14 +435,21 @@ export function createProtocolSelfUpdater(
           );
           return "skipped";
         }
-        await writeAttempt(attemptPath, {
+        const attempt: UpdateAttempt = {
           attemptedAt,
           attemptCount:
             handleOptions.force || previousAttempt === null
               ? 1
               : previousAttempt.attemptCount + 1,
           protocolVersion: server.protocolVersion,
-        });
+          rejectedArtifactDigest: handleOptions.force
+            ? null
+            : (previousAttempt?.rejectedArtifactDigest ?? null),
+          failureMessage: handleOptions.force
+            ? null
+            : (previousAttempt?.failureMessage ?? null),
+        };
+        await writeAttempt(attemptPath, attempt);
 
         const downloadDir = join(options.dataDir, DOWNLOAD_DIR_NAME);
         await rm(downloadDir, { force: true, recursive: true });
@@ -361,6 +475,14 @@ export function createProtocolSelfUpdater(
             return "updated";
           }
           const download = await packageDownload(response);
+          if (download.digest === attempt.rejectedArtifactDigest) {
+            await response.body?.cancel().catch(() => undefined);
+            options.logger.warn(
+              { artifactDigest: download.digest },
+              "The server still offers the bb host package that failed its startup check; keeping the current daemon running until it offers a new one.",
+            );
+            return "failed";
+          }
           await mkdir(downloadDir, { recursive: true });
           const partialPath = join(downloadDir, "bb-app.tgz.partial");
           const tarballPath = join(downloadDir, "bb-app.tgz");
@@ -373,11 +495,25 @@ export function createProtocolSelfUpdater(
             source: download.body,
           });
           await rename(partialPath, tarballPath);
+          try {
+            await checkTarball(tarballPath);
+          } catch (error) {
+            if (error instanceof HostPackageCheckError) {
+              attempt.rejectedArtifactDigest = download.digest;
+            }
+            throw error;
+          }
           await installTarball(tarballPath);
           await writeInstalledArtifactDigest(
             installedArtifactDigestPath,
             download.digest,
           );
+        } catch (error) {
+          await writeAttempt(attemptPath, {
+            ...attempt,
+            failureMessage: hostProblemMessage(error),
+          });
+          throw error;
         } finally {
           await rm(downloadDir, { force: true, recursive: true });
         }
@@ -398,6 +534,13 @@ export function createProtocolSelfUpdater(
         );
         return "failed";
       }
+    },
+    async readUpdateFailure(): Promise<string | null> {
+      const attempt = await readLastAttempt(attemptPath);
+      return attempt !== null &&
+        attempt.protocolVersion > HOST_DAEMON_PROTOCOL_VERSION
+        ? attempt.failureMessage
+        : null;
     },
   };
 }

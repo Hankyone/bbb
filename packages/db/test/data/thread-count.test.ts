@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { noopNotifier } from "../../src/notifier.js";
 import { createEnvironment } from "../../src/data/environments.js";
@@ -10,6 +11,7 @@ import {
   markThreadDeleted,
 } from "../../src/data/threads.js";
 import { createMigratedConnection } from "../../src/testing.js";
+import { threads } from "../../src/schema.js";
 
 import { getOwnerUserId } from "../../src/data/users.js";
 /**
@@ -33,13 +35,13 @@ function setup() {
     source: { type: "local_path", hostId: hostB.id, path: "/tmp/b" },
   });
   const environmentA = createEnvironment(db, noopNotifier, {
-      providerOwnsPath: false,
+    providerOwnsPath: false,
     hostId: hostA.id,
     projectId: projectA.id,
     path: "/tmp/a",
   });
   const environmentB = createEnvironment(db, noopNotifier, {
-      providerOwnsPath: false,
+    providerOwnsPath: false,
     hostId: hostB.id,
     projectId: projectB.id,
     path: "/tmp/b",
@@ -48,6 +50,46 @@ function setup() {
 }
 
 describe("countThreads", () => {
+  it("counts only threads whose latest attention is newer than their last read", () => {
+    const { db, environmentA, projectA } = setup();
+    const create = (visibility: "visible" | "hidden" = "visible") =>
+      createThread(db, noopNotifier, {
+        environmentId: environmentA.id,
+        projectId: projectA.id,
+        providerId: "codex",
+        createdByUserId: getOwnerUserId(db),
+        status: "idle",
+        visibility,
+      });
+    const setReadState = (
+      threadId: string,
+      lastReadAt: number | null,
+      latestAttentionAt: number,
+    ) =>
+      db
+        .update(threads)
+        .set({ lastReadAt, latestAttentionAt })
+        .where(eq(threads.id, threadId))
+        .run();
+    const neverRead = create();
+    const readBefore = create();
+    const readSince = create();
+    const archived = create();
+    const hidden = create("hidden");
+    setReadState(neverRead.id, null, 100);
+    setReadState(readBefore.id, 50, 100);
+    setReadState(readSince.id, 100, 100);
+    setReadState(archived.id, 50, 100);
+    setReadState(hidden.id, 50, 100);
+    archiveThread(db, noopNotifier, archived.id);
+
+    expect(countThreads(db, { unread: true })).toEqual({ total: 2 });
+    expect(countThreads(db, { unread: true, includeHidden: true })).toEqual({
+      total: 3,
+    });
+    expect(countThreads(db, {})).toEqual({ total: 3 });
+  });
+
   it("counts live visible threads and excludes archived and deleted ones", () => {
     const { db, environmentA, projectA } = setup();
     const live = createThread(db, noopNotifier, {

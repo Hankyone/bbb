@@ -2,8 +2,17 @@ import { isInsideNativeShell } from "@/lib/native-shell/native-shell";
 
 const BROWSER_NAVIGATION_EDGE_PX = 24;
 
+function isStandaloneWebApp(): boolean {
+  return (
+    window.matchMedia?.("(display-mode: standalone)").matches === true ||
+    ("standalone" in navigator && navigator.standalone === true)
+  );
+}
+
 export function browserNavigationEdgeGuardPx(): number {
-  return isInsideNativeShell() ? 0 : BROWSER_NAVIGATION_EDGE_PX;
+  return isInsideNativeShell() || isStandaloneWebApp()
+    ? 0
+    : BROWSER_NAVIGATION_EDGE_PX;
 }
 
 function touchAt(
@@ -220,6 +229,17 @@ export function isHorizontallyScrollableElement(element: Element): boolean {
       overflowX === "overlay") &&
     element.scrollWidth > element.clientWidth + 1
   );
+}
+
+export function canScrollHorizontallyWithSwipe(
+  element: Element,
+  swipe: "left" | "right",
+): boolean {
+  if (!isHorizontallyScrollableElement(element)) return false;
+  const scrolled = Math.abs(element.scrollLeft);
+  return swipe === "right"
+    ? scrolled > 1
+    : scrolled + element.clientWidth < element.scrollWidth - 1;
 }
 
 export function hasTextSelectionWithin(root: Element): boolean {

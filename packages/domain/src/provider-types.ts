@@ -30,6 +30,7 @@ export const availableModelSchema = z.object({
   model: z.string(),
   displayName: z.string(),
   routeProviderId: z.string().min(1).optional(),
+  submenu: z.string().min(1).optional(),
   routeProviderLabel: z.string().min(1).optional(),
   description: z.string(),
   reasoningDiscovery: z.enum(["unknown", "known"]).default("known"),
@@ -49,6 +50,7 @@ export type ProviderModelCatalogScope = z.infer<
 const providerCapabilitiesSchema = z.object({
   supportsThreadArchive: z.boolean(),
   supportsThreadRename: z.boolean(),
+  supportsCommandBackground: z.boolean(),
   supportsServiceTier: z.boolean(),
   supportsNativeUserQuestion: z.boolean(),
   supportsFork: z.boolean(),

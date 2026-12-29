@@ -5,11 +5,36 @@ import {
   parseModelCatalog,
 } from "./models.js";
 
-function parseModelsResponse(result: unknown) {
-  return parseModelCatalog(result).models;
+function parseModelsResponse(result: unknown, azureConfigured = false) {
+  return parseModelCatalog(result, azureConfigured).models;
 }
 
 describe("parseModelsResponse", () => {
+  it("keeps native Astra and adds a distinct Azure selection only when Azure is configured", () => {
+    const native = {
+      id: "gpt-6-astra",
+      model: "gpt-6-astra",
+      displayName: "GPT-6-Astra",
+      supportedReasoningEfforts: [
+        { reasoningEffort: "high", description: "High" },
+      ],
+      defaultReasoningEffort: "high",
+      isDefault: true,
+    };
+    expect(parseModelsResponse({ data: [native] })).toHaveLength(1);
+    const models = parseModelsResponse({ data: [native] }, true);
+    expect(models).toHaveLength(2);
+    expect(models[0]).toMatchObject(native);
+    expect(models[1]).toMatchObject({
+      id: "azure/gpt-6-astra",
+      model: "azure/gpt-6-astra",
+      displayName: "GPT-6-Astra · Azure",
+      isDefault: false,
+      supportedReasoningEfforts: native.supportedReasoningEfforts,
+    });
+    expect(parseModelsResponse({ data: models }, true)).toHaveLength(2);
+  });
+
   it("parses a live-shaped Codex payload with max and ultra", () => {
     const models = parseModelsResponse({
       data: [
@@ -272,7 +297,7 @@ describe("parseModelCatalog Daybreak", () => {
 
   it("adds no option when no model advertises a Daybreak program", () => {
     const catalog = parseModelCatalog({
-      data: [entry("gpt-6-astra", ["standard"], true), entry("gpt-5.5")],
+      data: [entry("gpt-6-luna", ["standard"], true), entry("gpt-5.5")],
     });
     expect(catalog.daybreakAvailable).toBe(false);
     expect(catalog.models.map((model) => model.sessionOptions)).toEqual([
@@ -285,7 +310,7 @@ describe("parseModelCatalog Daybreak", () => {
   it("marks each model with whether it runs with Daybreak, without it, or both", () => {
     const catalog = parseModelCatalog({
       data: [
-        entry("gpt-6-astra", ["standard"], true),
+        entry("gpt-6-luna", ["standard"], true),
         entry("gpt-6-sol", ["standard", "daybreakBlue"]),
         entry("gpt-legacy"),
         entry("gpt-red-only", ["daybreakRed"]),
@@ -296,7 +321,7 @@ describe("parseModelCatalog Daybreak", () => {
     expect(
       catalog.models.map((model) => [model.model, ...optionOf(model)]),
     ).toEqual([
-      ["gpt-6-astra", false, true],
+      ["gpt-6-luna", false, true],
       ["gpt-6-sol", false, false],
       ["gpt-legacy", false, true],
       ["gpt-red-only", true, true],
@@ -312,12 +337,12 @@ describe("parseModelCatalog Daybreak", () => {
   it("keeps the alias as a regular model when it is the only way to reach Daybreak", () => {
     const catalog = parseModelCatalog({
       data: [
-        entry("gpt-6-astra", ["standard"], true),
+        entry("gpt-6-luna", ["standard"], true),
         entry("gpt-daybreak-blue-latest", ["daybreakBlue"]),
       ],
     });
     expect(catalog.models.map((model) => model.model)).toEqual([
-      "gpt-6-astra",
+      "gpt-6-luna",
       "gpt-daybreak-blue-latest",
     ]);
     expect(catalog.selectedOnlyModels).toEqual([]);
@@ -329,6 +354,28 @@ describe("parseModelCatalog Daybreak", () => {
     });
     expect(catalog.daybreakAvailable).toBe(false);
     expect(catalog.cyberProgramsByModel.get("gpt-6-sol")).toEqual(["standard"]);
+  });
+
+  it("keeps the Azure Astra copy out of Daybreak", () => {
+    const catalog = parseModelCatalog(
+      {
+        data: [
+          entry("gpt-6-astra", ["standard", "daybreakBlue"], true),
+          entry("gpt-6-sol", ["standard", "daybreakBlue"]),
+        ],
+      },
+      true,
+    );
+    const azure = catalog.models.find(
+      (model) => model.model === "azure/gpt-6-astra",
+    );
+    expect(azure && optionOf(azure)).toEqual([false, true]);
+    expect(
+      cyberProgramForTurn(
+        catalog.cyberProgramsByModel.get("azure/gpt-6-astra") ?? [],
+        true,
+      ),
+    ).toBeNull();
   });
 });
 

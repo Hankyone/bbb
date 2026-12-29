@@ -12,6 +12,7 @@ import {
   chunkBody,
   decodeFrame,
   encodeFrame,
+  isOriginFormPath,
   type Frame,
   type HeaderPair,
   type OpenHttpFrame,
@@ -28,6 +29,7 @@ const SEND_BUFFER_POLL_MS = 10;
 const REFUSED_ORIGIN_COOLDOWN_MS = 1_000;
 const MAX_REFUSED_ORIGINS = 1024;
 
+const QUEUED_CHUNK_OVERHEAD_BYTES = 64;
 const UNREGISTERED_PORT_BODY = "this port is not shared";
 const textEncoder = new TextEncoder();
 const INITIAL_THREAD_LOAD_PATH =
@@ -100,6 +102,15 @@ function roundDurationMs(durationMs: number): number {
   return Math.round(durationMs * 10) / 10;
 }
 
+export function originTargetUrl(origin: string, path: string): URL {
+  const base = new URL(origin);
+  const url = new URL(`${base.origin}${path}`);
+  if (url.origin !== base.origin || !isOriginFormPath(path)) {
+    throw new Error("tunnel request path leaves its origin");
+  }
+  return url;
+}
+
 export function isBareBbRealtimeWs(
   path: string,
   target: string | undefined,
@@ -111,13 +122,35 @@ export function isBareBbRealtimeWs(
 interface HttpStream {
   meta: OpenHttpFrame;
   chunks: Buffer[];
+  bodyBytes: number;
+  executing: boolean;
   abort: AbortController;
+  paused: boolean;
+  resume: (() => void) | null;
 }
 interface WsStream {
   socket: NodeWebSocket;
   buffered: Frame[];
+  bufferedBytes: number;
   open: boolean;
   countsAsRemoteClient: boolean;
+}
+
+export interface TunnelSessionLimits {
+  maxOpenStreams: number;
+  maxRequestBodyBytes: number;
+  maxBufferedRequestBytes: number;
+  maxPendingWsBytes: number;
+}
+
+export interface TunnelStreamRequest {
+  kind: "http" | "websocket";
+  method: string;
+  path: string;
+}
+
+export function safeCloseCode(code: number): number {
+  return code === 1000 || (code >= 3000 && code <= 4999) ? code : 1000;
 }
 
 interface ResolvedStreamOrigin {
@@ -137,14 +170,36 @@ export interface TunnelSessionSnapshot {
   bufferedBytes: number;
 }
 
+export interface TunnelTransport {
+  readonly readyState: number;
+  readonly bufferedAmount: number;
+  send(data: string | Uint8Array, options?: { compress?: boolean }): void;
+  terminate(): void;
+  on(
+    event: "message",
+    listener: (data: Buffer, isBinary: boolean) => void,
+  ): unknown;
+  on(event: "close", listener: () => void): unknown;
+  off(
+    event: "message",
+    listener: (data: Buffer, isBinary: boolean) => void,
+  ): unknown;
+  off(event: "close", listener: () => void): unknown;
+}
+
 export type StreamOriginResult =
   | { kind: "ok"; resolved: ResolvedStreamOrigin }
   | { kind: "unregistered" };
 
 interface TunnelSessionOptions {
-  tunnel: NodeWebSocket;
+  tunnel: TunnelTransport;
   log: TunnelClientLogger;
   resolveOrigin: (target: string | undefined) => StreamOriginResult;
+  rewriteRequestHeaders?: (headers: HeaderPair[]) => HeaderPair[];
+  authorizeRequest?: (request: TunnelStreamRequest) => boolean;
+  limits?: TunnelSessionLimits;
+  sendBufferHighWaterBytes?: number;
+  terminateOnProtocolError?: boolean;
   onRemoteClientsChange?: (remoteClients: number) => void;
   onActivity?: (at: number) => void;
   monotonicNow?: () => number;
@@ -167,6 +222,7 @@ export class TunnelSession {
   private bytesSent = 0;
   private lastReceivedAt: number | null = null;
   private lastSentAt: number | null = null;
+  private bufferedRequestBytes = 0;
   lastRemoteActivityAt: number | null = null;
 
   private readonly onMessage = (data: Buffer, isBinary: boolean): void => {
@@ -184,6 +240,9 @@ export class TunnelSession {
       this.onFrame(decodeFrame(data));
     } catch (error) {
       this.options.log.warn(`tunnel bad frame: ${String(error)}`);
+      if (this.options.terminateOnProtocolError === true) {
+        this.options.tunnel.terminate();
+      }
     }
   };
 
@@ -250,10 +309,10 @@ export class TunnelSession {
     this.options.tunnel.off("close", this.onClose);
     if (this.heartbeat) clearInterval(this.heartbeat);
     for (const s of this.httpStreams.values()) s.abort.abort();
-    for (const s of this.wsStreams.values())
-      s.socket.close(1001, "tunnel closed");
+    for (const s of this.wsStreams.values()) s.socket.terminate();
     this.refusedOrigins.clear();
     this.httpStreams.clear();
+    this.bufferedRequestBytes = 0;
     this.wsStreams.clear();
     this.setRemoteClients(0);
   }
@@ -289,10 +348,12 @@ export class TunnelSession {
 
   private async waitForSendBuffer(signal: AbortSignal): Promise<void> {
     const { tunnel } = this.options;
+    const highWaterBytes =
+      this.options.sendBufferHighWaterBytes ?? SEND_BUFFER_HIGH_WATER_BYTES;
     while (
       !signal.aborted &&
       tunnel.readyState === NodeWebSocket.OPEN &&
-      tunnel.bufferedAmount > SEND_BUFFER_HIGH_WATER_BYTES
+      tunnel.bufferedAmount > highWaterBytes
     ) {
       await new Promise((resolve) => setTimeout(resolve, SEND_BUFFER_POLL_MS));
     }
@@ -312,33 +373,74 @@ export class TunnelSession {
     this.noteActivity();
     switch (frame.type) {
       case "open-http": {
+        if (
+          !this.admitStream(frame.streamId, "http", frame.method, frame.path)
+        ) {
+          return;
+        }
         if (this.rejectRefusedOrigin(frame.streamId, frame.target)) return;
         const stream: HttpStream = {
           meta: frame,
           chunks: [],
+          bodyBytes: 0,
+          executing: false,
           abort: new AbortController(),
+          paused: false,
+          resume: null,
         };
         this.httpStreams.set(frame.streamId, stream);
-        if (!frame.hasBody) void this.executeHttp(frame.streamId, stream);
+        if (!frame.hasBody) this.startHttp(frame.streamId, stream);
         return;
       }
-      case "body-chunk":
-        this.httpStreams
-          .get(frame.streamId)
-          ?.chunks.push(Buffer.from(frame.data));
+      case "body-chunk": {
+        const s = this.httpStreams.get(frame.streamId);
+        if (!s || s.executing) return;
+        const cost = frame.data.byteLength + QUEUED_CHUNK_OVERHEAD_BYTES;
+        const limits = this.options.limits;
+        if (
+          limits !== undefined &&
+          (s.bodyBytes + cost > limits.maxRequestBodyBytes ||
+            this.bufferedRequestBytes + cost > limits.maxBufferedRequestBytes)
+        ) {
+          this.rejectStream(frame.streamId, 1009, "request body too large");
+          return;
+        }
+        s.chunks.push(Buffer.from(frame.data));
+        s.bodyBytes += cost;
+        this.bufferedRequestBytes += cost;
         return;
+      }
       case "body-end": {
         const s = this.httpStreams.get(frame.streamId);
-        if (s) void this.executeHttp(frame.streamId, s);
+        if (s) this.startHttp(frame.streamId, s);
         return;
       }
       case "open-ws":
-        this.openOriginWs(frame);
+        if (this.admitStream(frame.streamId, "websocket", "GET", frame.path)) {
+          this.openOriginWs(frame);
+        }
         return;
       case "ws-data": {
         const s = this.wsStreams.get(frame.streamId);
         if (!s) return;
         if (!s.open) {
+          s.bufferedBytes +=
+            frame.data.byteLength + QUEUED_CHUNK_OVERHEAD_BYTES;
+          const limits = this.options.limits;
+          if (
+            limits !== undefined &&
+            s.bufferedBytes > limits.maxPendingWsBytes
+          ) {
+            s.socket.terminate();
+            this.forgetWsStream(frame.streamId, s);
+            this.send({
+              type: "close-stream",
+              streamId: frame.streamId,
+              code: 1009,
+              reason: "too much data before the socket opened",
+            });
+            return;
+          }
           s.buffered.push(frame);
           return;
         }
@@ -351,13 +453,26 @@ export class TunnelSession {
         const h = this.httpStreams.get(frame.streamId);
         if (h) {
           h.abort.abort();
-          this.httpStreams.delete(frame.streamId);
+          this.forgetHttpStream(frame.streamId, h);
           return;
         }
         const w = this.wsStreams.get(frame.streamId);
         if (w) {
-          w.socket.close(frame.code, frame.reason);
+          w.socket.close(safeCloseCode(frame.code), frame.reason.slice(0, 120));
           this.forgetWsStream(frame.streamId, w);
+        }
+        return;
+      }
+      case "pause-stream": {
+        const h = this.httpStreams.get(frame.streamId);
+        if (h) h.paused = true;
+        return;
+      }
+      case "resume-stream": {
+        const h = this.httpStreams.get(frame.streamId);
+        if (h) {
+          h.paused = false;
+          h.resume?.();
         }
         return;
       }
@@ -365,6 +480,121 @@ export class TunnelSession {
       case "ws-open-ack":
         return;
     }
+  }
+
+  private async waitWhileReaderPaused(stream: HttpStream): Promise<void> {
+    const { signal } = stream.abort;
+    while (stream.paused && !signal.aborted) {
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          signal.removeEventListener("abort", done);
+          stream.resume = null;
+          resolve();
+        };
+        stream.resume = done;
+        signal.addEventListener("abort", done, { once: true });
+      });
+    }
+  }
+
+  private requestHeaders(headers: HeaderPair[]): HeaderPair[] {
+    return this.options.rewriteRequestHeaders?.(headers) ?? headers;
+  }
+
+  private admitStream(
+    streamId: number,
+    kind: TunnelStreamRequest["kind"],
+    method: string,
+    path: string,
+  ): boolean {
+    if (this.httpStreams.has(streamId) || this.wsStreams.has(streamId)) {
+      this.rejectStream(streamId, 1008, "stream id already in use");
+      return false;
+    }
+    const limits = this.options.limits;
+    if (
+      limits !== undefined &&
+      this.httpStreams.size + this.wsStreams.size >= limits.maxOpenStreams
+    ) {
+      this.send({
+        type: "close-stream",
+        streamId,
+        code: 1013,
+        reason: "too many open streams",
+      });
+      return false;
+    }
+    if (!isOriginFormPath(path)) {
+      this.send({
+        type: "close-stream",
+        streamId,
+        code: 1008,
+        reason: "invalid request path",
+      });
+      return false;
+    }
+    if (
+      this.options.authorizeRequest !== undefined &&
+      !this.options.authorizeRequest({ kind, method, path })
+    ) {
+      this.rejectForbidden(streamId, kind);
+      return false;
+    }
+    return true;
+  }
+
+  private rejectForbidden(
+    streamId: number,
+    kind: TunnelStreamRequest["kind"],
+  ): void {
+    if (kind === "websocket") {
+      this.send({
+        type: "close-stream",
+        streamId,
+        code: 1008,
+        reason: "not allowed over this link",
+      });
+      return;
+    }
+    const body = textEncoder.encode("not allowed over this link");
+    this.send({
+      type: "resp-head",
+      streamId,
+      status: 403,
+      headers: [["content-type", "text/plain; charset=utf-8"]],
+    });
+    for (const c of chunkBody(streamId, body)) this.send(c);
+    this.send({ type: "body-end", streamId });
+  }
+
+  private rejectStream(streamId: number, code: number, reason: string): void {
+    const h = this.httpStreams.get(streamId);
+    if (h) {
+      h.abort.abort();
+      this.forgetHttpStream(streamId, h);
+    }
+    this.send({ type: "close-stream", streamId, code, reason });
+  }
+
+  private forgetHttpStream(streamId: number, stream: HttpStream): void {
+    if (this.httpStreams.get(streamId) !== stream) return;
+    this.httpStreams.delete(streamId);
+    this.bufferedRequestBytes -= stream.bodyBytes;
+    stream.bodyBytes = 0;
+  }
+
+  private startHttp(streamId: number, stream: HttpStream): void {
+    if (stream.executing) return;
+    stream.executing = true;
+    this.executeHttp(streamId, stream).catch((error: unknown) => {
+      this.options.log.warn(`tunnel http stream failed: ${String(error)}`);
+      this.send({
+        type: "close-stream",
+        streamId,
+        code: 1011,
+        reason: "request failed",
+      });
+    });
   }
 
   private forgetWsStream(streamId: number, stream: WsStream): void {
@@ -448,21 +678,27 @@ export class TunnelSession {
     const originResult = this.options.resolveOrigin(meta.target);
     if (originResult.kind === "unregistered") {
       this.rejectUnregisteredHttp(streamId);
-      this.httpStreams.delete(streamId);
+      this.forgetHttpStream(streamId, stream);
       return;
     }
     const { resolved } = originResult;
-    const headers = headersForLoopbackRequest(meta.headers, {
-      publicOrigin: resolved.publicOrigin,
-      loopbackOrigin: new URL(resolved.origin).origin,
-      ...(resolved.host !== undefined ? { host: resolved.host } : {}),
-      ...(resolved.headers !== undefined ? { headers: resolved.headers } : {}),
-    });
+    const headers = headersForLoopbackRequest(
+      this.requestHeaders(meta.headers),
+      {
+        publicOrigin: resolved.publicOrigin,
+        loopbackOrigin: new URL(resolved.origin).origin,
+        ...(resolved.host !== undefined ? { host: resolved.host } : {}),
+        ...(resolved.headers !== undefined
+          ? { headers: resolved.headers }
+          : {}),
+      },
+    );
     try {
       const startedAt = performance.now();
       const body = meta.hasBody ? Buffer.concat(stream.chunks) : undefined;
+      stream.chunks = [];
       const res = await requestOriginHttp({
-        url: new URL(`${resolved.origin.replace(/\/$/u, "")}${meta.path}`),
+        url: originTargetUrl(resolved.origin, meta.path),
         method: meta.method,
         headers,
         body,
@@ -494,6 +730,7 @@ export class TunnelSession {
           this.sendFrame(frame, compressBody);
         }
         await this.waitForSendBuffer(stream.abort.signal);
+        await this.waitWhileReaderPaused(stream);
       }
       this.send({ type: "body-end", streamId });
       if (initialThreadLoad) {
@@ -525,7 +762,7 @@ export class TunnelSession {
         });
       }
     } finally {
-      this.httpStreams.delete(streamId);
+      this.forgetHttpStream(streamId, stream);
     }
   }
 
@@ -542,17 +779,23 @@ export class TunnelSession {
       return;
     }
     const { resolved } = originResult;
-    const wsOrigin = resolved.origin.replace(/^http/, "ws");
-    const headers = headersForLoopbackRequest(frame.headers, {
-      publicOrigin: resolved.publicOrigin,
-      loopbackOrigin: new URL(resolved.origin).origin,
-      ...(resolved.host !== undefined ? { host: resolved.host } : {}),
-      ...(resolved.headers !== undefined ? { headers: resolved.headers } : {}),
-    });
+    const headers = headersForLoopbackRequest(
+      this.requestHeaders(frame.headers),
+      {
+        publicOrigin: resolved.publicOrigin,
+        loopbackOrigin: new URL(resolved.origin).origin,
+        ...(resolved.host !== undefined ? { host: resolved.host } : {}),
+        ...(resolved.headers !== undefined
+          ? { headers: resolved.headers }
+          : {}),
+      },
+    );
     const countsAsRemoteClient = isBareBbRealtimeWs(frame.path, frame.target);
     let socket: NodeWebSocket;
     try {
-      socket = new NodeWebSocket(`${wsOrigin}${frame.path}`, frame.protocols, {
+      const target = originTargetUrl(resolved.origin, frame.path);
+      target.protocol = target.protocol === "https:" ? "wss:" : "ws:";
+      socket = new NodeWebSocket(target, frame.protocols, {
         headers,
         perMessageDeflate: false,
       });
@@ -568,6 +811,7 @@ export class TunnelSession {
     const stream: WsStream = {
       socket,
       buffered: [],
+      bufferedBytes: 0,
       open: false,
       countsAsRemoteClient,
     };

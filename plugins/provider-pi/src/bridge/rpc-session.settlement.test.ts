@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { Type } from "typebox";
 import {
   InMemoryCredentialStore,
   type AssistantMessage,
@@ -469,10 +470,15 @@ it.each(["bb-first", "bb-last"])(
     });
     const sessionManager = SessionManager.inMemory(dir);
     const wireOrder: string[] = [];
-    const source = BB_PI_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
-      "export default async function bbExtension",
-      "async function bbExtension",
-    );
+    const source = BB_PI_EXTENSION_SOURCE.replace(/^import .*;$/gm, "")
+      .replace(
+        "export function createBackgroundBashTool",
+        "function createBackgroundBashTool",
+      )
+      .replace(
+        "export default async function bbExtension",
+        "async function bbExtension",
+      );
     class ChannelSocket extends EventEmitter {
       readonly writable = true;
       write(line: string): boolean {
@@ -488,6 +494,8 @@ it.each(["bb-first", "bb-last"])(
       `${source}; bbExtension`,
       {
         PiRuntime: { VERSION, SessionManager },
+        Type,
+        Buffer,
         StringDecoder,
         process: {
           env: {

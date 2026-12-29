@@ -172,10 +172,8 @@ describe.each(["local", "daemon"] as const)(
           range: "bytes=0-1",
           "if-range": validator,
         });
-        expect(response.status).toBe(kind === "local" ? 206 : 200);
-        expect(await response.text()).toBe(
-          kind === "local" ? "01" : "0123456789",
-        );
+        expect(response.status).toBe(206);
+        expect(await response.text()).toBe("01");
       }
       for (const validator of [
         '"stale"',
@@ -280,6 +278,24 @@ describe.each(["local", "daemon"] as const)(
         expect(opened[0]!.close).toHaveBeenCalledTimes(1);
       },
     );
+
+    if (kind === "daemon") {
+      it("reads a little ahead for a range until its reader keeps going", async () => {
+        await prepare(Buffer.alloc(8 * 1024 * 1024));
+        const whole = await respond();
+        expect(opened[0]!.read).toHaveBeenCalledTimes(16);
+        await whole.body!.cancel();
+
+        const seek = await respond({ range: "bytes=1048576-" });
+        const { read } = opened[1]!;
+        expect(read).toHaveBeenCalledTimes(2);
+        const stream = seek.body!.getReader();
+        for (let chunk = 0; chunk < 20; chunk += 1) await stream.read();
+        expect(read.mock.calls.length).toBeGreaterThanOrEqual(35);
+        expect(read.mock.calls.length).toBeLessThanOrEqual(36);
+        await stream.cancel();
+      });
+    }
 
     if (kind === "local") {
       it.each(["before headers", "after headers"] as const)(

@@ -1,11 +1,12 @@
 import { Command } from "commander";
-import type { Host } from "@bb/domain";
+import { EDITION, type Host } from "@bb/domain";
 import {
   UPDATE_STATE_PRESENTATION,
   type UpdateState,
 } from "@bb/domain/update-state";
 import type {
   HostProviderCliStatusResponse,
+  PrivateBuildStatusResponse,
   SystemAppUpdateResult,
   SystemAppUpdateRevision,
   SystemAppUpdateStatus,
@@ -199,7 +200,7 @@ function unsupportedAppUpdateMessage(status: SystemAppUpdateStatus): string {
     case "desktop":
       return "The desktop app updates itself; use its update controls.";
     case "unmanaged":
-      return "In-app updates are off. Start bb with `npx bb-app start` or `pnpm start`, without `--no-in-app-updates`, to turn them on.";
+      return "In-app updates are off in this private build. Start bb with `--in-app-updates` to install official releases instead.";
   }
 }
 
@@ -268,8 +269,9 @@ async function readAppUpdateStatus(
 function appRowFromStatus(args: {
   appUpdate: SystemAppUpdateStatus | null;
   version: SystemVersionResponse;
+  privateBuild: PrivateBuildStatusResponse;
 }): readonly [string, string, string] {
-  const { appUpdate, version } = args;
+  const { appUpdate, version, privateBuild } = args;
   if (
     appUpdate !== null &&
     (appUpdate.support.kind === "supported" ||
@@ -308,10 +310,17 @@ function appRowFromStatus(args: {
       "Latest unknown (update this checkout with Git; automatic update checks are off)",
     ];
   }
+  if (version.releaseTag !== null) {
+    return [
+      EDITION.name,
+      `${version.releaseTag} (bb ${version.currentVersion})`,
+      `Tell any agent "update ${EDITION.name}" to check for a newer release`,
+    ];
+  }
   const appState = version.isDevelopment
     ? "development mode"
     : version.updateAvailable
-      ? `${UPDATE_STATE_PRESENTATION["update-available"].label} (run: ${version.upgradeCommand})`
+      ? `${UPDATE_STATE_PRESENTATION["update-available"].label} (run: ${privateBuild.updateProjectId === null ? version.upgradeCommand : "bb updates draft"})`
       : version.latestVersion === null
         ? UPDATE_STATE_PRESENTATION["latest-unknown"].label
         : UPDATE_STATE_PRESENTATION["up-to-date"].label;
@@ -649,10 +658,11 @@ export function registerUpdatesCommands(
     .action(
       action(async (opts: UpdatesCommandOptions) => {
         const sdk = createCliBbSdk(getUrl());
-        const [version, appUpdate, hosts] = await Promise.all([
+        const [version, appUpdate, hosts, privateBuild] = await Promise.all([
           sdk.system.version(),
           readAppUpdateStatus(sdk, false),
           sdk.hosts.list(),
+          sdk.system.privateBuild(),
         ]);
         const entries = await collectMachineUpdates(
           sdk,
@@ -661,6 +671,7 @@ export function registerUpdatesCommands(
         if (
           outputJson(opts, {
             app: version,
+            privateBuild,
             appUpdate,
             machines: entries.map((entry) => ({
               host: entry.host,
@@ -673,9 +684,68 @@ export function registerUpdatesCommands(
         }
 
         printUpdatesTable({
-          appRow: appRowFromStatus({ appUpdate, version }),
+          appRow: appRowFromStatus({ appUpdate, version, privateBuild }),
           entries,
         });
+        if (privateBuild.state !== "none") {
+          console.log(
+            `\nPrivate ${privateBuild.version}: ${privateBuild.state}`,
+          );
+          for (const entry of privateBuild.changelog)
+            console.log(`  - ${entry}`);
+        }
+      }),
+    );
+
+  updates
+    .command("draft [version]")
+    .description(
+      "Prepare a public-release update prompt for the private build project without starting a thread",
+    )
+    .option("--json", "Print project, version, and prompt as JSON")
+    .action(
+      action(async (version: string | undefined, opts: { json?: boolean }) => {
+        const sdk = createCliBbSdk(getUrl());
+        const target = version ?? (await sdk.system.version()).latestVersion;
+        if (target === null)
+          throw new Error("No public release version is available.");
+        const draft = await sdk.system.experimental_privateBuildUpdateDraft({
+          version: target,
+        });
+        if (outputJson(opts, draft)) return;
+        console.log(
+          `Project: ${draft.projectName} (${draft.projectId})\n\n${draft.prompt}`,
+        );
+      }),
+    );
+
+  updates
+    .command("private")
+    .description("Show the staged private server and desktop builds")
+    .option("--json", "Print private build metadata as JSON")
+    .action(
+      action(async (opts: { json?: boolean }) => {
+        const build = await createCliBbSdk(getUrl()).system.privateBuild();
+        if (outputJson(opts, build)) return;
+        const desktopBuilds = build.desktop ?? [];
+        if (build.state === "none") {
+          console.log("No private build is staged.");
+        } else {
+          console.log(`Private ${build.version}: ${build.state}`);
+          if (build.builtAt !== null)
+            console.log(`Built: ${new Date(build.builtAt).toLocaleString()}`);
+          if (build.commit !== null) console.log(`Commit: ${build.commit}`);
+          for (const entry of build.changelog) console.log(`- ${entry}`);
+          if (build.state === "ready")
+            console.log(
+              `Installing restarts BB and stops running threads (${build.runningThreadCount} running now).`,
+            );
+        }
+        for (const desktop of desktopBuilds) {
+          console.log(
+            `Desktop app ${desktop.version} on ${desktop.hostName} (${desktop.hostId}): ${desktop.state}`,
+          );
+        }
       }),
     );
 

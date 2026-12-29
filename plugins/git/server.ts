@@ -103,7 +103,8 @@ const settings = {
   [GIT_SHOW_COMMIT_BUTTON_SETTING]: {
     type: "boolean",
     label: "Show Commit button",
-    description: "Show Commit in the thread header and actions menu.",
+    description:
+      "Show Commit in the thread header and actions menu, then Push once there are committed changes to push.",
     default: false,
     live: true,
   },

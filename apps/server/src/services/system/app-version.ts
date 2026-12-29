@@ -30,6 +30,7 @@ interface AppVersionGetSystemVersionArgs {
 }
 
 interface CreateAppVersionServiceArgs {
+  releaseTag: string | null;
   installKind: AppInstallKind | null;
   sourceCommit: string | null;
   config: Pick<ServerRuntimeConfig, "appVersion" | "isDevelopment">;
@@ -60,6 +61,7 @@ export function createAppVersionService(
   const config = args.config;
   const installKind = args.installKind;
   const sourceCommit = args.sourceCommit;
+  const releaseTag = args.releaseTag;
   const distTag = resolveDistTag(config.appVersion);
 
   let cache: NpmLatestCacheEntry | null = null;
@@ -166,6 +168,7 @@ export function createAppVersionService(
         currentCommit: installKind === "source" ? sourceCommit : null,
         installKind,
         currentVersion: config.appVersion,
+        releaseTag,
         latestVersion: null,
         source: "npm",
         updateAvailable: false,
@@ -173,7 +176,11 @@ export function createAppVersionService(
         upgradeCommand: `npx bb-app@${distTag}`,
       };
 
-      if (config.isDevelopment || installKind === "source") {
+      if (
+        releaseTag !== null ||
+        config.isDevelopment ||
+        installKind === "source"
+      ) {
         return baseResponse;
       }
 

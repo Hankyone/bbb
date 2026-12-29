@@ -6,7 +6,6 @@ import {
   PERSONAL_PROJECT_ID,
   type ProjectExecutionDefaults,
   type Thread,
-  type GitSourceInspection,
 } from "@bb/domain";
 import { createEnvironment } from "@bb/db";
 import { createGitCheckoutInspector } from "../../src/services/environments/provider-availability.js";
@@ -15,13 +14,13 @@ import {
   resolveCreateThreadEnvironment,
   resolveCreateThreadExecutionDefaults,
   resolveProjectDefaultThreadEnvironment,
+  resolveThreadExecutionDefaults,
 } from "../../src/services/threads/thread-default-policy.js";
 import { createProviderRegistryService } from "../../src/services/providers/provider-registry.js";
 import {
   createTestProviderRegistry,
   registerFirstPartyProviders,
 } from "../helpers/provider-registry.js";
-import { registerHostRpcResponder } from "../helpers/host-rpc.js";
 import {
   seedHostSession,
   seedPrimaryHost,
@@ -225,44 +224,6 @@ describe("resolveCreateThreadEnvironment", () => {
     });
   }
 
-  it("defaults implicit child host environments to the worktree provider", async () => {
-    await expect(
-      resolveEnvironment({
-        parentThread: makeParentThread(),
-        projectId: "proj-1",
-        requestedEnvironment: {
-          type: "host",
-          hostId: "host-1",
-          workspace: { type: "unmanaged", path: null },
-        },
-      }),
-    ).resolves.toEqual({
-      type: "provider",
-      environmentProviderId: "git-worktree",
-      machine: { type: "existing" as const, hostId: "host-1" },
-      inputs: { branch: { kind: "default" } },
-    });
-  });
-
-  it("defaults a child under a parent from another project to the worktree provider", async () => {
-    await expect(
-      resolveEnvironment({
-        parentThread: makeParentThread({ projectId: "proj-2" }),
-        projectId: "proj-1",
-        requestedEnvironment: {
-          type: "host",
-          hostId: "host-1",
-          workspace: { type: "unmanaged", path: null },
-        },
-      }),
-    ).resolves.toEqual({
-      type: "provider",
-      environmentProviderId: "git-worktree",
-      machine: { type: "existing" as const, hostId: "host-1" },
-      inputs: { branch: { kind: "default" } },
-    });
-  });
-
   it("keeps explicit same-environment reuse for child threads", async () => {
     await expect(
       resolveEnvironment({
@@ -321,7 +282,7 @@ describe("resolveCreateThreadEnvironment", () => {
     },
   );
 
-  it("uses a fresh worktree on the parent's machine for a project child", async () => {
+  it("shares the parent's environment for a project child", async () => {
     await withTestHarness(async (harness) => {
       installFakeGitWorktreeProvider();
       const { host } = seedHostSession(harness.deps, {
@@ -350,38 +311,21 @@ describe("resolveCreateThreadEnvironment", () => {
           requestedEnvironment: { type: "project-default" },
         }),
       ).resolves.toEqual({
-        type: "provider",
-        environmentProviderId: "git-worktree",
-        machine: { type: "existing", hostId: host.id },
-        inputs: { branch: { kind: "default" } },
+        type: "reuse",
+        environmentId: parentEnvironment.id,
       });
     });
   });
 
   it("gives a project child of a scheduled parent the project's default environment", async () => {
     await withTestHarness(async (harness) => {
-      installFakeGitWorktreeProvider();
-      const { host, session } = seedHostSession(harness.deps, {
+      const { host } = seedHostSession(harness.deps, {
         id: "host-scheduled-parent",
       });
       seedPrimaryHost(harness.deps, host.id);
       const { project } = seedProjectWithSource(harness.deps, {
         hostId: host.id,
         path: "/tmp/scheduled-parent-source",
-      });
-      registerHostRpcResponder(harness, {
-        hostId: host.id,
-        sessionId: session.id,
-        handle: () => ({
-          ok: true,
-          result: {
-            checkout: {
-              kind: "branch" as const,
-              branchName: "main",
-              headSha: "abc123",
-            },
-          },
-        }),
       });
 
       await expect(
@@ -396,9 +340,9 @@ describe("resolveCreateThreadEnvironment", () => {
         }),
       ).resolves.toEqual({
         type: "provider",
-        environmentProviderId: "git-worktree",
+        environmentProviderId: "project-checkout",
         machine: { type: "existing", hostId: host.id },
-        inputs: { branch: { kind: "default" } },
+        inputs: { path: "/tmp/scheduled-parent-source" },
       });
     });
   });
@@ -587,6 +531,30 @@ describe("resolveCreateThreadEnvironment", () => {
     },
     {
       args: {
+        parentThread: makeParentThread(),
+        projectId: "proj-1",
+        requestedEnvironment: {
+          type: "host" as const,
+          hostId: "host-1",
+          workspace: { type: "unmanaged" as const, path: null },
+        },
+      },
+      name: "implicit child host checkouts",
+    },
+    {
+      args: {
+        parentThread: makeParentThread({ projectId: "proj-2" }),
+        projectId: "proj-1",
+        requestedEnvironment: {
+          type: "host" as const,
+          hostId: "host-1",
+          workspace: { type: "unmanaged" as const, path: null },
+        },
+      },
+      name: "children under a parent from another project",
+    },
+    {
+      args: {
         parentThread: makeParentThread({
           deletedAt: 1,
         }),
@@ -616,92 +584,18 @@ describe("resolveCreateThreadEnvironment", () => {
       args.requestedEnvironment,
     );
   });
-
-  it("gives a sub-thread of a project with no commits a worktree of the source", async () => {
-    await withTestHarness(async (harness) => {
-      installFakeGitWorktreeProvider();
-      const { host, session } = seedHostSession(harness.deps, {
-        id: "host-default-order",
-      });
-      seedPrimaryHost(harness.deps, host.id);
-      const { project } = seedProjectWithSource(harness.deps, {
-        hostId: host.id,
-        path: "/tmp/default-order-source",
-      });
-      const parentEnvironment = createEnvironment(harness.db, harness.hub, {
-        projectId: project.id,
-        hostId: host.id,
-        path: "/tmp/parent-environment",
-        providerOwnsPath: true,
-        status: "ready",
-        environmentProvider: null,
-      });
-      registerHostRpcResponder(harness, {
-        hostId: host.id,
-        sessionId: session.id,
-        handle: () => ({
-          ok: true,
-          result: {
-            checkout: { kind: "unborn" as const, branchName: "main" },
-            defaultBranch: null,
-            defaultBranchRelation: null,
-            isWorktree: false,
-            hasUncommittedChanges: false,
-            operation: { kind: "none" as const },
-            originDefaultBranch: null,
-            defaultWorktreeBaseBranch: null,
-          } satisfies GitSourceInspection,
-        }),
-      });
-
-      await expect(
-        resolveCreateThreadEnvironment(harness.deps, {
-          inspectGitCheckout: createGitCheckoutInspector(harness.deps),
-          parentThread: makeParentThread({
-            projectId: project.id,
-            environmentId: parentEnvironment.id,
-          }),
-          projectId: project.id,
-          requestedEnvironment: { type: "project-default" },
-        }),
-      ).resolves.toEqual({
-        type: "provider",
-        environmentProviderId: "git-worktree",
-        machine: { type: "existing", hostId: host.id },
-        inputs: { branch: { kind: "default" } },
-      });
-    });
-  });
 });
 
 describe("resolveProjectDefaultThreadEnvironment", () => {
-  it("uses a worktree for a Git project", async () => {
+  it("uses the project checkout without inspecting Git", async () => {
     await withTestHarness(async (harness) => {
-      installFakeGitWorktreeProvider();
-      const { host, session } = seedHostSession(harness.deps, {
-        id: "host-git-default",
+      const { host } = seedHostSession(harness.deps, {
+        id: "host-checkout-default",
       });
       seedPrimaryHost(harness.deps, host.id);
       const { project } = seedProjectWithSource(harness.deps, {
         hostId: host.id,
-        path: "/tmp/git-default-source",
-      });
-      const responder = registerHostRpcResponder(harness, {
-        hostId: host.id,
-        sessionId: session.id,
-        handle: (request) => {
-          expect(request.command.type).toBe("host.inspect_git_checkout");
-          return {
-            ok: true,
-            result: {
-              checkout: {
-                kind: "branch" as const,
-                branchName: "feature",
-                headSha: "abc123",
-              },
-            },
-          };
-        },
+        path: "/tmp/checkout-default-source",
       });
 
       await expect(
@@ -711,11 +605,10 @@ describe("resolveProjectDefaultThreadEnvironment", () => {
         }),
       ).resolves.toEqual({
         type: "provider",
-        environmentProviderId: "git-worktree",
+        environmentProviderId: "project-checkout",
         machine: { type: "existing", hostId: host.id },
-        inputs: { branch: { kind: "default" } },
+        inputs: { path: "/tmp/checkout-default-source" },
       });
-      expect(responder.requests).toHaveLength(1);
     });
   });
 
@@ -739,5 +632,30 @@ describe("resolveProjectDefaultThreadEnvironment", () => {
         inputs: null,
       });
     });
+  });
+});
+
+describe("resolveThreadExecutionDefaults", () => {
+  it.each(["codex", "claude-code"])(
+    "defaults %s threads to full access",
+    (providerId) => {
+      expect(
+        resolveThreadExecutionDefaults(registry, {
+          parent: null,
+          projectDefaults: null,
+          providerId,
+        }).permissionMode,
+      ).toBe("full");
+    },
+  );
+
+  it("keeps a remembered project permission mode over the full access default", () => {
+    expect(
+      resolveThreadExecutionDefaults(registry, {
+        parent: null,
+        projectDefaults: makeDefaults({ permissionMode: "accept-edits" }),
+        providerId: "codex",
+      }).permissionMode,
+    ).toBe("accept-edits");
   });
 });

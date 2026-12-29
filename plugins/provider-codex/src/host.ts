@@ -13,6 +13,9 @@ import {
 } from "./ai/host-contract.js";
 import { CodexNativeRoots, resolveCodexNativeRoots } from "./native-roots.js";
 
+import { CodexSessions } from "./session-availability-contract.js";
+import { readSessionOwnership } from "./session-availability.js";
+
 export { experimental_providerBridge } from "./bridge/bridge.js";
 
 async function textResult(work: Promise<string>): Promise<CodexAiTextResult> {
@@ -24,8 +27,12 @@ async function textResult(work: Promise<string>): Promise<CodexAiTextResult> {
 }
 
 export default definePlugin({
-  provides: [CodexAi, CodexNativeRoots],
+  provides: [CodexAi, CodexNativeRoots, CodexSessions],
   apply(ctx) {
+    ctx.provide(CodexSessions, {
+      ownership: ({ providerThreadId }) =>
+        readSessionOwnership(providerThreadId),
+    });
     ctx.provide(CodexNativeRoots, {
       resolveNativeRoots: () =>
         resolveCodexNativeRoots({ homeDir: os.homedir(), env: process.env }),

@@ -68,6 +68,12 @@ describe("requireRelativePreviewFile", () => {
 });
 
 describe("resolveContainedPreviewPath", () => {
+  it("resolves under the root", () => {
+    expect(resolveContainedPreviewPath(ROOT, "demo.html")).toBe(
+      "/workspace/project/demo.html",
+    );
+  });
+
   it.each([
     [
       String.raw`C:\Users\fixture\project`,
@@ -115,7 +121,7 @@ describe("preparePreview rpc", () => {
       files: {
         read: (args) => {
           expect(args).toEqual({
-            path: path.resolve(ROOT, "notes.md"),
+            path: path.posix.resolve(ROOT, "notes.md"),
             rootPath: ROOT,
             hostId: HOST_ID,
             signal: expect.any(AbortSignal),
@@ -155,7 +161,10 @@ describe("preparePreview rpc", () => {
       files: {
         read: (args) => {
           expect(args).toEqual({
-            path: path.resolve(storageRootPath, "reports/summary.markdown"),
+            path: path.posix.resolve(
+              storageRootPath,
+              "reports/summary.markdown",
+            ),
             rootPath: storageRootPath,
             hostId: HOST_ID,
             signal: expect.any(AbortSignal),
@@ -368,7 +377,7 @@ describe("preparePreview rpc", () => {
       files: {
         read: (args) => {
           expect(args).toEqual({
-            path: path.resolve(ROOT, "charts/demo.html"),
+            path: path.posix.resolve(ROOT, "charts/demo.html"),
             rootPath: ROOT,
             hostId: HOST_ID,
             signal: expect.any(AbortSignal),
@@ -421,7 +430,7 @@ describe("preparePreview rpc", () => {
       files: {
         read: (args) => {
           expect(args).toEqual({
-            path: path.resolve(storageRootPath, "reports/result.html"),
+            path: path.posix.resolve(storageRootPath, "reports/result.html"),
             rootPath: storageRootPath,
             hostId: HOST_ID,
             signal: expect.any(AbortSignal),

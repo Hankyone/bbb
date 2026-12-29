@@ -279,6 +279,8 @@ async function setup(args: {
       kind: "standard",
       name: "bb",
       gitRemoteUrl: null,
+      hidden: false,
+      priority: 0,
       createdAt: 1,
       updatedAt: 1,
     },

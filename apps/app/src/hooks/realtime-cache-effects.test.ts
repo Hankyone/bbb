@@ -8,6 +8,7 @@ import {
   archivedThreadsListQueryKey,
   environmentQueryKey,
   environmentFilePreviewQueryKey,
+  fileVersionQueryKey,
   hostPathExistenceQueryKey,
   hostsQueryKey,
   hostProviderCliStatusQueryKey,
@@ -19,6 +20,7 @@ import {
   projectsQueryKey,
   serverMoveStatusQueryKey,
   systemAppUpdateQueryKey,
+  systemPrivateBuildQueryKey,
   sidebarNavigationQueryKey,
   systemConfigQueryKey,
   systemExecutionOptionsQueryKey,
@@ -259,13 +261,19 @@ describe("resuming released watches", () => {
     };
     const reads = {
       environment: observe(
-        environmentFilePreviewQueryKey("env-1", "README.md", WORKING_TREE),
+        fileVersionQueryKey({ kind: "environment", id: "env-1" }, "/README.md"),
       ),
       threadEnvironment: observe(
-        environmentFilePreviewQueryKey("env-thread", "README.md", WORKING_TREE),
+        fileVersionQueryKey(
+          { kind: "environment", id: "env-thread" },
+          "/README.md",
+        ),
       ),
       otherEnvironment: observe(
-        environmentFilePreviewQueryKey("env-other", "README.md", WORKING_TREE),
+        fileVersionQueryKey(
+          { kind: "environment", id: "env-other" },
+          "/README.md",
+        ),
       ),
       pluginRead: observe(["plugin-rpc", "usage", "getUsage"], {
         scope: pluginTagScope("usage"),
@@ -523,11 +531,13 @@ describe("createRealtimeCacheEffects", () => {
     effects.dispose();
   });
 
-  it("refreshes only the app update status when the launcher reports progress", () => {
+  it("refreshes only the update statuses when the launcher or running threads change", () => {
     const { effects, queryClient } = createRealtimeEffectsTestContext();
     const statusKey = systemAppUpdateQueryKey();
+    const privateBuildKey = systemPrivateBuildQueryKey();
     const configKey = systemConfigQueryKey();
     queryClient.setQueryData(statusKey, {});
+    queryClient.setQueryData(privateBuildKey, {});
     queryClient.setQueryData(configKey, makeSystemConfig());
 
     effects.handleChanged({
@@ -537,6 +547,9 @@ describe("createRealtimeCacheEffects", () => {
     });
 
     expect(queryClient.getQueryState(statusKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(privateBuildKey)?.isInvalidated).toBe(
+      true,
+    );
     expect(queryClient.getQueryState(configKey)?.isInvalidated).toBe(false);
     effects.dispose();
   });
@@ -1571,11 +1584,14 @@ describe("createRealtimeCacheEffects", () => {
     },
   );
 
-  it("refetches only the changed thread's storage queries on a storage change", async () => {
+  it("checks only the changed thread's open storage files on a storage change", async () => {
     vi.useFakeTimers();
     const { effects, queryClient } = createRealtimeEffectsTestContext();
     const observeStoragePreview = (threadId: string) => {
-      const queryKey = threadStorageFilePreviewQueryKey(threadId, "notes.md");
+      const queryKey = fileVersionQueryKey(
+        { kind: "thread-storage", id: threadId },
+        "/notes.md",
+      );
       queryClient.setQueryData(threadQueryKey(threadId), {
         id: threadId,
         environmentId: "env-1",
@@ -1609,6 +1625,39 @@ describe("createRealtimeCacheEffects", () => {
 
     changed.unsubscribe();
     sibling.unsubscribe();
+    effects.dispose();
+  });
+
+  it("checks the open file instead of downloading it again when a workspace changes", async () => {
+    vi.useFakeTimers();
+    const { effects, queryClient } = createRealtimeEffectsTestContext();
+    const openKey = environmentFilePreviewQueryKey(
+      "env-1",
+      "README.md",
+      WORKING_TREE,
+    );
+    const committedKey = environmentFilePreviewQueryKey("env-1", "README.md", {
+      kind: "head",
+    });
+    const versionKey = fileVersionQueryKey(
+      { kind: "environment", id: "env-1" },
+      "/README.md",
+    );
+    for (const key of [openKey, committedKey, versionKey]) {
+      queryClient.setQueryData(key, {});
+    }
+
+    effects.handleChanged({
+      type: "changed",
+      entity: "environment",
+      id: "env-1",
+      changes: ["work-status-changed"],
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(queryClient.getQueryState(versionKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(committedKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(openKey)?.isInvalidated).toBe(false);
     effects.dispose();
   });
 
@@ -2374,6 +2423,129 @@ describe("createRealtimeCacheEffects", () => {
 
     unsubscribeProject();
     unsubscribeForks();
+    effects.dispose();
+  });
+
+  it("patches reported execution phases into the sidebar without refetching it", async () => {
+    vi.useFakeTimers();
+    const { effects, queryClient } = createRealtimeEffectsTestContext();
+    const sidebarNavigationKey = sidebarNavigationQueryKey();
+    const activeRow = {
+      activity: NO_THREAD_ACTIVITY,
+      id: "thr_1",
+      latestAttentionAt: 100,
+      runtime: { displayStatus: "active" },
+      status: "active",
+      updatedAt: 100,
+    };
+    const sidebarQueryFn = vi.fn(async () => ({
+      projects: [{ threads: [activeRow] }],
+      personalProject: { threads: [] },
+    }));
+    const observer = new QueryObserver(queryClient, {
+      queryKey: sidebarNavigationKey,
+      queryFn: sidebarQueryFn,
+      staleTime: Infinity,
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    const readRow = () =>
+      queryClient.getQueryData<{
+        projects: {
+          threads: {
+            runtime: { execution?: { phase: string } };
+          }[];
+        }[];
+      }>(sidebarNavigationKey)?.projects[0]?.threads[0];
+    const working = {
+      phase: "working" as const,
+      startedAt: 200,
+      detail: null,
+      attempt: null,
+      maxAttempts: null,
+      retryAt: null,
+      compactionStartedAt: null,
+    };
+
+    effects.handleChanged({
+      type: "changed",
+      entity: "thread",
+      id: "thr_1",
+      metadata: {
+        eventTypes: ["item/started"],
+        execution: working,
+        projectId: "project-1",
+      },
+      changes: ["events-appended"],
+    });
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(readRow()?.runtime.execution).toEqual(working);
+    const patchedRow = readRow();
+
+    effects.handleChanged({
+      type: "changed",
+      entity: "thread",
+      id: "thr_1",
+      metadata: {
+        eventTypes: ["item/completed"],
+        execution: working,
+        projectId: "project-1",
+      },
+      changes: ["events-appended"],
+    });
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(readRow()).toBe(patchedRow);
+
+    const report = (execution: typeof working | typeof waiting) =>
+      effects.handleChanged({
+        type: "changed",
+        entity: "thread",
+        id: "thr_1",
+        metadata: {
+          eventTypes: ["item/commandExecution/outputDelta"],
+          execution,
+          projectId: "project-1",
+        },
+        changes: ["events-appended"],
+      });
+    const waiting = { ...working, phase: "waiting" as const };
+    report({ ...working, startedAt: 300 });
+    expect(readRow()).toBe(patchedRow);
+    report({ ...waiting, startedAt: 400 });
+    report({ ...waiting, startedAt: 500 });
+    expect(readRow()?.runtime.execution).toEqual({
+      ...waiting,
+      startedAt: 500,
+    });
+
+    effects.handleChanged({
+      type: "changed",
+      entity: "thread",
+      id: "thr_1",
+      metadata: {
+        eventTypes: ["item/completed", "turn/completed"],
+        execution: null,
+        projectId: "project-1",
+      },
+      changes: ["events-appended"],
+    });
+    expect(readRow()?.runtime.execution).toBeUndefined();
+    expect(sidebarQueryFn).toHaveBeenCalledTimes(1);
+
+    effects.handleChanged({
+      type: "changed",
+      entity: "thread",
+      id: "thr_1",
+      metadata: { eventTypes: ["item/started"], projectId: "project-1" },
+      changes: ["events-appended"],
+    });
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(sidebarQueryFn).toHaveBeenCalledTimes(2);
+
+    unsubscribe();
     effects.dispose();
   });
 
@@ -3368,10 +3540,9 @@ describe("createRealtimeCacheEffects", () => {
       const { effects, queryClient } =
         createRealtimeEffectsTestContext(visibility);
       const timelineKey = threadTimelineQueryKey("thr_1");
-      const workStatusKey = environmentFilePreviewQueryKey(
-        "env-1",
-        "README.md",
-        WORKING_TREE,
+      const workStatusKey = fileVersionQueryKey(
+        { kind: "environment", id: "env-1" },
+        "/README.md",
       );
       const projectsKey = projectsQueryKey();
       const configKey = systemConfigQueryKey();

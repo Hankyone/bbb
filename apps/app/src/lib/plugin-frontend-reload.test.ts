@@ -2122,7 +2122,7 @@ describe("applyPluginCss", () => {
     await Promise.all([idle, idleAgain]);
   });
 
-  it("settles through the replacement preload when the last consumer releases mid-load", async () => {
+  it("keeps loading a sheet whose last consumer released mid-load", async () => {
     vi.useFakeTimers();
     const release = retainPluginCss("hello");
     const pending = applyPluginCss("hello", "/assets/app.css?h=aaa");
@@ -2131,21 +2131,19 @@ describe("applyPluginCss", () => {
       settled = true;
     });
     release();
-    await vi.advanceTimersByTimeAsync(1_500);
-    expect(cssLinks("hello")).toHaveLength(0);
-    expect(cssPreloads("hello")).toHaveLength(1);
-    expect(cssPreloads("hello")[0]?.fetchPriority).toBe("low");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(cssHrefs("hello")).toEqual([sheet("aaa")]);
+    expect(cssPreloads("hello")).toHaveLength(0);
     expect(settled).toBe(false);
 
-    fireLoad(cssPreloads("hello")[0]);
+    fireLoad(cssLinks("hello")[0]);
     await pending;
   });
 
-  it("preloads inactive CSS and removes the sheet only after its final consumer releases", async () => {
+  it("preloads inactive CSS and keeps the sheet attached after its final consumer releases", async () => {
     vi.useFakeTimers();
     void applyPluginCss("hello", "/assets/app.css?h=aaa");
     expect(cssPreloads("hello")).toHaveLength(1);
-    expect(cssPreloads("hello")[0]?.fetchPriority).not.toBe("low");
     expect(cssPreloads("hello")[0]?.getAttribute("href")).toBe(sheet("aaa"));
     expect(cssLinks("hello")).toHaveLength(0);
 
@@ -2153,93 +2151,36 @@ describe("applyPluginCss", () => {
     expect(cssPreloads("hello")).toHaveLength(0);
     const releaseFirst = retainPluginCss("hello");
     const releaseSecond = retainPluginCss("hello");
+    const attached = cssLinks("hello")[0];
     expect(cssLinks("hello")).toHaveLength(1);
+    fireLoad(attached);
 
     releaseFirst();
-    await vi.advanceTimersByTimeAsync(1_500);
-    expect(cssLinks("hello")).toHaveLength(1);
     releaseSecond();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(cssLinks("hello")).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(1_500);
-    expect(cssLinks("hello")).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(cssLinks("hello")).toEqual([attached]);
     expect(cssPreloads("hello")).toHaveLength(0);
-  });
-
-  it("keeps the same sheet when a consumer retains within the grace window", async () => {
-    vi.useFakeTimers();
-    void applyPluginCss("hello", "/assets/app.css?h=aaa");
-    fireLoad(cssPreloads("hello")[0]);
-    const releaseFirst = retainPluginCss("hello");
-    const first = cssLinks("hello")[0];
-    expect(first).toBeDefined();
-    fireLoad(first);
-
-    releaseFirst();
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(cssLinks("hello")[0]).toBe(first);
-    const releaseSecond = retainPluginCss("hello");
     expect(vi.getTimerCount()).toBe(0);
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(cssLinks("hello")).toHaveLength(1);
-    expect(cssLinks("hello")[0]).toBe(first);
-    expect(cssPreloads("hello")).toHaveLength(0);
 
-    releaseSecond();
-    await vi.advanceTimersByTimeAsync(1_500);
-    expect(cssLinks("hello")).toHaveLength(0);
+    retainPluginCss("hello");
+    expect(cssLinks("hello")).toEqual([attached]);
   });
 
-  it("reattaches the sheet when its load completes during the grace and a consumer retains", async () => {
+  it("swaps a released sheet in place when its URL changes", async () => {
     vi.useFakeTimers();
     void applyPluginCss("hello", "/assets/app.css?h=aaa");
     fireLoad(cssPreloads("hello")[0]);
-    const releaseFirst = retainPluginCss("hello");
-    const first = cssLinks("hello")[0];
-    expect(first).toBeDefined();
-
-    releaseFirst();
-    await vi.advanceTimersByTimeAsync(200);
-    fireLoad(first);
-    expect(cssLinks("hello")[0]).toBe(first);
-    await vi.advanceTimersByTimeAsync(300);
-    const releaseSecond = retainPluginCss("hello");
-    expect(cssLinks("hello")).toHaveLength(1);
-    expect(cssLinks("hello")[0]).toBe(first);
-    expect(vi.getTimerCount()).toBe(0);
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(cssLinks("hello")).toHaveLength(1);
-    expect(cssPreloads("hello")).toHaveLength(0);
-
-    releaseSecond();
-    await vi.advanceTimersByTimeAsync(1_500);
-    expect(cssLinks("hello")).toHaveLength(0);
-  });
-
-  it("adopts a changed URL that finishes loading during the grace and reuses it on retain", async () => {
-    vi.useFakeTimers();
-    void applyPluginCss("hello", "/assets/app.css?h=aaa");
-    fireLoad(cssPreloads("hello")[0]);
-    const releaseFirst = retainPluginCss("hello");
+    const release = retainPluginCss("hello");
     fireLoad(cssLinks("hello")[0]);
+    release();
 
     void applyPluginCss("hello", "/assets/app.css?h=bbb");
-    const fresh = cssLinks("hello")[1];
-    expect(fresh?.getAttribute("href")).toBe(sheet("bbb"));
-    releaseFirst();
-    await vi.advanceTimersByTimeAsync(200);
-    fireLoad(fresh);
-    expect(cssHrefs("hello")).toEqual([sheet("bbb")]);
-    await vi.advanceTimersByTimeAsync(300);
-    const releaseSecond = retainPluginCss("hello");
-    expect(cssHrefs("hello")).toEqual([sheet("bbb")]);
-    expect(cssLinks("hello")[0]).toBe(fresh);
+    expect(cssHrefs("hello")).toEqual([sheet("aaa"), sheet("bbb")]);
     expect(cssPreloads("hello")).toHaveLength(0);
-    expect(vi.getTimerCount()).toBe(0);
-
-    releaseSecond();
-    await vi.advanceTimersByTimeAsync(1_500);
-    expect(cssLinks("hello")).toHaveLength(0);
+    fireLoad(
+      cssLinks("hello").find((l) => l.getAttribute("href") === sheet("bbb")),
+    );
+    expect(cssHrefs("hello")).toEqual([sheet("bbb")]);
   });
 
   it("applies a URL that is republished after a flip-flop discarded its in-flight sheet", async () => {
@@ -2266,7 +2207,7 @@ describe("applyPluginCss", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("removes the sheet at once and cancels the timer when the URL is cleared during the grace", async () => {
+  it("removes a released sheet at once when the URL is cleared", async () => {
     vi.useFakeTimers();
     void applyPluginCss("hello", "/assets/app.css?h=aaa");
     fireLoad(cssPreloads("hello")[0]);
@@ -2274,36 +2215,10 @@ describe("applyPluginCss", () => {
     expect(cssLinks("hello")).toHaveLength(1);
 
     release();
-    expect(vi.getTimerCount()).toBe(1);
     void applyPluginCss("hello", null);
     expect(cssLinks("hello")).toHaveLength(0);
     expect(cssPreloads("hello")).toHaveLength(0);
     expect(vi.getTimerCount()).toBe(0);
-
-    await vi.advanceTimersByTimeAsync(1_500);
-    expect(cssLinks("hello")).toHaveLength(0);
-    expect(cssPreloads("hello")).toHaveLength(0);
-  });
-
-  it("swaps to one preload of the new URL when it changes during the grace", async () => {
-    vi.useFakeTimers();
-    void applyPluginCss("hello", "/assets/app.css?h=aaa");
-    fireLoad(cssPreloads("hello")[0]);
-    const release = retainPluginCss("hello");
-    fireLoad(cssLinks("hello")[0]);
-    expect(cssLinks("hello")).toHaveLength(1);
-
-    release();
-    void applyPluginCss("hello", "/assets/app.css?h=bbb");
-    expect(cssLinks("hello")).toHaveLength(0);
-    const preloadHrefs = () =>
-      cssPreloads("hello").map((l) => l.getAttribute("href"));
-    expect(preloadHrefs()).toEqual([sheet("bbb")]);
-    expect(vi.getTimerCount()).toBe(0);
-
-    await vi.advanceTimersByTimeAsync(1_500);
-    expect(cssLinks("hello")).toHaveLength(0);
-    expect(preloadHrefs()).toEqual([sheet("bbb")]);
   });
 
   it("never ties app-wide bb.themes palette CSS to plugin UI mounts", async () => {
@@ -2321,7 +2236,7 @@ describe("applyPluginCss", () => {
 
     const release = retainPluginCss("palette-owner");
     release();
-    await vi.advanceTimersByTimeAsync(1_500);
+    void applyPluginCss("palette-owner", null);
     expect(cssLinks("palette-owner")).toHaveLength(0);
     expect(document.getElementById("bb-app-theme")).toBe(palette);
     expect(palette?.textContent).toBe(paletteCss);

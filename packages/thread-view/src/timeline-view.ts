@@ -13,6 +13,7 @@ import type {
 } from "@bb/server-contract";
 import { assertNever } from "./assert-never.js";
 import { parseSentThreadMessage } from "./tool-call-parsing.js";
+import { isDeliveredGeneratedImage } from "./timeline-message-helpers.js";
 import { getFileChangeAction, type FileChangeAction } from "@bb/text-utils";
 import { plural } from "./format-helpers.js";
 import {
@@ -88,10 +89,20 @@ export interface TimelineViewTurnRow extends Omit<TimelineTurnRow, "children"> {
   children: ThreadTimelineViewRow[] | null;
 }
 
+export interface TimelineBackgroundTurnsRow extends TimelineRowBase {
+  kind: "background-turns";
+  status: TimelineRowStatus;
+  turnCount: number;
+  errorCount: number;
+  interruptedCount: number;
+  children: ThreadTimelineViewRow[];
+}
+
 export type ThreadTimelineViewRow =
   | TimelineViewSourceRow
   | TimelineWorkSummaryRow
-  | TimelineViewTurnRow;
+  | TimelineViewTurnRow
+  | TimelineBackgroundTurnsRow;
 
 type TimelineExplorationKind = "files" | "searches" | "lists";
 
@@ -754,8 +765,13 @@ function isSummarizableActivity(
     row.workKind !== "approval" &&
     row.workKind !== "question" &&
     row.workKind !== "workflow" &&
-    (row.workKind !== "command" || parseSentThreadMessage(row) === null)
+    (row.workKind !== "command" || parseSentThreadMessage(row) === null) &&
+    (row.workKind !== "image-generation" || !isDeliveredGeneratedImage(row))
   );
+}
+
+function isRunningWorkRow(row: TimelineWorkSummaryChild): boolean {
+  return row.kind === "work" && row.status === "pending";
 }
 
 function isTimelineStepBoundary(row: ThreadTimelineViewRow): boolean {
@@ -1044,6 +1060,80 @@ export interface BuildTimelineViewRowsOptions {
   rollUpOpenStep?: boolean;
 }
 
+function rowStatus(row: TimelineRow): TimelineRowStatus | null {
+  return row.kind === "conversation" ? null : row.status;
+}
+
+function buildBackgroundTurnsRow(
+  rows: readonly TimelineRow[],
+  cache: TimelineViewRowsCache,
+): TimelineBackgroundTurnsRow {
+  const first = rows[0];
+  if (!first) {
+    throw new Error("Cannot fold an empty run of background turns");
+  }
+  const turnIds = new Set<string>();
+  let sourceSeqStart = first.sourceSeqStart;
+  let sourceSeqEnd = first.sourceSeqEnd;
+  let startedAt = first.startedAt;
+  let createdAt = first.createdAt;
+  let pending = false;
+  let errorCount = 0;
+  let interruptedCount = 0;
+  for (const row of rows) {
+    if (row.turnId !== null) turnIds.add(row.turnId);
+    sourceSeqStart = Math.min(sourceSeqStart, row.sourceSeqStart);
+    sourceSeqEnd = Math.max(sourceSeqEnd, row.sourceSeqEnd);
+    startedAt = Math.min(startedAt, row.startedAt);
+    createdAt = Math.max(createdAt, row.createdAt);
+    if (rowStatus(row) === "pending") pending = true;
+    if (row.kind === "turn" && row.status === "error") errorCount += 1;
+    if (row.kind === "turn" && row.status === "interrupted") {
+      interruptedCount += 1;
+    }
+  }
+  return {
+    id: `${first.threadId}:${first.turnId ?? first.id}:background-turns`,
+    threadId: first.threadId,
+    turnId: null,
+    sourceSeqStart,
+    sourceSeqEnd,
+    startedAt,
+    createdAt,
+    kind: "background-turns",
+    status: pending ? "pending" : "completed",
+    turnCount: turnIds.size,
+    errorCount,
+    interruptedCount,
+    children: summarizeTimelineViewRows(
+      rows.map((row) => toTimelineViewRow(row, cache)),
+      { closedScope: !pending, rollsUp: false, cache },
+    ),
+  };
+}
+
+function foldBackgroundTurns(
+  rows: readonly TimelineRow[],
+  cache: TimelineViewRowsCache,
+): ThreadTimelineViewRow[] {
+  const result: ThreadTimelineViewRow[] = [];
+  let run: TimelineRow[] = [];
+  const flushRun = (): void => {
+    if (run.length > 0) result.push(buildBackgroundTurnsRow(run, cache));
+    run = [];
+  };
+  for (const row of rows) {
+    if (row.backgroundTurn === true) {
+      run.push(row);
+      continue;
+    }
+    flushRun();
+    result.push(toTimelineViewRow(row, cache));
+  }
+  flushRun();
+  return result;
+}
+
 export function buildTimelineViewRows(
   rows: readonly TimelineRow[],
   options: BuildTimelineViewRowsOptions = {},
@@ -1063,7 +1153,25 @@ export function buildTimelineViewRows(
     if (cached) return cached;
   }
   const childCache = cache ?? createTimelineViewRowsCache();
-  const viewRows = rows.map((row) => toTimelineViewRow(row, childCache));
+  const result = summarizeTimelineViewRows(
+    foldBackgroundTurns(rows, childCache),
+    { closedScope: options.closedScope === true, rollsUp, cache },
+  );
+  if (arrayCache) {
+    arrayCache.set(rows, result);
+  }
+  return result;
+}
+
+function summarizeTimelineViewRows(
+  viewRows: readonly ThreadTimelineViewRow[],
+  options: {
+    closedScope: boolean;
+    rollsUp: boolean;
+    cache: TimelineViewRowsCache | undefined;
+  },
+): ThreadTimelineViewRow[] {
+  const { closedScope, rollsUp, cache } = options;
   const result: ThreadTimelineViewRow[] = [];
   let openStep: TimelineWorkSummaryChild[] = [];
   const stepEnd = rollsUp
@@ -1076,7 +1184,11 @@ export function buildTimelineViewRows(
       continue;
     }
     if (isTimelineStepBoundary(row)) {
-      result.push(...closeOpenStepAtBoundary(openStep, cache));
+      result.push(
+        ...(openStep.some(isRunningWorkRow)
+          ? flushOpenStepAsBundles(openStep)
+          : closeOpenStepAtBoundary(openStep, cache)),
+      );
       openStep = [];
       result.push(row);
       continue;
@@ -1085,16 +1197,13 @@ export function buildTimelineViewRows(
     openStep = [];
     result.push(row);
   }
-  if (options.closedScope) {
+  if (closedScope) {
     result.push(...closeOpenStepAtBoundary(openStep, cache));
   } else if (rollsUp) {
     result.push(...rollUpOpenStep(openStep));
     result.push(...viewRows.slice(stepEnd));
   } else {
     result.push(...flushOpenStepAsBundles(openStep));
-  }
-  if (arrayCache) {
-    arrayCache.set(rows, result);
   }
   return result;
 }

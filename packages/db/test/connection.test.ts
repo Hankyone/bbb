@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import {
   createConnection,
   SQLITE_BUSY_TIMEOUT_MS,
+  SQLITE_JOURNAL_SIZE_LIMIT_BYTES,
   SQLITE_CACHE_SIZE_KIB,
   SQLITE_MMAP_SIZE_BYTES,
   type SlowDbQueryLogger,
@@ -308,6 +309,9 @@ describe("createConnection", () => {
       expect(
         db.$client.prepare("PRAGMA busy_timeout").get() as { timeout: number },
       ).toEqual({ timeout: SQLITE_BUSY_TIMEOUT_MS });
+      expect(db.$client.pragma("journal_size_limit", { simple: true })).toBe(
+        SQLITE_JOURNAL_SIZE_LIMIT_BYTES,
+      );
       expect(
         db.$client.prepare("PRAGMA journal_mode").get() as {
           journal_mode: string;

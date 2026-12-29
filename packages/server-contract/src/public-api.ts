@@ -69,6 +69,7 @@ import {
   type ProjectSourceFolder,
   type ResolvedThreadExecutionOptions,
   type ThreadEventRow,
+  type ThreadInputAvailability,
   type ThreadQueuedMessage,
   type ThreadStatus,
   appSettingsUpdateSchema,
@@ -164,6 +165,13 @@ import {
   type HostProviderCliInstallRequest,
   type HostProviderCliStatusResponse,
   type HostRetryUpdateResponse,
+  type HostFixThreadRequest,
+  type ProjectHostRankingsResponse,
+  type InstallPrivateBuildRequest,
+  type InstallPrivateBuildResponse,
+  type PrivateBuildStatusResponse,
+  type PrivateBuildUpdateDraftQuery,
+  type PrivateBuildUpdateDraftResponse,
   type ProjectAttachmentContentQuery,
   type ProjectAttachmentUploadForm,
   type ProjectBranchesQuery,
@@ -237,6 +245,7 @@ import {
   type SystemVoiceTranscriptionForm,
   type SystemVoiceTranscriptionResponse,
   type TerminalListResponse,
+  type TerminalUsageResponse,
   type ThemeCatalogResponse,
   type TerminalSession,
   type TerminalInputRequest,
@@ -279,6 +288,8 @@ import {
   type ThreadDescendantsListResponse,
   type ThreadCascadeListRequest,
   type ThreadCascadeListResponse,
+  type MoveThreadsRequest,
+  type MoveThreadsResponse,
   type ThreadPluginMetadataQuery,
   type ThreadPluginMetadataResponse,
   type ThreadSearchQuery,
@@ -333,6 +344,7 @@ import {
   threadAncestorsListRequestSchema,
   threadDescendantsListRequestSchema,
   threadCascadeListRequestSchema,
+  moveThreadsRequestSchema,
   threadPluginMetadataQuerySchema,
   deleteThreadRequestSchema,
   environmentActionRequestSchema,
@@ -386,6 +398,7 @@ import {
   systemProviderStatesQuerySchema,
   systemUsageLimitsQuerySchema,
   systemVersionQuerySchema,
+  privateBuildUpdateDraftQuerySchema,
   systemAppUpdateAcknowledgeRequestSchema,
   systemAppUpdateAutoRequestSchema,
   systemAppUpdateApplyRequestSchema,
@@ -411,6 +424,7 @@ import {
   threadTimelineQuerySchema,
   systemCliSkillsStatusQuerySchema,
   systemInstallCliSkillsRequestSchema,
+  installPrivateBuildRequestSchema,
   threadConversationOutlineQuerySchema,
   timelineTurnSummaryDetailsQuerySchema,
   listEnvironmentsQuerySchema,
@@ -418,6 +432,7 @@ import {
   updateEnvironmentRequestSchema,
   updateHostRequestSchema,
   updateHostPermissionCeilingRequestSchema,
+  hostFixThreadRequestSchema,
   updateThreadSectionRequestSchema,
   updateTerminalRequestSchema,
   updateProjectRequestSchema,
@@ -449,6 +464,12 @@ import type {
   ServerSweepFailuresResponse,
   ServerSweepRetryResponse,
 } from "./api/server-sweeps.js";
+import {
+  directLinkOfferRequestSchema,
+  type DirectLinkListResponse,
+  type DirectLinkOfferRequest,
+  type DirectLinkOfferResponse,
+} from "./api/direct-links.js";
 import {
   createLocalSessionRequestSchema,
   redeemAccessPairingRequestSchema,
@@ -634,6 +655,12 @@ export const publicApiRoutes = {
         sidebarBootstrapQuerySchema,
       ),
       response: jsonResponse<SidebarBootstrapResponse>(),
+    }),
+    hostRankings: defineRoute({
+      path: "/project-host-rankings",
+      method: "get",
+      request: noRequest(),
+      response: jsonResponse<ProjectHostRankingsResponse>(),
     }),
     get: defineRoute({
       path: "/projects/:id",
@@ -1101,6 +1128,14 @@ export const publicApiRoutes = {
       request: noRequest<PathId>(),
       response: jsonResponse<HostRetryUpdateResponse>(),
     }),
+    startFixThread: defineRoute({
+      path: "/hosts/:id/fix-thread",
+      method: "post",
+      request: jsonRequest<PathId, HostFixThreadRequest>(
+        hostFixThreadRequestSchema,
+      ),
+      response: jsonResponse<ThreadResponse>({ status: 201 }),
+    }),
     reconcile: defineRoute({
       path: "/hosts/:id/reconcile",
       method: "post",
@@ -1271,6 +1306,26 @@ export const publicApiRoutes = {
       request: noRequest(),
       response: binaryResponse<Uint8Array>(),
     }),
+    directLinks: defineRoute({
+      path: "/server/direct-links",
+      method: "get",
+      request: noRequest(),
+      response: jsonResponse<DirectLinkListResponse>(),
+    }),
+    createDirectLink: defineRoute({
+      path: "/server/direct-links",
+      method: "post",
+      request: jsonRequest<EmptyInput, DirectLinkOfferRequest>(
+        directLinkOfferRequestSchema,
+      ),
+      response: jsonResponse<DirectLinkOfferResponse>(),
+    }),
+    renewDirectLink: defineRoute({
+      path: "/server/direct-links/:id/renew",
+      method: "post",
+      request: noRequest<PathId>(),
+      response: jsonResponse<{ renewed: true }>(),
+    }),
     sweepFailures: defineRoute({
       path: "/server/sweep-failures",
       method: "get",
@@ -1293,6 +1348,14 @@ export const publicApiRoutes = {
         terminalListQuerySchema,
       ),
       response: jsonResponse<TerminalListResponse>(),
+    }),
+    usage: defineRoute({
+      path: "/terminals/usage",
+      method: "get",
+      request: queryRequest<EmptyInput, TerminalListQuery>(
+        terminalListQuerySchema,
+      ),
+      response: jsonResponse<TerminalUsageResponse>(),
     }),
     create: defineRoute({
       path: "/terminals",
@@ -1637,6 +1700,24 @@ export const publicApiRoutes = {
       ),
       response: jsonResponse<ThreadCascadeListResponse>(),
     }),
+    /**
+     * Move each of `threadIds` (1–200) to `projectId`, together with every
+     * thread below it (sub-threads and lifecycle-owned threads) and the
+     * workspaces those threads use. A workspace moves only when every live
+     * thread using it moves too; otherwise the request fails with 409 and
+     * nothing changes. Attachments the threads own are copied to the target
+     * project. Moving into the personal project accepts only threads without
+     * a workspace or with a personal workspace. Threads already in the target
+     * project are skipped.
+     */
+    move: defineRoute({
+      path: "/threads/move",
+      method: "post",
+      request: jsonRequest<EmptyInput, MoveThreadsRequest>(
+        moveThreadsRequestSchema,
+      ),
+      response: jsonResponse<MoveThreadsResponse>(),
+    }),
     pluginMetadata: {
       /**
        * `pluginId`'s metadata for each of `threadIds` (1–200) that has any,
@@ -1682,6 +1763,11 @@ export const publicApiRoutes = {
       request: noRequest<PathId>(),
       response: jsonResponse<ThreadChildSummaryResponse>(),
     }),
+    /**
+     * A message sent without `senderThreadId` from a browser gets an
+     * agent-only note naming the sender's device, read from its User-Agent.
+     * Thread create, fork, edit and queued-message routes add the same note.
+     */
     send: defineRoute({
       path: "/threads/:id/send",
       method: "post",
@@ -1785,6 +1871,12 @@ export const publicApiRoutes = {
       ),
       response: jsonResponse<ThreadQueuedMessageListResponse>(),
     }),
+    inputAvailability: defineRoute({
+      path: "/threads/:id/input-availability",
+      method: "get",
+      request: noRequest<PathId>(),
+      response: jsonResponse<ThreadInputAvailability>(),
+    }),
     promptHistory: defineRoute({
       path: "/threads/:id/prompt-history",
       method: "get",
@@ -1798,6 +1890,12 @@ export const publicApiRoutes = {
       method: "delete",
       request: noRequest<PathThreadAndQueuedMessage>(),
       response: jsonResponse<OperationResponse>(),
+    }),
+    release: defineRoute({
+      path: "/threads/:id/release",
+      method: "post",
+      request: noRequest<PathId>(),
+      response: jsonResponse<{ released: boolean }>(),
     }),
     stop: defineRoute({
       path: "/threads/:id/stop",
@@ -1822,6 +1920,12 @@ export const publicApiRoutes = {
       method: "post",
       request: noRequest<PathId>(),
       response: jsonResponse<OperationResponse>(),
+    }),
+    backgroundCommands: defineRoute({
+      path: "/threads/:id/commands/background",
+      method: "post",
+      request: noRequest<PathId>(),
+      response: jsonResponse<{ backgrounded: number }>(),
     }),
     clearGoal: defineRoute({
       path: "/threads/:id/goal/clear",
@@ -1900,6 +2004,12 @@ export const publicApiRoutes = {
     }),
     unpin: defineRoute({
       path: "/threads/:id/unpin",
+      method: "post",
+      request: noRequest<PathId>(),
+      response: jsonResponse<ThreadResponse>(),
+    }),
+    retitle: defineRoute({
+      path: "/threads/:id/retitle",
       method: "post",
       request: noRequest<PathId>(),
       response: jsonResponse<ThreadResponse>(),
@@ -2436,6 +2546,28 @@ export const publicApiRoutes = {
         systemVersionQuerySchema,
       ),
       response: jsonResponse<SystemVersionResponse>(),
+    }),
+    privateBuild: defineRoute({
+      path: "/system/private-build",
+      method: "get",
+      request: noRequest(),
+      response: jsonResponse<PrivateBuildStatusResponse>(),
+    }),
+    installPrivateBuild: defineRoute({
+      path: "/system/private-build/install",
+      method: "post",
+      request: jsonRequest<EmptyInput, InstallPrivateBuildRequest>(
+        installPrivateBuildRequestSchema,
+      ),
+      response: jsonResponse<InstallPrivateBuildResponse>(),
+    }),
+    privateBuildUpdateDraft: defineRoute({
+      path: "/system/private-build/update-draft",
+      method: "get",
+      request: queryRequest<EmptyInput, PrivateBuildUpdateDraftQuery>(
+        privateBuildUpdateDraftQuerySchema,
+      ),
+      response: jsonResponse<PrivateBuildUpdateDraftResponse>(),
     }),
     appUpdate: defineRoute({
       path: "/system/app-update",

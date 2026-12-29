@@ -29,6 +29,7 @@ import {
 } from "../thread-events.js";
 import { getThreadProvisionContextFromRow } from "../thread-startup-store.js";
 import { settleDanglingBackgroundTasksForStoppedThreadInTransaction } from "../background-task-reconciliation.js";
+import { isLatestTurnSilent } from "../turn-replies.js";
 import {
   transitionThreadLifecycle,
   type RuntimeInterruptionReason,
@@ -275,6 +276,10 @@ export function runThreadLifecycleInTransaction(
         : null,
     next: transition.next,
     previous: stored,
+    silent:
+      state.status === "active" &&
+      transition.next.status === "idle" &&
+      isLatestTurnSilent(deps, threadId),
     thread,
   });
   if (written.kind === "conflict") {

@@ -4,14 +4,13 @@ import {
   getThread,
   updateHost,
 } from "@bb/db";
-import { threadSchema, type GitSourceInspection } from "@bb/domain";
+import { threadSchema } from "@bb/domain";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { setPluginMachineProviderBridge } from "../../src/services/plugins/plugin-machine-provider-registry.js";
 import {
   getThreadProvisionContext,
   type ThreadProvisionEnvironmentIntent,
 } from "../../src/services/threads/thread-startup-store.js";
-import { registerTestHostRpcCapture } from "../helpers/commands.js";
 import { readJson } from "../helpers/json.js";
 import { installMachineProvider } from "../helpers/machine-provider.js";
 import {
@@ -69,82 +68,6 @@ async function createAndCaptureIntent(
 }
 
 describe("project-default thread environment", () => {
-  it("hands a branch checkout to the worktree provider after one checkout inspection", async () => {
-    await withTestHarness(async (harness) => {
-      installFakeGitWorktreeProvider();
-      const { host, session } = seedHostSession(harness.deps, {
-        id: "host-project-default",
-      });
-      seedPrimaryHost(harness.deps, host.id);
-      const { project } = seedProjectWithSource(harness.deps, {
-        hostId: host.id,
-        path: "/tmp/project-default-source",
-      });
-      const inspected: string[] = [];
-      registerTestHostRpcCapture(harness, {
-        hostId: host.id,
-        sessionId: session.id,
-        onInspectGitCheckout: (command) => inspected.push(command.type),
-        onInspectGitSource: (command) => inspected.push(command.type),
-      });
-      const { intent, threadId } = await createAndCaptureIntent(harness, {
-        projectId: project.id,
-        environment: { type: "project-default" },
-      });
-      expect(intent).toEqual({
-        type: "provider",
-        environmentProviderId: "git-worktree",
-        machine: { type: "existing", hostId: host.id },
-        inputs: { branch: { kind: "default" } },
-        selectionResolved: true,
-      });
-      expect(inspected).toEqual(["host.inspect_git_checkout"]);
-      expect(getThread(harness.db, threadId)?.originPluginId).toBeNull();
-    });
-  });
-
-  it("checks a detached checkout's branches before choosing a worktree", async () => {
-    await withTestHarness(async (harness) => {
-      installFakeGitWorktreeProvider();
-      const { host, session } = seedHostSession(harness.deps, {
-        id: "host-project-default-detached",
-      });
-      seedPrimaryHost(harness.deps, host.id);
-      const { project } = seedProjectWithSource(harness.deps, {
-        hostId: host.id,
-        path: "/tmp/project-default-detached-source",
-      });
-      const onInspectGitSource = vi.fn();
-      registerTestHostRpcCapture(harness, {
-        hostId: host.id,
-        sessionId: session.id,
-        gitCheckoutInspectionResult: {
-          checkout: { kind: "detached", headSha: "abc123" },
-        },
-        gitSourceInspectionResult: {
-          checkout: { kind: "detached", headSha: "abc123" },
-          defaultBranch: null,
-          defaultBranchRelation: null,
-          isWorktree: false,
-          hasUncommittedChanges: false,
-          operation: { kind: "none" },
-          originDefaultBranch: "origin/main",
-          defaultWorktreeBaseBranch: "origin/main",
-        },
-        onInspectGitSource,
-      });
-      const { intent } = await createAndCaptureIntent(harness, {
-        projectId: project.id,
-        environment: { type: "project-default" },
-      });
-      expect(onInspectGitSource).toHaveBeenCalled();
-      expect(intent).toMatchObject({
-        environmentProviderId: "git-worktree",
-        inputs: { branch: { kind: "default" } },
-      });
-    });
-  });
-
   it("passes an explicit managed-worktree default through to the worktree provider unresolved", async () => {
     await withTestHarness(async (harness) => {
       installFakeGitWorktreeProvider();
@@ -177,94 +100,46 @@ describe("project-default thread environment", () => {
     });
   });
 
-  it.each([
-    {
-      name: "a repository with no commits",
-      checkout: {
-        checkout: { kind: "unborn" as const, branchName: "main" },
-        defaultBranch: null,
-        defaultBranchRelation: null,
-        isWorktree: false,
-        hasUncommittedChanges: false,
-        operation: { kind: "none" as const },
-        originDefaultBranch: null,
-        defaultWorktreeBaseBranch: null,
-      } satisfies GitSourceInspection,
-    },
-    {
-      name: "a non-Git directory",
-      checkout: {
-        checkout: {
-          kind: "unknown" as const,
-          reason: "Path is not a git repository",
-        },
-        defaultBranch: null,
-        defaultBranchRelation: null,
-        isWorktree: false,
-        hasUncommittedChanges: false,
-        operation: { kind: "none" as const },
-        originDefaultBranch: null,
-        defaultWorktreeBaseBranch: null,
-      } satisfies GitSourceInspection,
-    },
-  ])(
-    "dispatches a plugin thread in the project source for $name",
-    async ({ checkout }) => {
-      await withTestHarness(async (harness) => {
-        const { host, session } = seedHostSession(harness.deps);
-        seedPrimaryHost(harness.deps, host.id);
-        const sourcePath = "/tmp/project-default-unmanaged-source";
-        const { project } = seedProjectWithSource(harness.deps, {
+  it("dispatches a thread in the project source without inspecting Git", async () => {
+    await withTestHarness(async (harness) => {
+      const { host } = seedHostSession(harness.deps);
+      seedPrimaryHost(harness.deps, host.id);
+      const sourcePath = "/tmp/project-default-source";
+      const { project } = seedProjectWithSource(harness.deps, {
+        hostId: host.id,
+        path: sourcePath,
+      });
+
+      const response = await postCreateThread(harness, project.id, {
+        origin: "plugin",
+        originPluginId: "tasks",
+        environment: { type: "project-default" },
+      });
+
+      expect(response.status).toBe(201);
+      const thread = threadSchema.parse(await readJson(response));
+      expect(getThread(harness.db, thread.id)?.originPluginId).toBe("tasks");
+      await vi.waitFor(() => {
+        const environmentId = getThread(harness.db, thread.id)?.environmentId;
+        expect(environmentId).toBeTruthy();
+        const environment = getEnvironment(harness.db, environmentId!);
+        expect(environment).toMatchObject({
+          environmentProviderId: "project-checkout",
           hostId: host.id,
           path: sourcePath,
+          ownerThreadId: null,
+          environmentProviderSelection: {
+            machine: { type: "existing", hostId: host.id },
+            inputs: { path: sourcePath },
+          },
         });
-        const inspected: Array<{ path: string; type: string }> = [];
-        registerTestHostRpcCapture(harness, {
-          hostId: host.id,
-          sessionId: session.id,
-          gitCheckoutInspectionResult: { checkout: checkout.checkout },
-          gitSourceInspectionResult: checkout,
-          onInspectGitCheckout: ({ path, type }) =>
-            inspected.push({ path, type }),
-          onInspectGitSource: ({ path, type }) =>
-            inspected.push({ path, type }),
-        });
-
-        const response = await postCreateThread(harness, project.id, {
-          origin: "plugin",
-          originPluginId: "tasks",
-          environment: { type: "project-default" },
-        });
-
-        expect(response.status).toBe(201);
-        const thread = threadSchema.parse(await readJson(response));
-        expect(inspected.slice(0, 2)).toEqual([
-          { path: sourcePath, type: "host.inspect_git_checkout" },
-          { path: sourcePath, type: "host.inspect_git_source" },
-        ]);
-        expect(getThread(harness.db, thread.id)?.originPluginId).toBe("tasks");
-        await vi.waitFor(() => {
-          const environmentId = getThread(harness.db, thread.id)?.environmentId;
-          expect(environmentId).toBeTruthy();
-          const environment = getEnvironment(harness.db, environmentId!);
-          expect(environment).toMatchObject({
-            environmentProviderId: "project-checkout",
-            hostId: host.id,
-            path: sourcePath,
-            ownerThreadId: null,
-            environmentProviderSelection: {
-              machine: { type: "existing", hostId: host.id },
-              inputs: { path: sourcePath },
-            },
-          });
-          expect(
-            getThreadProvisionContext(harness.db, thread.id)?.request
-              .environmentIntent,
-          ).toEqual({ type: "reuse", environmentId });
-        });
+        expect(
+          getThreadProvisionContext(harness.db, thread.id)?.request
+            .environmentIntent,
+        ).toEqual({ type: "reuse", environmentId });
       });
-    },
-  );
+    });
+  });
 
   it("fails with a clear ApiError when the primary host is not connected", async () => {
     await withTestHarness(async (harness) => {
@@ -289,19 +164,23 @@ describe("project-default thread environment", () => {
 });
 
 describe("project-default machine", () => {
-  function worktreeIntentOn(hostId: string) {
-    return {
-      type: "provider",
-      environmentProviderId: "git-worktree",
-      machine: { type: "existing", hostId },
-      inputs: { branch: { kind: "default" } },
-      selectionResolved: true,
-    };
+  async function expectProjectCheckoutOn(
+    harness: TestAppHarness,
+    args: { hostId: string; path: string; threadId: string },
+  ): Promise<void> {
+    await vi.waitFor(() => {
+      const environmentId = getThread(harness.db, args.threadId)?.environmentId;
+      expect(environmentId).toBeTruthy();
+      expect(getEnvironment(harness.db, environmentId!)).toMatchObject({
+        environmentProviderId: "project-checkout",
+        hostId: args.hostId,
+        path: args.path,
+      });
+    });
   }
 
   it("runs on the project's machine when the primary host has no source", async () => {
     await withTestHarness(async (harness) => {
-      installFakeGitWorktreeProvider();
       const { host: primary } = seedHostSession(harness.deps, {
         id: "host-primary",
       });
@@ -314,18 +193,21 @@ describe("project-default machine", () => {
         path: "/tmp/laptop-only-project",
       });
 
-      const { intent } = await createAndCaptureIntent(harness, {
+      const { threadId } = await createAndCaptureIntent(harness, {
         projectId: project.id,
         environment: { type: "project-default" },
       });
 
-      expect(intent).toEqual(worktreeIntentOn(laptop.id));
+      await expectProjectCheckoutOn(harness, {
+        hostId: laptop.id,
+        path: "/tmp/laptop-only-project",
+        threadId,
+      });
     });
   });
 
   it("keeps the primary host when it has a source, even if the default source is elsewhere", async () => {
     await withTestHarness(async (harness) => {
-      installFakeGitWorktreeProvider();
       const { host: primary } = seedHostSession(harness.deps, {
         id: "host-primary",
       });
@@ -345,18 +227,21 @@ describe("project-default machine", () => {
         path: "/tmp/primary-project",
       });
 
-      const { intent } = await createAndCaptureIntent(harness, {
+      const { threadId } = await createAndCaptureIntent(harness, {
         projectId: project.id,
         environment: { type: "project-default" },
       });
 
-      expect(intent).toEqual(worktreeIntentOn(primary.id));
+      await expectProjectCheckoutOn(harness, {
+        hostId: primary.id,
+        path: "/tmp/primary-project",
+        threadId,
+      });
     });
   });
 
   it("skips a source on a temporary machine", async () => {
     await withTestHarness(async (harness) => {
-      installFakeGitWorktreeProvider();
       const { host: primary } = seedHostSession(harness.deps, {
         id: "host-primary",
       });
@@ -380,18 +265,21 @@ describe("project-default machine", () => {
         path: "/tmp/laptop-project",
       });
 
-      const { intent } = await createAndCaptureIntent(harness, {
+      const { threadId } = await createAndCaptureIntent(harness, {
         projectId: project.id,
         environment: { type: "project-default" },
       });
 
-      expect(intent).toEqual(worktreeIntentOn(laptop.id));
+      await expectProjectCheckoutOn(harness, {
+        hostId: laptop.id,
+        path: "/tmp/laptop-project",
+        threadId,
+      });
     });
   });
 
   it("fails instead of moving the thread when the project's machine is offline", async () => {
     await withTestHarness(async (harness) => {
-      installFakeGitWorktreeProvider();
       const { host: primary } = seedHostSession(harness.deps, {
         id: "host-primary",
       });
@@ -416,7 +304,6 @@ describe("project-default machine", () => {
 
   it("wakes the project's suspended machine instead of failing", async () => {
     await withTestHarness(async (harness) => {
-      installFakeGitWorktreeProvider();
       const resume = vi.fn(async () => ({ resource: { id: "restored" } }));
       installMachineProvider({
         resume,
@@ -441,19 +328,22 @@ describe("project-default machine", () => {
         path: "/tmp/laptop-only-project",
       });
 
-      const { intent } = await createAndCaptureIntent(harness, {
+      const { threadId } = await createAndCaptureIntent(harness, {
         projectId: project.id,
         environment: { type: "project-default" },
       });
 
       expect(resume).toHaveBeenCalledOnce();
-      expect(intent).toEqual(worktreeIntentOn(laptop.id));
+      await expectProjectCheckoutOn(harness, {
+        hostId: laptop.id,
+        path: "/tmp/laptop-only-project",
+        threadId,
+      });
     });
   });
 
   it("keeps the missing-source error when only a temporary machine has a source", async () => {
     await withTestHarness(async (harness) => {
-      installFakeGitWorktreeProvider();
       const { host: primary } = seedHostSession(harness.deps, {
         id: "host-primary",
       });

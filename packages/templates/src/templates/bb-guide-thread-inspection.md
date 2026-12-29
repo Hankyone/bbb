@@ -23,6 +23,7 @@ Listing:
     --unsectioned                          Show only threads outside sections
     --include-hidden                       Include hidden threads
     --limit <n> / --offset <n>             Page through the threads (default 200)
+    --sort recent                          Last activity first (default: pinned, then created)
 
   Like `bb thread count`, the list leaves out archived threads unless you
   pass --archived, --include-archived, or --thread IDs. The table prints ID,
@@ -46,6 +47,7 @@ Listing:
     --provider <id>                        Count threads running on this provider
     --project <id>                         Count threads in this project
     --parent <id|none>                     Count one thread's children, or 'none' for threads with no parent
+    --unread                               Count only unread threads
     --by <dimension>                       Group the count by host, provider, or project
     --include-archived                     Count archived threads too
     --include-hidden                       Count hidden threads too
@@ -91,7 +93,7 @@ Inspecting:
   being prepared, one a plugin holds, the environment the thread runs in, and
   for an archived thread.
 
-  bb thread show [id]                      Show thread details and pull request status
+  bb thread show [id]                      Show thread details, current activity and pull request status
     --self                                 Target current thread
 
   Shows pull request status for the attached environment branch when available.
@@ -115,11 +117,27 @@ Inspecting:
   and `--diff-merge-base` flags still run and print the `bb git` command that
   replaces them.
 
+  Retry and compaction activity appears in `bb thread show ID`. The JSON
+  response exposes `thread.runtime.execution`, including retry attempts and the
+  next retry time when the provider reports them; an active thread may be
+  waiting for a retry. The SDK thread read returns the same data.
+
+  bb thread input-availability [id]        Check provider session ownership
+    --self                                 Target the current thread
+    --json                                 Print available, locked, or unavailable
+
+  input-availability checks exclusive session ownership without resuming the
+  session. Locked composers preserve drafts and unlock automatically. SDK:
+  `threads.inputAvailability({ threadId })`.
+
   `thread context` reads the latest stored context measurement without starting
   a provider request; `--json` prints `{ usage: ... }` (`null` when unavailable).
   Claude Code includes an estimated breakdown when available; other providers
   report totals. When the provider reports the session's cumulative cost,
-  `usage.cost` is `{ amount, currency }`. With the `compactExpiredCache`
+  `usage.cost` is `{ amount, currency }`. `usage.autoCompactAtTokens` is the
+  token count where the provider auto-compacts (Claude Code reports it; set it
+  with Claude Code's `autoCompactWindow` setting or `/autocompact`); the app's
+  context meter measures against it. With the `compactExpiredCache`
   experiment on, `usage.compactionOfferAt` is when the provider's prompt cache
   for this context expires (Claude Code and Pi report cache lifetimes); after
   it, `bb thread tell --compact-first` avoids re-reading the context uncached.
@@ -176,6 +194,8 @@ Opening threads and files in the app:
   bb thread open <thread-id> [path]        Open a thread, optionally with a panel file
     --line <number>                        Line number to focus
     --split <placement>                    right, down, left, top, or replace (default)
+  An open file follows later saves by itself: text updates in place, while a
+  page, PDF, image or video shows "File changed" to click. No need to reopen it.
   bb thread pane <action> [thread-id]      Maximize, restore, toggle, spotlight, or clear spotlight
 
   Inside a BB thread, BB_THREAD_ID selects the current thread automatically and

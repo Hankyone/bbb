@@ -962,6 +962,111 @@ describe("claude synthetic no-response handling", () => {
   });
 });
 
+describe("claude reply phase", () => {
+  function streamEvent(event: Record<string, unknown>) {
+    return { type: "stream_event", event, session_id: "sess-1" };
+  }
+
+  function streamTextReply(
+    harness: ReturnType<typeof createClaudeDeltaHarness>,
+    text: string,
+  ) {
+    return [
+      ...harness.translate(
+        streamEvent({ type: "message_start", message: { id: "m" } }),
+      ),
+      ...harness.translate(
+        streamEvent({
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "text_delta", text },
+        }),
+      ),
+      ...harness.translate({
+        type: "assistant",
+        message: { role: "assistant", content: [{ type: "text", text }] },
+        session_id: "sess-1",
+      }),
+      ...harness.translate(
+        streamEvent({ type: "content_block_stop", index: 0 }),
+      ),
+    ];
+  }
+
+  function completedPhases(events: ReturnType<typeof streamTextReply>) {
+    return events.flatMap((event) =>
+      event.type === "item/completed" && event.item.type === "agentMessage"
+        ? [event.item.phase ?? "none"]
+        : [],
+    );
+  }
+
+  it("marks a streamed reply that ends the response as final", () => {
+    const harness = createClaudeDeltaHarness();
+    const beforeEnd = streamTextReply(harness, "The fee is yearly.");
+    const atEnd = harness.translate(
+      streamEvent({
+        type: "message_delta",
+        delta: { stop_reason: "end_turn" },
+      }),
+    );
+
+    expect(completedPhases(beforeEnd)).toEqual([]);
+    expect(completedPhases(atEnd)).toEqual(["final"]);
+  });
+
+  it("marks a streamed reply followed by a tool call as commentary", () => {
+    const harness = createClaudeDeltaHarness();
+    streamTextReply(harness, "Checking the logs.");
+    const atTool = harness.translate(
+      streamEvent({
+        type: "content_block_start",
+        index: 1,
+        content_block: { type: "tool_use", id: "toolu_1", name: "Bash" },
+      }),
+    );
+
+    expect(completedPhases(atTool)).toEqual(["commentary"]);
+  });
+
+  it("marks text sent together with a tool call as commentary", () => {
+    const harness = createClaudeDeltaHarness();
+    const events = harness.translate({
+      type: "assistant",
+      message: {
+        role: "assistant",
+        content: [
+          { type: "text", text: "Running tests." },
+          {
+            type: "tool_use",
+            id: "toolu_2",
+            name: "Bash",
+            input: { command: "pnpm test" },
+          },
+        ],
+      },
+      session_id: "sess-1",
+    });
+
+    expect(completedPhases(events)).toEqual(["commentary"]);
+  });
+
+  it("releases a held reply unlabeled when the session ends mid-response", () => {
+    const harness = createClaudeDeltaHarness();
+    streamTextReply(harness, "Partial answer.");
+    const settled = harness.translator.buildSessionSettlementDeltas("");
+
+    expect(settled).toContainEqual(
+      expect.objectContaining({
+        kind: "item.textClose",
+        channel: "agentMessage",
+        text: "Partial answer.",
+      }),
+    );
+    expect(settled.some((delta) => "phase" in delta)).toBe(false);
+  });
+});
+
 describe("claude streaming", () => {
   it("emits item/agentMessage/delta for stream text", () => {
     const harness = createClaudeDeltaHarness();

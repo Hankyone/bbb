@@ -16,6 +16,7 @@ import { pluginSdkAppImplementation } from "@/lib/plugin-sdk-app-impl";
 import { getProjectComposeRoutePath } from "@/lib/route-paths";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { RouteNavigationProvider } from "@/components/ui/app-route-anchor";
 import {
   makeEnvironment,
   makeThreadListEntry,
@@ -234,30 +235,32 @@ async function mountThreadView(
       {
         path: "/",
         element: (
-          <PluginActionContextProvider>
-            <PluginActionContextBinderProbe />
-            <ThreadActionCollectors
-              coreRegistrations={[]}
-              requestRename={() => undefined}
-            />
-            <DefaultPaneContextProvider
-              paneId="main"
-              onRequestClose={null}
-              navigateInPane={() => {}}
-            >
-              <ContractStateProbe
-                panelStateId={THREAD.id}
-                syncThreadId={THREAD.id}
-                sink={sink}
+          <RouteNavigationProvider>
+            <PluginActionContextProvider>
+              <PluginActionContextBinderProbe />
+              <ThreadActionCollectors
+                coreRegistrations={[]}
+                requestRename={() => undefined}
               />
-              <ThreadDetailView
-                surface="pane"
-                projectId={THREAD.projectId}
-                threadId={THREAD.id}
-                timelineEnabled={false}
-              />
-            </DefaultPaneContextProvider>
-          </PluginActionContextProvider>
+              <DefaultPaneContextProvider
+                paneId="main"
+                onRequestClose={null}
+                navigateInPane={() => {}}
+              >
+                <ContractStateProbe
+                  panelStateId={THREAD.id}
+                  syncThreadId={THREAD.id}
+                  sink={sink}
+                />
+                <ThreadDetailView
+                  surface="pane"
+                  projectId={THREAD.projectId}
+                  threadId={THREAD.id}
+                  timelineEnabled={false}
+                />
+              </DefaultPaneContextProvider>
+            </PluginActionContextProvider>
+          </RouteNavigationProvider>
         ),
       },
     ],

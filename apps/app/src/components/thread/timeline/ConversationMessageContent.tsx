@@ -14,6 +14,7 @@ import type {
 import type { PromptTextMention } from "@bb/domain";
 import { fileNameFromPath } from "@bb/thread-view";
 import { cn } from "@bb/shared-ui/lib/utils";
+import { Icon } from "@bb/shared-ui/icon";
 import {
   AUTHORED_MARKDOWN_THREAD_MENTIONS,
   MarkdownPreview,
@@ -47,6 +48,10 @@ import {
 } from "./ConversationMessageMentions.js";
 import type { MarkdownPromptMentions } from "@/components/ui/markdown-prompt-mentions.js";
 import type { MarkdownMessageDirectives } from "@/components/ui/markdown-message-directives.js";
+import {
+  useMessageDirectiveRegistry,
+  type MessageDirectiveRegistry,
+} from "@/components/ui/markdown-message-directives.js";
 import {
   MessageCodeFences,
   useMessageDirectives,
@@ -105,6 +110,7 @@ interface ConversationMessageContentUserProps extends ConversationMessageContent
   systemMessageSubject: TimelineUserConversationRow["systemMessageSubject"];
   threadId?: string;
   turnRequest: TimelineUserConversationRow["turnRequest"];
+  undelivered?: boolean;
 }
 
 type AssistantMessageRowIdentity = Pick<
@@ -117,6 +123,11 @@ const COLLAPSED_MESSAGE_FADE_STYLE: CSSProperties = {
     "linear-gradient(to bottom, black calc(100% - 2.5rem), transparent)",
   WebkitMaskImage:
     "linear-gradient(to bottom, black calc(100% - 2.5rem), transparent)",
+};
+
+const EMPTY_MESSAGE_DIRECTIVE_REGISTRY: MessageDirectiveRegistry = {
+  directives: new Map(),
+  unclaimed: "literal",
 };
 
 interface ConversationMessageContentAssistantProps
@@ -152,6 +163,7 @@ interface UserConversationMessageProps {
   timestamp: number;
   threadId?: string;
   turnRequest: TimelineUserConversationRow["turnRequest"];
+  undelivered: boolean;
 }
 
 interface AssistantConversationMessageProps extends AssistantMessageRowIdentity {
@@ -325,6 +337,7 @@ function UserConversationMessage({
   timestamp,
   threadId,
   turnRequest,
+  undelivered,
 }: UserConversationMessageProps) {
   const linkRouting = useMessageLinkRouting(threadId);
   const automationDue =
@@ -409,7 +422,12 @@ function UserConversationMessage({
           </div>
         ) : null}
         <div className="flex w-fit max-w-full flex-col items-end">
-          <div className="max-w-full rounded-xl border border-border-seam bg-surface-recessed px-4 py-2.5 text-sm leading-relaxed text-foreground">
+          <div
+            className={cn(
+              "max-w-full rounded-xl border bg-surface-recessed px-4 py-2.5 text-sm leading-relaxed text-foreground",
+              undelivered ? "border-destructive" : "border-border-seam",
+            )}
+          >
             {messageText ? (
               <CollapsibleMessageText
                 mentions={mentions}
@@ -429,6 +447,15 @@ function UserConversationMessage({
               projectId={projectId}
             />
           </div>
+          {undelivered ? (
+            <div
+              role="status"
+              className="mt-1.5 flex items-center justify-end gap-1.5 text-xs text-destructive-text"
+            >
+              <Icon name="AlertCircle" className="size-3.5" />
+              <span>Not delivered</span>
+            </div>
+          ) : null}
           <MessageActionBar
             timestamp={timestamp}
             alignment="end"
@@ -457,6 +484,7 @@ function AssistantConversationMessage({
   threadId,
   turnId,
 }: AssistantConversationMessageProps) {
+  const hasCodexDirectives = /:codex-(?:file-citation|followup)/u.test(text);
   useLayoutEffect(() => {
     if (streaming) {
       markStreamTrace("bb:stream-row-commit", {
@@ -502,9 +530,29 @@ function AssistantConversationMessage({
     () => ({ id, threadId, turnId, projectId: projectId ?? null }),
     [id, threadId, turnId, projectId],
   );
-  const messageDirectives = useMessageDirectives(
+  const pluginMessageDirectives = useMessageDirectives(
     slotMessage,
     openDirectiveWorkspaceFile,
+  );
+  const messageDirectiveRegistry = useMessageDirectiveRegistry();
+  const messageDirectives = useMemo<MarkdownMessageDirectives | undefined>(
+    () =>
+      pluginMessageDirectives ??
+      (hasCodexDirectives
+        ? {
+            registry:
+              messageDirectiveRegistry ?? EMPTY_MESSAGE_DIRECTIVE_REGISTRY,
+            message: slotMessage,
+            openWorkspaceFile: openDirectiveWorkspaceFile,
+          }
+        : undefined),
+    [
+      hasCodexDirectives,
+      messageDirectiveRegistry,
+      openDirectiveWorkspaceFile,
+      pluginMessageDirectives,
+      slotMessage,
+    ],
   );
   const markdown = (
     <MarkdownPreview
@@ -586,6 +634,7 @@ export function ConversationMessageContent(
         timestamp={props.timestamp}
         threadId={props.threadId}
         turnRequest={props.turnRequest}
+        undelivered={props.undelivered === true}
       />
     );
   }

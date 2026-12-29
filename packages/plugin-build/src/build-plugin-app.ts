@@ -17,7 +17,7 @@ import {
   PLUGIN_THEME_CSS,
   TW_ANIMATE_CSS,
 } from "./generated/plugin-theme.generated.js";
-import { renameIntoPlace } from "./rename-into-place.js";
+import { renameIntoPlace } from "@bb/process-utils";
 import {
   RUNTIME_EXPORT_MANIFEST,
   RUNTIME_PACKAGE_VERSIONS,

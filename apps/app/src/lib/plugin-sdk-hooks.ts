@@ -78,6 +78,7 @@ import { emptyPromptDraftState, isPromptDraftEmpty } from "@bb/client-core";
 import { useRouteState } from "@/hooks/useRouteState";
 import { useServerConnectionState } from "@/hooks/useServerConnectionState";
 import { wsManager } from "@/lib/ws";
+import { fetchServer } from "@/lib/direct-link-base-url";
 import { pluginSdkSettingsQueryKey } from "@/hooks/queries/query-keys";
 import { useAppNavigationHost } from "@/lib/app-navigation-host";
 import {
@@ -246,7 +247,7 @@ export function useRpc<
   const client = useMemo(
     () => ({
       call: (method: string, input?: unknown) =>
-        callPluginRpc(fetch, pluginId, method, input),
+        callPluginRpc(fetchServer, pluginId, method, input),
     }),
     [pluginId],
   );
@@ -280,7 +281,7 @@ export function useSettings(): PluginSettingsState {
   const pluginId = usePluginId();
   const query = useQuery({
     queryKey: pluginSdkSettingsQueryKey(pluginId),
-    queryFn: () => fetchPluginSdkSettings(fetch, pluginId),
+    queryFn: () => fetchPluginSdkSettings(fetchServer, pluginId),
     staleTime: 30_000,
   });
   return {

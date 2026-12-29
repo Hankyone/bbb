@@ -518,6 +518,7 @@ vi.mock(
 
 vi.mock("@/components/promptbox/banner/ThreadBackgroundCommandsCard", () => ({
   ThreadBackgroundCommandsCard: () => null,
+  ThreadBackgroundCommandsCardWithOutput: () => null,
 }));
 
 vi.mock("@/components/promptbox/banner/ThreadPromptContextBanner", () => ({

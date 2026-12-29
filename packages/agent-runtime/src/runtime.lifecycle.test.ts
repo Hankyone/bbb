@@ -129,6 +129,103 @@ describe("createAgentRuntime lifecycle", () => {
       },
     );
 
+    it("reports a slow turn start as unconfirmed instead of failing it at the generic JSON-RPC timeout", async () => {
+      const realSetTimeout = setTimeout;
+      const sleepReal = (ms: number): Promise<void> =>
+        new Promise((resolve) => {
+          realSetTimeout(resolve, ms);
+        });
+      const record = createScriptedEchoRequestRecord();
+      const runtime = createScriptedEchoRuntime({
+        runtime: {
+          workspacePath: tmpDir,
+          env: record.env,
+          onEvent: () => undefined,
+        },
+        launch: { scripted: { turnStartResponseDelayMs: 1_500 } },
+      });
+      await runtime.startThread({
+        environmentId: "env-1",
+        threadId: "t1",
+        projectId: "p1",
+        providerId: "fake",
+        options: fullRuntimeOptions,
+      });
+      vi.useFakeTimers();
+      let settled = false;
+      const turnOutcome = runtime
+        .runTurn({
+          threadId: "t1",
+          clientRequestId: "creq_abcdefghjk",
+          input: [promptTextInput({ text: "continue after recovery" })],
+          options: fullRuntimeOptions,
+          additionalDirectories: [],
+          additionalWorkspaceWriteRoots: [],
+        })
+        .then(
+          (result) => ({ status: "resolved" as const, result }),
+          (error: unknown) => ({ status: "rejected" as const, error }),
+        );
+      void turnOutcome.then(() => {
+        settled = true;
+      });
+
+      try {
+        for (
+          let attempt = 0;
+          record.last("turn/start") === undefined;
+          attempt += 1
+        ) {
+          if (attempt >= 1_000) {
+            throw new Error("The bridge never received turn/start");
+          }
+          await sleepReal(10);
+        }
+        await vi.advanceTimersByTimeAsync(30_001);
+        expect(settled).toBe(true);
+        expect(await turnOutcome).toEqual({
+          status: "resolved",
+          result: { status: "unconfirmed" },
+        });
+      } finally {
+        vi.useRealTimers();
+        await runtime.shutdown();
+      }
+    });
+
+    it("cleans up a resume that exceeds the construction deadline", async () => {
+      const record = createScriptedEchoRequestRecord();
+      const runtime = createScriptedEchoRuntime({
+        runtime: {
+          workspacePath: tmpDir,
+          env: record.env,
+          onEvent: () => undefined,
+          threadCreation: { requestTimeoutMs: 25 },
+        },
+        launch: { scripted: { startDelayMs: 300 } },
+      });
+      try {
+        await expect(
+          runtime.resumeThread({
+            environmentId: "env-1",
+            threadId: "t1",
+            projectId: "p1",
+            providerId: "fake",
+            providerThreadId: "saved-session",
+            options: fullRuntimeOptions,
+          }),
+        ).rejects.toThrow("JSON-RPC request timed out: thread/resume");
+        expect(runtime.hasThread("t1")).toBe(false);
+        expect(runtime.getProviderSession("t1")).toBeNull();
+        expect(record.last("thread/stop")?.params).toMatchObject({
+          threadId: "t1",
+          intent: "release",
+        });
+      } finally {
+        await runtime.shutdown();
+      }
+    });
+
     it("fails session construction when the thread/start result carries no providerThreadId", async () => {
       const record = createScriptedEchoRequestRecord();
       const runtime = createScriptedEchoRuntime({

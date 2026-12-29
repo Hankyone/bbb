@@ -1803,6 +1803,70 @@ describe("codex error and warning translation", () => {
     );
   });
 
+  it("maps actionable warning notifications", () => {
+    const harness = createHarness();
+    expect(
+      harness.translate(
+        codexEvent("warning", {
+          threadId: "t1",
+          message: "The selected model is temporarily unavailable.",
+        }),
+      ),
+    ).toContainEqual(
+      expect.objectContaining({
+        type: "provider/warning",
+        category: "general",
+        summary: "The selected model is temporarily unavailable.",
+      }),
+    );
+  });
+
+  it("suppresses Codex housekeeping warnings", () => {
+    const harness = createHarness();
+    expect(
+      harness.translate(
+        codexEvent("warning", {
+          threadId: "t1",
+          message:
+            "Heads up: Long threads and multiple compactions can cause the model to be less accurate. Start a new thread when possible to keep threads small and targeted.",
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      harness.translate(
+        codexEvent("warning", {
+          threadId: null,
+          message:
+            "Skill descriptions were shortened to fit the skills context budget. Codex can still see every skill.",
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      harness.translate(
+        codexEvent("guardianWarning", {
+          threadId: "t1",
+          message:
+            "Automatic approval review approved (risk: low, authorization: high): safe local action.",
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("suppresses terminal interaction acknowledgements", () => {
+    const harness = createHarness();
+    expect(
+      harness.translate(
+        codexEvent("item/commandExecution/terminalInteraction", {
+          threadId: "t1",
+          turnId: "turn-1",
+          itemId: "item-1",
+          processId: "process-1",
+          stdin: "\u0003",
+        }),
+      ),
+    ).toEqual([]);
+  });
+
   it("warns once per server when an MCP server needs sign-in and ignores other startup states", () => {
     const harness = createHarness();
     const startup = (params: Record<string, unknown>) =>

@@ -108,6 +108,13 @@ describe("mixed page navigation", () => {
 
     expect(paneContentRoute(content)).toBe("/plugins/evil/panel/x/settings");
   });
+
+  it.each(["/plugins/bb-recap/triage", "/plugins/config-sync/config-sync"])(
+    "has no page to show at the removed %s",
+    (pathname) => {
+      expect(paneContentForPathname(pathname)).toBeNull();
+    },
+  );
 });
 
 describe("applyThreadOpenToLayout", () => {

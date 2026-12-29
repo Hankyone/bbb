@@ -85,7 +85,7 @@ export function listPublicProjects(db: DbQueryConnection): ProjectRow[] {
     .select()
     .from(projects)
     .where(publicProjectFilter())
-    .orderBy(asc(projects.sortKey), asc(projects.id))
+    .orderBy(desc(projects.priority), asc(projects.sortKey), asc(projects.id))
     .all();
 }
 
@@ -276,6 +276,8 @@ export function ensurePersonalProject(db: DbConnection) {
 
 export interface UpdateProjectInput {
   name?: string;
+  priority?: number;
+  hidden?: boolean;
 }
 
 export function setProjectGitRemoteUrlIfMissing(

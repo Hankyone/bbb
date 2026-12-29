@@ -381,6 +381,17 @@ export async function resolveLocalBbExecutablePath(
   return cliEntryPath;
 }
 
+export async function ensureBbExecutable(
+  bbExecutablePath: string,
+  platform: NodeJS.Platform = process.platform,
+): Promise<boolean> {
+  if (platform === "win32") return false;
+  const { mode } = await fs.stat(bbExecutablePath);
+  if ((mode & 0o111) === 0o111) return false;
+  await fs.chmod(bbExecutablePath, mode | 0o111);
+  return true;
+}
+
 export function resolveBbExecutablePathInDirectory(
   bbExecutableDirectory: string,
 ): string {

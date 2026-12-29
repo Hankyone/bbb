@@ -1,3 +1,4 @@
+import { DirectLinkServer } from "@bb/direct-link";
 import {
   getOrCreateServerId,
   listThreadIdsWithProvisioningQueueWaitsForProvider,
@@ -13,6 +14,7 @@ import {
   recheckEnvironmentProvisioning,
   recheckEnvironmentProviderCreations,
 } from "./services/threads/thread-environment-providers.js";
+import { createThreadSessionReleaseService } from "./services/threads/thread-session-release.js";
 import {
   enrolledInstallerScript,
   enrolledWindowsInstallerScript,
@@ -165,6 +167,7 @@ import { rankAcceptedAssetEncodings } from "./asset-content-encoding.js";
 import { apiJsonCompression } from "./api-response-compression.js";
 import { APP_SURFACE_WEB, type AppSurface } from "@bb/config/app-surface";
 import type { ServerBindHost } from "@bb/config/server";
+import { registerDirectLinkRoutes } from "./routes/direct-links.js";
 import { registerServerMoveRoutes } from "./routes/server-move.js";
 import { registerServerSweepRoutes } from "./routes/server-sweeps.js";
 import {
@@ -197,6 +200,7 @@ type WebSocketCloseError = Error | undefined;
 interface ServerApp {
   app: Hono;
   closeWebSockets: CloseWebSockets;
+  directLinks: DirectLinkServer;
   injectWebSocket: ReturnType<typeof createNodeWebSocket>["injectWebSocket"];
   pluginService: PluginService;
   pluginCatalogService: PluginCatalogService;
@@ -852,6 +856,7 @@ export function createApp(
       value: deps.access.tunnelMarker,
     },
     sharedPorts: deps.sharedPorts,
+    checkoutStates: deps.checkoutStates,
     providerRegistry: deps.providerRegistry,
     serverBridges: {
       create: (args) => createServerBridgeRuntime(deps, args),
@@ -1018,6 +1023,7 @@ export function createApp(
   registerTerminalRoutes(publicApi, deps);
   registerEnvironmentRoutes(publicApi, deps, pluginService);
   registerThreadRoutes(publicApi, deps);
+  const threadSessionRelease = createThreadSessionReleaseService(deps);
   registerQueueRoutes(publicApi, deps);
   registerSystemRoutes(publicApi, deps, pluginService);
   registerUiPreferenceRoutes(publicApi, deps);
@@ -1044,6 +1050,18 @@ export function createApp(
   );
   registerSkillsRegistryRoutes(publicApi, deps);
   registerServerMoveRoutes(publicApi, deps, serverMove);
+  const directLinks = new DirectLinkServer({
+    getLoopbackBaseUrl: () => `http://127.0.0.1:${deps.config.serverPort}`,
+    tunnelMarker: {
+      header: TUNNEL_MARKER_HEADER_NAME,
+      value: deps.access.tunnelMarker,
+    },
+    log: {
+      info: (message) => deps.logger.info(message),
+      warn: (message) => deps.logger.warn(message),
+    },
+  });
+  registerDirectLinkRoutes(publicApi, deps, directLinks);
   registerServerSweepRoutes(publicApi, deps);
   registerAccessRoutes(publicApi, deps);
   app.route("/api/v1", publicApi);
@@ -1193,7 +1211,9 @@ export function createApp(
 
   return {
     app,
+    directLinks,
     closeWebSockets: () => {
+      threadSessionRelease.dispose();
       endDaemonSessionChannels(
         deps.hub,
         WEB_SOCKET_SHUTDOWN_CODE,

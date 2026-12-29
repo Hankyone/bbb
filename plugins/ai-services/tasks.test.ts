@@ -169,6 +169,7 @@ describe("AI task routing", () => {
         pluginId: "gone",
         serviceId: "helper",
       },
+      "thread-retitle": { mode: "automatic" },
       "commit-message": { mode: "automatic" },
       voice: { mode: "automatic" },
     });

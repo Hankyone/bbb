@@ -33,6 +33,7 @@ interface UsePanelTerminalsArgs {
   tabsCarryTarget: boolean;
   reveal: () => void;
   onCloseLastTab?: () => void;
+  onCloseLastContentTab?: () => void;
 }
 
 export interface PanelTerminals {
@@ -67,6 +68,7 @@ export function usePanelTerminals({
   tabsCarryTarget,
   reveal,
   onCloseLastTab,
+  onCloseLastContentTab,
 }: UsePanelTerminalsArgs): PanelTerminals {
   const [autoFocusTerminalId, setAutoFocusTerminalId] = useState<string | null>(
     null,
@@ -85,6 +87,7 @@ export function usePanelTerminals({
     panelStateId,
     syncThreadId,
     onCloseLastTab,
+    onCloseLastContentTab,
   );
 
   const select = useCallback(

@@ -35,11 +35,22 @@ interface SettledEntry {
   status: ProviderInstallationStatus;
 }
 
+function canChangeWhichBinaryAnswers({
+  source,
+}: HostDaemonContributedEnvEntry): boolean {
+  return !(
+    "core" in source &&
+    (source.core === "thread-token" || source.core === "machine-git")
+  );
+}
+
 export function providerInstallationGateKey(
   args: ProviderInstallationGateKeyArgs,
 ): string {
   const contributedEnv = JSON.stringify(
-    args.contributedEnv.map((entry) => [entry.name, entry.value]),
+    args.contributedEnv
+      .filter(canChangeWhichBinaryAnswers)
+      .map((entry) => [entry.name, entry.value]),
   );
   return `${args.providerId}#bridge:${bridgeLaunchProcessKey(args.bridgeLaunch)}#${args.requirement ?? "thread_start"}#env:${contributedEnv}`;
 }

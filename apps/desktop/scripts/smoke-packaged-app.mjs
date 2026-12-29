@@ -330,6 +330,7 @@ async function smokePackagedApp() {
     // foreign bb and asks before attaching. No one is here to click, so opt out
     // and keep exercising the real attach path.
     BB_DESKTOP_ATTACH_WITHOUT_PROMPT: "1",
+    BB_DESKTOP_HIDE_WINDOWS: "1",
     BB_DESKTOP_OPEN_DEVTOOLS: "0",
     BB_DESKTOP_VERSION_FEED_URL: `${serverUrl}/desktop-version.json`,
     BB_SERVER_PORT: String(smokeServer.port),

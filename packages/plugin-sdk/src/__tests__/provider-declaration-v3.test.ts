@@ -412,3 +412,19 @@ describe("provider declaration fields renamed in SDK 0.4.16", () => {
     );
   });
 });
+
+it("preserves the optional session availability callback and rejects invalid hooks", async () => {
+  const check = async () => ({
+    status: "locked" as const,
+    message: "Session owned elsewhere",
+  });
+  const normalized = validatePluginProviderDeclaration(
+    declaration({ experimental_getThreadInputAvailability: check }),
+  );
+  expect(normalized.experimental_getThreadInputAvailability).toBe(check);
+  expect(() =>
+    validatePluginProviderDeclaration(
+      declaration({ experimental_getThreadInputAvailability: true as never }),
+    ),
+  ).toThrow(/must be a function/);
+});

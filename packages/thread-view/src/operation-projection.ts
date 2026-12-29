@@ -340,6 +340,37 @@ function mergePermissionGrantLifecycleMessage(
   existing.approvalTarget = incoming.approvalTarget;
 }
 
+/**
+ * Pi threshold compaction is attributed to the turn that overflowed. If the
+ * user sends a follow-up while that work is still running, a later
+ * `thread/compacted` can land on a different turn id. Settle the one in-flight
+ * row instead of leaving "Compacting context" pending forever.
+ */
+function takeOpenCompaction(
+  state: OperationProjectionState,
+  key: string,
+  parentToolCallId: string | undefined,
+): EventProjectionOperationMessage | undefined {
+  const matched = state.openCompactionsByKey.get(key);
+  if (matched && matched.parentToolCallId === parentToolCallId) {
+    state.openCompactionsByKey.delete(key);
+    return matched;
+  }
+
+  const pending = [...state.openCompactionsByKey.entries()].filter(
+    ([, message]) =>
+      message.status === "pending" &&
+      message.parentToolCallId === parentToolCallId,
+  );
+  if (pending.length !== 1) {
+    return undefined;
+  }
+  const [openKey, message] = pending[0]!;
+  state.openCompactionsByKey.delete(openKey);
+  state.finalizedCompactionKeys.add(openKey);
+  return message;
+}
+
 export function onCompactionBegin(
   state: OperationProjectionState,
   meta: EventMeta,
@@ -396,7 +427,11 @@ export function onCompactionEnd(
   turnId: string | undefined,
   payload: CompactionLifecycleEvent,
 ): void {
-  const existing = state.openCompactionsByKey.get(payload.key);
+  const existing = takeOpenCompaction(
+    state,
+    payload.key,
+    payload.parentToolCallId,
+  );
   if (existing) {
     state.touched?.add(existing);
     existing.sourceSeqEnd = Math.max(existing.sourceSeqEnd, meta.seq);
@@ -407,7 +442,6 @@ export function onCompactionEnd(
     existing.detail = payload.detail ?? existing.detail;
     existing.parentToolCallId =
       payload.parentToolCallId ?? existing.parentToolCallId;
-    state.openCompactionsByKey.delete(payload.key);
     state.finalizedCompactionKeys.add(payload.key);
     return;
   }

@@ -616,10 +616,15 @@ describe("fixed panel tab storage churn", () => {
 });
 
 describe("terminal activation history", () => {
-  it.each([false, true])(
-    "dismisses the empty compact panel after terminal close (sessions synchronized first: %s)",
-    (syncBeforeClose) => {
-      const panelId = `terminal-close-drawer-${syncBeforeClose}`;
+  it.each([
+    { syncBeforeClose: false, hasInfo: false },
+    { syncBeforeClose: true, hasInfo: false },
+    { syncBeforeClose: false, hasInfo: true },
+    { syncBeforeClose: true, hasInfo: true },
+  ])(
+    "dismisses the click-opened compact panel after terminal close (sessions synchronized first: $syncBeforeClose, Info tab: $hasInfo)",
+    ({ syncBeforeClose, hasInfo }) => {
+      const panelId = `terminal-close-drawer-${syncBeforeClose}-${hasInfo}`;
       const queryClient = createTestQueryClient();
       const { result } = renderHook(
         () => {
@@ -636,12 +641,24 @@ describe("terminal activation history", () => {
               panelId,
               null,
               drawer.closeDrawer,
+              drawer.closeContentDrawer,
             ),
           };
         },
         { wrapper: createQueryWrapper(queryClient) },
       );
+      const info = createThreadInfoFixedPanelTab();
       act(() => {
+        if (hasInfo) {
+          result.current.update((state) => ({
+            ...state,
+            secondary: {
+              ...state.secondary,
+              tabs: [info],
+              activeTabId: info.id,
+            },
+          }));
+        }
         result.current.activate("closing-terminal");
         result.current.drawer.openDrawer();
       });
@@ -657,10 +674,10 @@ describe("terminal activation history", () => {
           ),
         );
       }
-      act(() => {
-        result.current.close("closing-terminal");
-      });
-      expect(result.current.state.secondary.tabs).toEqual([]);
+      act(() => result.current.close("closing-terminal"));
+      expect(result.current.state.secondary.tabs).toEqual(
+        hasInfo ? [info] : [],
+      );
       expect(result.current.drawer.isDrawerVisible).toBe(false);
     },
   );

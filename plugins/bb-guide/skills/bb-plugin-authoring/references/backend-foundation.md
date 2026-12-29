@@ -290,7 +290,7 @@ an environment or directory, resolve it with `bb.sdk` and put the needed id or
 absolute path in that method's typed input. Core does not infer an environment,
 cwd, or lock for host RPC.
 
-The worker is lazy and reusable. After five minutes with no active call,
+The worker is lazy and reusable. After one minute with no active call,
 native watch, or retained lease, the daemon gracefully stops it; a later call
 starts it again. A crash fails in-flight calls, emits
 `experimental_onWorkerExit` to the active server generation, and a later call

@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { getAppSettings, setAppSettings, updateHost } from "@bb/db";
+import {
+  getAppSettings,
+  replaceStoredProviderModelCatalog,
+  setAppSettings,
+  updateHost,
+} from "@bb/db";
 import { createDeferredPromise } from "@bb/test-helpers";
 import {
   hostDaemonServerWsMessageSchema,
@@ -87,7 +92,51 @@ const EXAMPLE_AGENT_SETTING = {
 };
 
 describe("appendCustomModels", () => {
-  it("appends custom models for the requested provider after the catalog", () => {
+  it("moves superseded Codex sizes into overflow while preserving routes and specialist models", () => {
+    const { models, selectedOnlyModels } = appendCustomModels(registry, {
+      providerId: "codex",
+      customModels: [],
+      models: [
+        availableModelFixture({ model: "gpt-5.6-sol" }),
+        availableModelFixture({ model: "gpt-6-sol", isDefault: true }),
+        availableModelFixture({ model: "gpt-6.1-sol" }),
+        availableModelFixture({ model: "gpt-6-astra" }),
+        availableModelFixture({ model: "gpt-5.6-terra" }),
+        availableModelFixture({ model: "gpt-6.1-terra" }),
+        availableModelFixture({ model: "gpt-6.10-luna" }),
+        availableModelFixture({ model: "gpt-6.9-luna" }),
+        availableModelFixture({ model: "azure/gpt-6-sol" }),
+        availableModelFixture({ model: "gpt-5.6-cyber" }),
+      ],
+      selectedOnlyModels: [
+        availableModelFixture({ model: "gpt-daybreak-blue-latest" }),
+      ],
+    });
+
+    expect(models.map((model) => model.model)).toEqual([
+      "gpt-6.1-sol",
+      "gpt-6-astra",
+      "gpt-6.1-terra",
+      "gpt-6.10-luna",
+      "azure/gpt-6-sol",
+      "gpt-5.6-cyber",
+    ]);
+    expect(
+      models.filter((model) => model.isDefault).map((model) => model.model),
+    ).toEqual(["gpt-6.1-sol"]);
+    expect(selectedOnlyModels.map((model) => model.model)).toEqual([
+      "gpt-5.6-sol",
+      "gpt-6-sol",
+      "gpt-5.6-terra",
+      "gpt-6.9-luna",
+      "gpt-daybreak-blue-latest",
+    ]);
+    expect(selectedOnlyModels.find((model) => model.isDefault)?.model).toBe(
+      "gpt-6-sol",
+    );
+  });
+
+  it("uses custom models as the requested provider allowlist", () => {
     const catalogModel = availableModelFixture({
       model: "claude-opus-4-8",
       isDefault: true,
@@ -108,12 +157,12 @@ describe("appendCustomModels", () => {
     });
 
     expect(models.map((model) => model.model)).toEqual([
-      "claude-opus-4-8",
       "claude-example-preview[1m]",
     ]);
-    expect(models[1]).toMatchObject({
+    expect(models[0]).toMatchObject({
       id: "claude-example-preview[1m]",
       displayName: "Example Preview (1M)",
+      routeProviderId: "claude-example-preview[1m]",
       defaultReasoningEffort: "medium",
       isDefault: false,
     });
@@ -193,7 +242,32 @@ describe("appendCustomModels", () => {
     ).toEqual(["low", "medium", "high", "xhigh", "max"]);
   });
 
-  it("keeps the catalog entry when a custom model id collides", () => {
+  it("carries a configured submenu to both appended and catalog models", () => {
+    const { models } = appendCustomModels(registry, {
+      customModels: [
+        {
+          providerId: "pi",
+          model: "refuseless/glm-5.3-abliterated",
+          submenu: "Uncensored",
+        },
+        { providerId: "pi", model: "cursor/composer-2.5", submenu: "Cursor" },
+        { providerId: "pi", model: "xai-auth/grok-4.7" },
+      ],
+      models: [availableModelFixture({ model: "cursor/composer-2.5" })],
+      providerId: "pi",
+      selectedOnlyModels: [],
+    });
+
+    expect(models.map((model) => [model.model, model.submenu ?? null])).toEqual(
+      [
+        ["cursor/composer-2.5", "Cursor"],
+        ["refuseless/glm-5.3-abliterated", "Uncensored"],
+        ["xai-auth/grok-4.7", null],
+      ],
+    );
+  });
+
+  it("keeps catalog metadata when a custom model id collides", () => {
     const catalogModel = availableModelFixture({ model: "claude-opus-4-8" });
 
     const { models } = appendCustomModels(registry, {
@@ -209,7 +283,41 @@ describe("appendCustomModels", () => {
       selectedOnlyModels: [],
     });
 
-    expect(models).toEqual([catalogModel]);
+    expect(models).toEqual([
+      {
+        ...catalogModel,
+        displayName: "Shadowed",
+        routeProviderId: "claude-opus-4-8",
+      },
+    ]);
+  });
+
+  it("adds routing metadata and configured labels to catalog matches", () => {
+    const catalogModel = {
+      ...availableModelFixture({ model: "cursor/composer-2.5" }),
+      displayName: "Catalog Composer",
+    };
+
+    const { models } = appendCustomModels(registry, {
+      customModels: [
+        {
+          providerId: "pi",
+          model: "cursor/composer-2.5",
+          displayName: "Composer 2.5",
+        },
+      ],
+      models: [catalogModel],
+      providerId: "pi",
+      selectedOnlyModels: [],
+    });
+
+    expect(models).toEqual([
+      expect.objectContaining({
+        model: "cursor/composer-2.5",
+        displayName: "Composer 2.5",
+        routeProviderId: "cursor",
+      }),
+    ]);
   });
 
   it("promotes a selected-only catalog entry instead of synthesizing one", () => {
@@ -231,7 +339,15 @@ describe("appendCustomModels", () => {
       selectedOnlyModels: [retiredModel],
     });
 
-    expect(models).toEqual([retiredModel]);
+    // The catalog's accurate capabilities win while configured presentation
+    // metadata stays authoritative in the curated picker.
+    expect(models).toEqual([
+      {
+        ...retiredModel,
+        displayName: "Ignored",
+        routeProviderId: "claude-opus-4-6",
+      },
+    ]);
     expect(selectedOnlyModels).toEqual([]);
   });
 
@@ -688,6 +804,50 @@ describe("resolveSystemExecutionOptions", () => {
     });
   });
 
+  it("lists an offline host's last known models instead of an error", async () => {
+    await withTestHarness({}, async (harness) => {
+      const host = seedHost(harness.deps, { id: "host-offline-last-known" });
+      const stored = availableModelFixture({ model: "gpt-stored" });
+      replaceStoredProviderModelCatalog(harness.db, {
+        row: {
+          hostId: host.id,
+          providerId: "codex",
+          scopeKey: "",
+          fingerprint: "an-older-launch",
+          modelsJson: JSON.stringify([stored]),
+          selectedOnlyModelsJson: "[]",
+          fetchedAt: 1,
+        },
+        pruneWorkspaceRowsFetchedBefore: null,
+      });
+
+      const response = await resolveSystemExecutionOptions(harness.deps, {
+        hostId: host.id,
+        providerId: "codex",
+      });
+
+      expect(response.models).toEqual([stored]);
+      expect(response.modelLoadError).toBeNull();
+    });
+  });
+
+  it("still reports an offline host with no saved models", async () => {
+    await withTestHarness({}, async (harness) => {
+      const host = seedHost(harness.deps, { id: "host-offline-never-seen" });
+
+      const response = await resolveSystemExecutionOptions(harness.deps, {
+        hostId: host.id,
+        providerId: "codex",
+      });
+
+      expect(response.models).toEqual([]);
+      expect(response.modelLoadError).toMatchObject({
+        providerId: "codex",
+        detail: "Host is not connected",
+      });
+    });
+  });
+
   it("keeps configured providers and custom models when no host can be resolved", async () => {
     await withTestHarness(
       {
@@ -778,6 +938,8 @@ describe("resolveSystemExecutionOptions", () => {
           code: "failed",
           detail: "Provider failed",
         });
+        // A configured list remains authoritative even when discovery falls
+        // back to a provisional catalog.
         expect(response.models.map((model) => model.model)).toEqual([
           "claude-example-preview",
         ]);
@@ -817,10 +979,7 @@ describe("resolveSystemExecutionOptions", () => {
             })
           ).models.map((model) => model.model);
 
-        expect(await listModelIds()).toEqual([
-          "claude-opus-5",
-          "claude-example-preview",
-        ]);
+        expect(await listModelIds()).toEqual(["claude-example-preview"]);
 
         setAppSettings(harness.db, {
           ...getAppSettings(harness.db),
@@ -832,10 +991,9 @@ describe("resolveSystemExecutionOptions", () => {
           ...getAppSettings(harness.db),
           streamerMode: false,
         });
-        expect(await listModelIds()).toEqual([
-          "claude-opus-5",
-          "claude-example-preview",
-        ]);
+        expect(await listModelIds()).toEqual(["claude-example-preview"]);
+        // The toggle filters after the memoized probe, so it never re-probes
+        // the daemon.
         expect(
           responder.requests.filter(
             (request) => request.command.type === "provider.list_models",

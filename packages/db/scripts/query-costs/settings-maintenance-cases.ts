@@ -99,6 +99,11 @@ import {
   listSweepItemFailures,
   upsertSweepItemFailure,
 } from "../../src/data/sweep-item-failures.js";
+import {
+  advanceThreadCompaction,
+  pickThreadToCompact,
+  THREAD_COMPACTION_ADVANCE_WORK_BUDGET_MS,
+} from "../../src/data/thread-compaction.js";
 import { THREAD_PRUNING_ADVANCE_WORK_BUDGET_MS } from "../../src/data/thread-pruning.js";
 import {
   getStoredUiPreferenceDefault,
@@ -137,6 +142,7 @@ const MAINTENANCE = `${DATA}/maintenance.ts`;
 const RATE_LIMIT_PRUNING = `${DATA}/rate-limit-pruning.ts`;
 const PROVIDER_ENV_VALUE_PRUNING = `${DATA}/provider-env-value-pruning.ts`;
 const RESOLVED_ITEM_PRUNING = `${DATA}/resolved-item-pruning.ts`;
+const THREAD_COMPACTION = `${DATA}/thread-compaction.ts`;
 const RETAINED_EVENT_OUTPUTS = `${DATA}/retained-event-outputs.ts`;
 const SWEEPS = `${DATA}/sweeps.ts`;
 const SWEEP_ITEM_FAILURES = `${DATA}/sweep-item-failures.ts`;
@@ -602,6 +608,25 @@ const MAINTENANCE_CASES: readonly Case[] = [
           throughSequence: seed.rateLimitLatestSequence,
           limit: RATE_LIMIT_CHUNK_SIZE,
         }),
+      ),
+  },
+  {
+    name: `${THREAD_COMPACTION}#pickThreadToCompact`,
+    run: (db) =>
+      pickThreadToCompact(db, {
+        excludedThreadIds: new Set(),
+        now: Date.now(),
+      }),
+  },
+  {
+    name: `${THREAD_COMPACTION}#advanceThreadCompaction`,
+    ceilingMs: THREAD_COMPACTION_ADVANCE_WORK_BUDGET_MS * 2,
+    reason: "Compacts rows until its fixed time budget is spent",
+    run: (db, fixture) =>
+      advanceThreadCompaction(
+        db,
+        { afterKey: 0, step: "prompts", threadId: fixture.threadId },
+        Date.now(),
       ),
   },
   {

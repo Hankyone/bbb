@@ -1,4 +1,5 @@
 import {
+  agentMessagePhaseSchema,
   contextSnapshotSchema,
   backgroundScriptSnapshotSchema,
   backgroundTaskStatusSchema,
@@ -9,6 +10,7 @@ import {
   promptCacheTtlMsSchema,
   providerErrorCategorySchema,
   providerErrorInfoSchema,
+  providerRetrySchema,
   providerRateLimitStateSchema,
   providerRawEventSchema,
   threadEventItemPresentationSchema,
@@ -143,7 +145,11 @@ export const deltaItemShapeSchema = z.discriminatedUnion("type", [
     durationMs: z.number().optional(),
   }),
   z.object({ type: z.literal("compaction") }),
-  z.object({ type: z.literal("agentMessage"), text: z.string() }),
+  z.object({
+    type: z.literal("agentMessage"),
+    text: z.string(),
+    phase: agentMessagePhaseSchema.optional(),
+  }),
   z.object({
     type: z.literal("reasoning"),
     summary: z.array(z.string()),
@@ -304,6 +310,7 @@ export const threadDeltaSchema = z.discriminatedUnion("kind", [
     key: deltaItemKeySchema,
     channel: deltaTextChannelSchema,
     text: z.string().optional(),
+    phase: agentMessagePhaseSchema.optional(),
     providerTurnId: providerTurnIdSchema.optional(),
     noTurnFallback: deltaNoTurnFallbackSchema.optional(),
   }),
@@ -384,6 +391,7 @@ export const threadDeltaSchema = z.discriminatedUnion("kind", [
     message: z.string(),
     detail: z.string().optional(),
     willRetry: z.boolean().optional(),
+    retry: providerRetrySchema.optional(),
     category: providerErrorCategorySchema.optional(),
     errorInfo: providerErrorInfoSchema.optional(),
     settlesTurn: z.boolean().optional(),

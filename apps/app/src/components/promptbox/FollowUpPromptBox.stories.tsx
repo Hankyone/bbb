@@ -163,6 +163,7 @@ function makeEnvironmentSummary({
         : {
             name: machineName,
             type: hostType,
+            icon: null,
             machineProviderId: null,
             kind: "laptop",
             os: {
@@ -424,6 +425,8 @@ const dirtyWorkspaceStatus: WorkspaceStatus = {
   branch: {
     currentBranch: STORY_BRANCH_NAME,
     defaultBranch: "main",
+    upstream: null,
+    remotes: [],
   },
   checkout: {
     kind: "branch",

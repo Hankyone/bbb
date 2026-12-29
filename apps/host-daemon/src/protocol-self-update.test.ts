@@ -18,6 +18,7 @@ import {
 } from "./server-routes.js";
 import {
   createProtocolSelfUpdater,
+  HostPackageCheckError,
   SELF_UPDATE_INITIAL_RETRY_DELAY_MS,
   SELF_UPDATE_MAX_RETRY_DELAY_MS,
 } from "./protocol-self-update.js";
@@ -76,6 +77,8 @@ async function createFixture(
     enabled?: boolean;
     protocolVersion?: number;
     installFailure?: Error;
+    checkFailure?: Error;
+    preflightSource?: string;
     now?: () => number;
     serverHeaders?: Record<string, string>;
     serverUrl?: string;
@@ -93,7 +96,27 @@ async function createFixture(
     });
     if (args.installFailure) throw args.installFailure;
   });
-  const runProcess = vi.fn(async () => undefined);
+  const checkTarball = vi.fn(async () => {
+    if (args.checkFailure) throw args.checkFailure;
+  });
+  const runProcess = vi.fn(async (_command: string, npmArgs: string[]) => {
+    const prefix = npmArgs[npmArgs.indexOf("--prefix") + 1];
+    if (
+      !npmArgs.includes("--prefix") ||
+      !prefix?.endsWith("host-update-check")
+    ) {
+      return;
+    }
+    const packageRoot =
+      process.platform === "win32"
+        ? join(prefix, "node_modules", "bb-app")
+        : join(prefix, "lib", "node_modules", "bb-app");
+    await mkdir(join(packageRoot, "host-daemon", "dist"), { recursive: true });
+    await writeFile(
+      join(packageRoot, "host-daemon", "dist", "daemon-bundle.mjs"),
+      args.preflightSource ?? "",
+    );
+  });
   const fetchFn = vi.fn(
     async (input: RequestInfo | URL, _init?: RequestInit) => {
       const url = String(input);
@@ -121,12 +144,15 @@ async function createFixture(
     dataDir,
     enabled: args.enabled ?? true,
     fetchFn,
-    ...(args.useDefaultInstaller ? { runProcess } : { installTarball }),
+    ...(args.useDefaultInstaller
+      ? { runProcess }
+      : { checkTarball, installTarball }),
     logger: testLogger,
     now: args.now,
     downloadTarget: () => routes.guardedDownloadTarget(),
   });
   return {
+    checkTarball,
     dataDir,
     fetchFn,
     installedTarballs,
@@ -322,6 +348,137 @@ describe("protocol self-update", () => {
     );
   });
 
+  it("keeps the current install and reports why when the new package fails its startup check", async () => {
+    const test = await createFixture({
+      checkFailure: new HostPackageCheckError(
+        "The new bb host package could not start: Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'node-datachannel'",
+      ),
+    });
+
+    await expect(test.updater.handleProtocolMismatch()).resolves.toBe("failed");
+
+    expect(test.checkTarball).toHaveBeenCalledOnce();
+    expect(test.installTarball).not.toHaveBeenCalled();
+    await expect(test.updater.readUpdateFailure()).resolves.toContain(
+      "Cannot find package 'node-datachannel'",
+    );
+  });
+
+  it("waits for a different package instead of rechecking one that failed", async () => {
+    let now = 1_000_000;
+    let tarball = "broken-tarball";
+    const test = await createFixture({
+      checkFailure: new HostPackageCheckError("could not start"),
+      now: () => now,
+    });
+    test.fetchFn.mockImplementation(async (input: RequestInfo | URL) =>
+      String(input).endsWith("/install/version")
+        ? Response.json({
+            version: "9.0.0-test",
+            protocolVersion: HOST_DAEMON_PROTOCOL_VERSION + 1,
+          })
+        : tarballResponse(tarball),
+    );
+
+    await expect(test.updater.handleProtocolMismatch()).resolves.toBe("failed");
+    now += SELF_UPDATE_MAX_RETRY_DELAY_MS;
+    await expect(test.updater.handleProtocolMismatch()).resolves.toBe("failed");
+    expect(test.checkTarball).toHaveBeenCalledOnce();
+    await expect(test.updater.readUpdateFailure()).resolves.toBe(
+      "could not start",
+    );
+
+    test.checkTarball.mockResolvedValue(undefined);
+    tarball = "fixed-tarball";
+    now += SELF_UPDATE_MAX_RETRY_DELAY_MS;
+    await expect(test.updater.handleProtocolMismatch()).resolves.toBe(
+      "updated",
+    );
+    expect(test.checkTarball).toHaveBeenCalledTimes(2);
+    expect(test.installTarball).toHaveBeenCalledOnce();
+  });
+
+  it("rechecks a rejected package when a retry is forced", async () => {
+    const test = await createFixture({
+      checkFailure: new HostPackageCheckError("could not start"),
+    });
+
+    await expect(test.updater.handleProtocolMismatch()).resolves.toBe("failed");
+    test.checkTarball.mockResolvedValue(undefined);
+    await expect(
+      test.updater.handleProtocolMismatch({ force: true }),
+    ).resolves.toBe("updated");
+
+    expect(test.checkTarball).toHaveBeenCalledTimes(2);
+    expect(test.installTarball).toHaveBeenCalledOnce();
+  });
+
+  it("retries the same package after a check that failed for another reason", async () => {
+    let now = 1_000_000;
+    const test = await createFixture({
+      checkFailure: new Error("npm could not reach the registry"),
+      now: () => now,
+    });
+
+    await expect(test.updater.handleProtocolMismatch()).resolves.toBe("failed");
+    test.checkTarball.mockResolvedValue(undefined);
+    now += SELF_UPDATE_MAX_RETRY_DELAY_MS;
+    await expect(test.updater.handleProtocolMismatch()).resolves.toBe(
+      "updated",
+    );
+    expect(test.installTarball).toHaveBeenCalledOnce();
+  });
+
+  it("starts the downloaded daemon in a scratch prefix and reports its first error line", async () => {
+    const test = await createFixture({
+      preflightSource: 'import "bb-missing-package-for-preflight-test";\n',
+      useDefaultInstaller: true,
+    });
+
+    await expect(test.updater.handleProtocolMismatch()).resolves.toBe("failed");
+
+    expect(test.runProcess).toHaveBeenCalledOnce();
+    expect(test.runProcess).toHaveBeenCalledWith(
+      process.execPath,
+      expect.arrayContaining([
+        expect.stringMatching(/npm-cli\.js$/u),
+        "--prefix",
+        join(test.dataDir, "host-update-check"),
+      ]),
+      expect.any(Object),
+    );
+    const failure = await test.updater.readUpdateFailure();
+    expect(failure).toMatch(
+      /^The new bb host package could not start: Error \[ERR_MODULE_NOT_FOUND\]: Cannot find package 'bb-missing-package-for-preflight-test'/u,
+    );
+    await expect(
+      readFile(join(test.dataDir, "host-update-check", "package.json")),
+    ).rejects.toThrow();
+  });
+
+  it("reports no failure once the daemon runs the protocol it was updating to", async () => {
+    const test = await createFixture({
+      checkFailure: new HostPackageCheckError("could not start"),
+      protocolVersion: HOST_DAEMON_PROTOCOL_VERSION + 1,
+    });
+    await test.updater.handleProtocolMismatch();
+    const attempt = JSON.parse(
+      await readFile(
+        join(test.dataDir, "host-daemon-update-attempt.json"),
+        "utf8",
+      ),
+    );
+    await writeFile(
+      join(test.dataDir, "host-daemon-update-attempt.json"),
+      JSON.stringify({
+        ...attempt,
+        protocolVersion: HOST_DAEMON_PROTOCOL_VERSION,
+      }),
+    );
+
+    await expect(test.updater.readUpdateFailure()).resolves.toBeNull();
+  });
+
   it("updates through a proxy that requires the configured server headers", async () => {
     const proxyKey = "proxy-key-test";
     const test = await createFixture({
@@ -366,7 +523,7 @@ describe("protocol self-update", () => {
       "updated",
     );
 
-    expect(test.runProcess).toHaveBeenCalledOnce();
+    expect(test.runProcess).toHaveBeenCalledTimes(2);
     expect(test.runProcess).toHaveBeenCalledWith(
       process.execPath,
       [

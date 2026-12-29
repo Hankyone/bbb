@@ -273,7 +273,7 @@ async function prepareExtensionLoadPath(path) {
     "./core/session-manager.js",
     import.meta.resolve("@earendil-works/pi-coding-agent"),
   ).href;
-  const runtimeShim = `data:text/javascript,${encodeURIComponent(`export { SessionManager } from ${JSON.stringify(runtimeUrl)}; export const VERSION = ${JSON.stringify(supportsSettlement ? (process.env.FAKE_PI_VERSION ?? "0.84.3") : "0.83.0")};`)}`;
+  const runtimeShim = `data:text/javascript,${encodeURIComponent(`export { SessionManager } from ${JSON.stringify(runtimeUrl)}; export const VERSION = ${JSON.stringify(supportsSettlement ? (process.env.FAKE_PI_VERSION ?? "0.84.3") : "0.83.0")}; export const SettingsManager = { create: () => ({ getShellPath: () => undefined, getShellCommandPrefix: () => undefined }) }; export const getShellConfig = () => ({ shell: ${JSON.stringify(process.env.FAKE_PI_BASH ?? "/bin/bash")}, args: ["-c"] });`)}`;
   const aliases = new Map([
     ["@earendil-works/pi-coding-agent", runtimeShim],
     ["typebox", import.meta.resolve("typebox")],
@@ -332,12 +332,22 @@ async function loadExtension(path) {
       handlers.push(handler);
       extensionHandlers.set(type, handlers);
     },
+    sendMessage(message, options) {
+      if (isStreaming) {
+        steering.push(message.content);
+      } else if (options?.triggerTurn) {
+        void runPrompt(message.content).then(emitSettlement);
+      }
+    },
     getActiveTools: () => [...activeTools],
     setActiveTools(names) {
       activeTools = [...names];
     },
   });
   if (process.env.FAKE_PI_NO_SESSION_START !== "1") {
+    await new Promise((resolve) =>
+      setTimeout(resolve, Number(process.env.FAKE_PI_START_DELAY_MS ?? 0)),
+    );
     await emitExtensionEvent("session_start");
   }
 }
@@ -355,7 +365,13 @@ async function runExtensionTool(name, toolArgs) {
   let isError = false;
   try {
     result = tool
-      ? await tool.execute(toolCallId, toolArgs, new AbortController().signal)
+      ? await tool.execute(
+          toolCallId,
+          toolArgs,
+          new AbortController().signal,
+          undefined,
+          { ...extensionContext, cwd: process.cwd() },
+        )
       : { content: [{ type: "text", text: `no tool ${name}` }], details: {} };
   } catch (error) {
     isError = true;

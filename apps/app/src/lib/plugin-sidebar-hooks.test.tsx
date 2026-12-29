@@ -85,9 +85,11 @@ const archiveQuery = vi.hoisted(() => ({
   fetchNextPage: vi.fn(async () => undefined),
 }));
 const archiveEnabled = vi.hoisted(() => vi.fn());
+const archiveFilters = vi.hoisted(() => vi.fn());
 vi.mock("@/hooks/queries/thread-queries", () => ({
   useThreads: () => ({ data: undefined }),
-  useArchivedThreads: (_filters: object, options: { enabled: boolean }) => {
+  useArchivedThreads: (filters: object, options: { enabled: boolean }) => {
+    archiveFilters(filters);
     archiveEnabled(options.enabled);
     return archiveQuery;
   },
@@ -249,6 +251,21 @@ describe("sidebar lifecycle selection", () => {
     expect(result.current.threads.map((thread) => thread.id)).toEqual([
       active.id,
     ]);
+  });
+
+  it("pages one project's archive on the server when asked", () => {
+    state.data = payload([]);
+    renderHook(() =>
+      useSidebarThreads({
+        experimental_lifecycles: ["archived"],
+        experimental_archivedProjectId: "proj_app",
+      }),
+    );
+    expect(archiveFilters).toHaveBeenLastCalledWith({ projectId: "proj_app" });
+    renderHook(() =>
+      useSidebarThreads({ experimental_lifecycles: ["archived"] }),
+    );
+    expect(archiveFilters).toHaveBeenLastCalledWith({});
   });
 
   it("reports archive loading and errors without hiding active rows in a combined view", () => {

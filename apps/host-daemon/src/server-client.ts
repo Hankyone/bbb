@@ -34,6 +34,7 @@ import {
 } from "@bb/host-daemon-contract";
 import { HOST_ARTIFACT_MAX_BYTES } from "@bb/host-daemon-contract/protocol";
 import type {
+  HostUnavailableFeature,
   HostMachineFacts,
   PendingInteractionCreate,
   ToolCallRequest,
@@ -211,6 +212,8 @@ interface OpenSessionArgs {
   loadedEnvironments:
     | HostDaemonLoadedEnvironment[]
     | Promise<HostDaemonLoadedEnvironment[]>;
+  updateFailure: string | null;
+  unavailableFeatures: HostUnavailableFeature[];
 }
 
 export interface ServerClient {
@@ -249,6 +252,7 @@ export interface ServerClient {
   }): Promise<HostDaemonInteractiveWithdrawResponse>;
 }
 
+export const SESSION_OPEN_TIMEOUT_MS = 20_000;
 const INTERACTIVE_REQUEST_REGISTRATION_RETRIES = 5;
 
 export function usesSecureInternalFetchTransport(serverUrl: string): boolean {
@@ -409,6 +413,8 @@ export function createServerClient(
         openThreadWork: args.openThreadWork,
         undeliveredEventThreadIds: args.undeliveredEventThreadIds,
         loadedEnvironments: await args.loadedEnvironments,
+        updateFailure: args.updateFailure,
+        unavailableFeatures: args.unavailableFeatures,
         route: target.route,
       };
       const response = await fetchFn(
@@ -417,6 +423,7 @@ export function createServerClient(
           method: "POST",
           headers: headers(target),
           body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(SESSION_OPEN_TIMEOUT_MS),
         },
       );
 

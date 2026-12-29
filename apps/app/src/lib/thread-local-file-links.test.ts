@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { FilePreviewLineRange } from "@bb/client-core";
 import type { WorkspaceOpenTargetId } from "@bb/host-daemon-contract";
-import { resolveThreadLocalFileLink } from "./thread-local-file-links";
+import {
+  resolveFileLinkHostId,
+  resolveThreadLocalFileLink,
+  type FileLinkHost,
+} from "./thread-local-file-links";
 
 const WORKSPACE = { environmentId: "env_one", rootPath: "/Users/me/project" };
 const STORAGE = {
@@ -32,6 +36,71 @@ describe("resolveThreadLocalFileLink", () => {
     expect(resolve("/projects/proj_gyz9przugq/threads/thr_rq7r4uv8zg")).toEqual(
       { kind: "app-route" },
     );
+  });
+
+  it("opens exact thread ids as threads", () => {
+    expect(resolve("thr_dcwivn5n8w")).toEqual({
+      kind: "open-thread",
+      threadId: "thr_dcwivn5n8w",
+    });
+  });
+
+  describe("files on another machine", () => {
+    const WINDOWS = {
+      id: "host_win",
+      platform: "win32",
+      status: "connected",
+    } as const;
+    const MAC = {
+      id: "host_mac",
+      platform: "darwin",
+      status: "connected",
+    } as const;
+    const WSL = {
+      id: "host_wsl",
+      platform: "wsl",
+      status: "connected",
+    } as const;
+    const hostFor = (
+      path: string,
+      hosts: FileLinkHost[],
+      hostId: string = WINDOWS.id,
+    ) => resolveFileLinkHostId({ hostId, hosts, path });
+
+    it("opens a Mac path from the Mac when the thread runs on Windows", () => {
+      const result = resolve("/Users/me/Downloads/Clip1/answers.md", {
+        hostId: WINDOWS.id,
+        hosts: [WINDOWS, MAC, WSL],
+        workspace: {
+          environmentId: "env_one",
+          rootPath: "C:\\Users\\me\\repo",
+        },
+      });
+      expect(result).toMatchObject({
+        kind: "preview",
+        options: { target: { kind: "host", hostId: MAC.id } },
+      });
+    });
+
+    it("opens a Windows path from the PC when the thread runs on the Mac", () => {
+      expect(hostFor("C:\\Users\\me\\notes.md", [WINDOWS, MAC], MAC.id)).toBe(
+        WINDOWS.id,
+      );
+    });
+
+    it("keeps paths that fit the thread's machine there", () => {
+      expect(hostFor("C:\\Users\\me\\notes.md", [WINDOWS, MAC])).toBe(
+        WINDOWS.id,
+      );
+      expect(hostFor("/tmp/notes.md", [WINDOWS, MAC], MAC.id)).toBe(MAC.id);
+    });
+
+    it("stays on the thread's machine when the owner is offline or unclear", () => {
+      const offlineMac = { ...MAC, status: "disconnected" } as const;
+      expect(hostFor("/Users/me/a.md", [WINDOWS, offlineMac])).toBe(WINDOWS.id);
+      expect(hostFor("/tmp/a.md", [WINDOWS, MAC, WSL])).toBe(WINDOWS.id);
+      expect(hostFor("/home/me/a.md", [WINDOWS, MAC, WSL])).toBe(WSL.id);
+    });
   });
 
   it("opens host file links when there is no ready local workspace", () => {

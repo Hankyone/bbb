@@ -14,6 +14,7 @@ import { expect, it, onTestFinished } from "vitest";
 import {
   execPortableFile,
   killPortableProcess,
+  npmCmdShimScript,
   sanitizeInheritedChildProcessEnv,
   spawnPortablePipedProcess,
   spawnPortableProcess,
@@ -252,5 +253,54 @@ it.runIf(process.platform === "win32")(
 
     await sleeper?.exited;
     expect(sleeper?.alive()).toBe(false);
+  },
+);
+
+it("reads the Node script an npm or pnpm .cmd shim launches", () => {
+  expect(
+    npmCmdShimScript(
+      'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js" %*\r\n',
+    ),
+  ).toBe(
+    "node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js",
+  );
+  expect(npmCmdShimScript('"%~dp0\\..\\pnpm\\bin\\pnpm.cjs" %*')).toBe(
+    "..\\pnpm\\bin\\pnpm.cjs",
+  );
+  expect(npmCmdShimScript('"%dp0%\\codex.exe" %*')).toBeNull();
+});
+
+it.skipIf(process.platform !== "win32")(
+  "passes extra stdio pipes to a Node script behind a Windows .cmd shim",
+  async () => {
+    const directory = realpathSync(mkdtempSync(join(tmpdir(), "bb fd-")));
+    onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+    writeFileSync(
+      join(directory, "fd-probe.cjs"),
+      'require("node:fs").writeSync(3, "channel ok");',
+    );
+    const binDirectory = join(directory, "node_modules", ".bin");
+    mkdirSync(binDirectory, { recursive: true });
+    writeFileSync(
+      join(binDirectory, "bb-fd-probe.cmd"),
+      `@echo off\r\n"${process.execPath}" "%~dp0\\..\\..\\fd-probe.cjs" %*\r\n`,
+    );
+    const child = spawnPortableProcess({
+      command: "bb-fd-probe",
+      args: [],
+      cwd: directory,
+      env: {
+        ...process.env,
+        PATH: `${binDirectory};${process.env.PATH ?? ""}`,
+      },
+      stdio: ["ignore", "pipe", "pipe", "pipe"],
+    });
+    let channel = "";
+    child.stdio[3]?.on("data", (chunk: Buffer) => {
+      channel += chunk.toString();
+    });
+    const [code] = await once(child, "close");
+    expect(code).toBe(0);
+    expect(channel).toBe("channel ok");
   },
 );

@@ -49,6 +49,8 @@ export function createRpcHandlers(
     status: () => operations.status(),
     routedThreads: () => operations.routedThreadsWithoutLocalLogin(),
     rotateToken: ({ machine }) => operations.rotateToken(machine),
+    setPreferredAccount: ({ threadId, accountId }) =>
+      operations.setPreferredAccount(threadId, accountId),
     setBypass: ({ threadId, bypassed }) =>
       operations.setBypass(threadId, bypassed),
   };

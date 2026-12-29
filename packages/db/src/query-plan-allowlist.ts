@@ -28,6 +28,10 @@ export const QUERY_PLAN_ALLOWLIST: readonly QueryPlanAllowlistEntry[] = [
     "turn/input/accepted is one per turn; measured 0.04 ms vs 0.01 ms",
   ),
   acceptedEventsIndex(
+    `${EVENTS}#listTurnInputAcceptedRows`,
+    "turn/input/accepted is one per turn, and the search is confined to one turn",
+  ),
+  acceptedEventsIndex(
     `${EVENTS}#getLatestStoredTurnSystemOperationData`,
     "system/operation events are rare per thread",
   ),
@@ -84,6 +88,13 @@ export const QUERY_PLAN_ALLOWLIST: readonly QueryPlanAllowlistEntry[] = [
       "packages/db/src/data/terminal-sessions.ts#listTerminalSessionsChangedSince",
     reason:
       "Runs once when the Terminals plugin starts, to copy what an older bb listed; exited rows go after seven days",
+  },
+  {
+    rule: "weaker-index",
+    table: "thread_search_segments",
+    caller: `${THREADS}#listLatestThreadMessageTexts`,
+    reason:
+      "Runs when a thread is retitled; walks one thread's segments newest first and stops at LIMIT",
   },
   {
     rule: "correlated-subquery",

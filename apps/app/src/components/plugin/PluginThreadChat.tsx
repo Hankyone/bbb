@@ -149,12 +149,19 @@ function PluginThreadChatBody({
         },
   );
   const threadProviderPluginId = threadProviderInfo?.pluginId ?? null;
+  const threadSupportsCommandBackground =
+    threadProviderInfo?.capabilities.supportsCommandBackground ?? false;
   const threadProviderContextValue = useMemo(
     () => ({
       providerId: thread?.providerId ?? null,
       pluginId: threadProviderPluginId,
+      supportsCommandBackground: threadSupportsCommandBackground,
     }),
-    [thread?.providerId, threadProviderPluginId],
+    [
+      thread?.providerId,
+      threadProviderPluginId,
+      threadSupportsCommandBackground,
+    ],
   );
   const navigate = useNavigate();
   const navigateRoute = useImmediateRouteNavigate();

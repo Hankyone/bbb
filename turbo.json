@@ -1,16 +1,33 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "cacheMaxSize": "3GB",
   "globalEnv": ["BB_BUILD_TOOLCHAIN"],
   "globalPassThroughEnv": [
     "BB_TEST_DURATIONS_DIR",
     "npm_config_store_dir",
     "pnpm_config_store_dir",
     "PSModuleAnalysisCachePath",
+    "TSRS_BINARY",
     "VITEST_MAX_WORKERS"
   ],
   "tasks": {
     "@bb/server#validate:marketplace": {
       "dependsOn": ["topo"],
+      "cache": false
+    },
+    "@bb/desktop#package": {
+      "dependsOn": ["^build"],
+      "cache": false,
+      "env": ["CSC_NAME", "CSC_IDENTITY_AUTO_DISCOVERY"],
+      "passThroughEnv": [
+        "SKIP_VALIDATION",
+        "BB_*",
+        "ELECTRON_*",
+        "APPLE_*",
+        "CSC_*"
+      ]
+    },
+    "@bb/desktop#smoke:packaged": {
       "cache": false
     },
     "@bb/db#db:generate": { "cache": false },
@@ -236,8 +253,11 @@
       ],
       "outputs": ["dist/**"]
     },
+    // Copies the other packages' output next to dist. It writes only files that
+    // changed, so a cached second copy of all of it would cost more than it saves.
     "bb-app#build": {
       "dependsOn": [
+        "bb-app#build:dist",
         "@bb/app#build",
         "@bb/server#build",
         "@bb/bundled-plugins#build",
@@ -247,6 +267,10 @@
         "@get-bb/plugin#build",
         "@get-bb/plugin-sdk#build"
       ],
+      "cache": false
+    },
+    "bb-app#build:dist": {
+      "dependsOn": ["topo", "@bb/sdk#build", "@get-bb/plugin-sdk#build"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/bb-app/package.json",
@@ -262,7 +286,7 @@
         "$TURBO_ROOT$/packages/tsconfig/*.json",
         "$TURBO_ROOT$/scripts/*.mjs"
       ],
-      "outputs": ["app/**", "dist/**", "host-daemon/**", "server/**"]
+      "outputs": ["dist/**"]
     },
     "bb-app#build:host": {
       "dependsOn": ["@bb/host-daemon#build"],
@@ -607,6 +631,7 @@
     },
     "@bb/server#generate:bb-official-marketplace": {
       "dependsOn": [],
+      "env": ["BB_ACCOUNT_POOL_PARENT_URL"],
       "inputs": [
         "scripts/generate-bb-official-marketplace.ts",
         "src/services/plugin-catalog/bundled-marketplace-paths.ts",
@@ -845,6 +870,18 @@
         "$TURBO_ROOT$/vitest*.ts"
       ],
       "passThroughEnv": ["UPDATE_PARITY_ROW_COUNTS"]
+    },
+    "bb-app#test": {
+      "dependsOn": ["//#ensure-native-modules", "topo"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/vitest*.ts",
+        "$TURBO_ROOT$/customizations/scripts/windows/*.ps1"
+      ],
+      "passThroughEnv": [
+        "UPDATE_PARITY_ROW_COUNTS",
+        "UPDATE_TRANSCRIPT_EXPECTATIONS"
+      ]
     },
     "test": {
       "env": ["BB_QUERY_PLAN_EXECUTED", "BB_QUERY_PLAN_REPORT"],
@@ -1375,6 +1412,69 @@
         "@get-bb/plugin-sdk#build:types",
         "topo"
       ]
+    },
+    "bb-plugin-always-on#typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"]
+    },
+    "bb-plugin-codex-browser#typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"]
+    },
+    "bb-plugin-config-sync#typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"]
+    },
+    "bb-plugin-openrouter#typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"]
+    },
+    "bb-plugin-always-on#test": {
+      "dependsOn": ["@get-bb/plugin-sdk#build", "topo"]
+    },
+    "bb-plugin-usage#test": {
+      "dependsOn": ["@get-bb/plugin-sdk#build", "topo"]
+    },
+    "bb-recap#test": {
+      "dependsOn": ["@get-bb/plugin-sdk#build", "topo"]
+    },
+    "bb-plugin-agents-md#typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"]
+    },
+    "bb-plugin-app-refresh#typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"]
+    },
+    "bb-plugin-clipboard-attach#typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"]
+    },
+    "bb-plugin-middle-click-close#typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"]
+    },
+    "bb-plugin-session-goal#typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"]
+    },
+    "bb-plugin-supersede#typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"]
+    },
+    "bb-plugin-t3sidebar#typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"]
+    },
+    "bb-plugin-todo#typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"]
+    },
+    "bb-plugin-chime#typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"]
+    },
+    "bb-recap#typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"]
+    },
+    "bb-plugin-turn-recovery#typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"]
+    },
+    "bb-plugin-usage#typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"]
+    },
+    "bb-plugin-project-board#typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"]
+    },
+    "bb-plugin-project-board#build": {
+      "dependsOn": ["@get-bb/plugin-sdk#build", "topo"]
     },
     "bb-plugin-agent-enrichment#typecheck": {
       "dependsOn": [
@@ -2011,21 +2111,6 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/plugin-registry/flavors/**"
-      ]
-    },
-    "bb-plugin-pdf-preview#typecheck": {
-      "dependsOn": [
-        "@get-bb/plugin#build",
-        "@get-bb/plugin-sdk#build:types",
-        "topo"
-      ]
-    },
-    "bb-plugin-pdf-preview#test": {
-      "dependsOn": [
-        "//#ensure-native-modules",
-        "@get-bb/plugin#build",
-        "@get-bb/plugin-sdk#build",
-        "topo"
       ]
     },
     "bb-plugin-plugin-api-tester#typecheck": {

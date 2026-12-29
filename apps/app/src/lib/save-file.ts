@@ -1,4 +1,5 @@
 import { appToast } from "@/components/ui/app-toast";
+import { fetchServer } from "@/lib/direct-link-base-url";
 import { getNativeShell } from "@/lib/native-shell/native-shell";
 
 const OBJECT_URL_REVOKE_DELAY_MS = 60_000;
@@ -11,6 +12,26 @@ export type SaveFileOutcome = "started" | "failed";
 
 export function canSaveFileNatively(): boolean {
   return getNativeShell()?.handshake.nativeDownloads === true;
+}
+
+async function readShownFile(url: string): Promise<Blob | null> {
+  try {
+    const response = await fetchServer(url, { cache: "no-cache" });
+    return response.ok ? await response.blob() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveShownFile(request: {
+  fileName: string;
+  url: string;
+}): Promise<SaveFileOutcome> {
+  if (getNativeShell() !== null) return saveFile(request);
+  const blob = await readShownFile(request.url);
+  return saveFile(
+    blob === null ? request : { blob, fileName: request.fileName },
+  );
 }
 
 export async function saveFile(

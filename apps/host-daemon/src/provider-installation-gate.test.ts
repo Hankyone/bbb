@@ -356,6 +356,32 @@ describe("providerInstallationGateKey", () => {
     ).not.toBe(baseKey);
   });
 
+  it("gives every thread the same key despite its own token", () => {
+    const threadKey = (token: string) =>
+      providerInstallationGateKey({
+        providerId: "codex",
+        contributedEnv: [
+          {
+            name: "BB_THREAD_TOKEN",
+            value: token,
+            source: { core: "thread-token" },
+            reason: "proves the thread",
+            recordValue: false,
+          },
+          {
+            name: "GH_TOKEN",
+            value: `gh-${token}`,
+            source: { core: "machine-git" },
+            reason: "machine Git identity",
+            recordValue: false,
+          },
+        ],
+        bridgeLaunch: BRIDGE_LAUNCH,
+      });
+    expect(threadKey("first")).toBe(threadKey("second"));
+    expect(threadKey("first")).toBe(baseKey);
+  });
+
   it("ignores launch facts that do not change which binary answers", () => {
     expect(
       providerInstallationGateKey({

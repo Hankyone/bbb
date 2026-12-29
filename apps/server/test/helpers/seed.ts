@@ -281,6 +281,7 @@ export function seedQueuedMessage(
   },
 ) {
   return createQueuedThreadMessage(deps.db, deps.hub, {
+    background: false,
     senderUserId: args.senderUserId ?? null,
     threadId: args.threadId,
     content: args.content,

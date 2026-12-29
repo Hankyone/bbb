@@ -25,6 +25,10 @@ vi.mock("@/hooks/queries/system-queries", () => ({
   }),
 }));
 
+vi.mock("@/hooks/queries/host-queries", () => ({
+  useHosts: () => ({ data: [] }),
+}));
+
 vi.mock("@/hooks/queries/thread-panel-queries", () => ({
   useThreadStorageLocation: () => ({ data: undefined }),
 }));

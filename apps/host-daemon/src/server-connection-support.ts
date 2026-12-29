@@ -11,6 +11,7 @@ import {
   type HostDaemonSessionOpenResponse,
   type HostDaemonWatchSetReplaceMessage,
 } from "@bb/host-daemon-contract";
+import type { HostUnavailableFeature } from "@bb/domain";
 import type { HostDaemonLogger } from "./logger.js";
 import type { ServerClient } from "./server-client.js";
 import type { ServerRouteResolver } from "./server-routes.js";
@@ -81,6 +82,7 @@ export interface ServerConnectionOptions {
   logger: HostDaemonLogger;
   serverClient: ServerClient;
   protocolSelfUpdater?: ProtocolSelfUpdater;
+  unavailableFeatures?: HostUnavailableFeature[];
   onSelfUpdateInstalled?: () => void | Promise<void>;
   hostId: string;
   hostName: string;

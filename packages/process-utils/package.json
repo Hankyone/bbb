@@ -12,6 +12,11 @@
       "source": "./src/host-process.ts",
       "types": "./src/host-process.ts",
       "default": "./src/host-process.ts"
+    },
+    "./compile-cache": {
+      "source": "./src/compile-cache.ts",
+      "types": "./src/compile-cache.ts",
+      "default": "./src/compile-cache.ts"
     }
   },
   "types": "./src/index.ts",

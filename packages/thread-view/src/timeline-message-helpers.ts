@@ -29,7 +29,22 @@ export function isTimelineUngroupableMessage(
   if (message.kind === "command") {
     return parseSentThreadMessage(message) !== null;
   }
+  if (message.kind === "image-generation") {
+    return isDeliveredGeneratedImage(message);
+  }
   return false;
+}
+
+export function isDeliveredGeneratedImage(message: {
+  status: string;
+  path: string | null;
+  error: string | null;
+}): boolean {
+  return (
+    message.status === "completed" &&
+    message.path !== null &&
+    message.error === null
+  );
 }
 
 export function isSingletonContextManagementOperation(

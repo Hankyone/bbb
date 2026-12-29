@@ -137,6 +137,7 @@ const ACCOUNT_POOL_CASES: readonly QueryCostCase<AccountPoolSeed>[] = [
       new PoolAffinityStore(db.$client).putBinding(seed.bindingKey, {
         accountId: seed.accountId,
         lastUsedAt: seed.now,
+        reconsiderAfterCompaction: false,
       }),
   },
   {

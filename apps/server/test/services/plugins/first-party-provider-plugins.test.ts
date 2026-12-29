@@ -267,6 +267,7 @@ describe("first-party provider plugins", () => {
           capabilities: {
             supportsThreadArchive: true,
             supportsThreadRename: true,
+            supportsCommandBackground: false,
             supportsServiceTier: true,
             supportsNativeUserQuestion: false,
             permissionModes: ["accept-edits", "auto", "full"],
@@ -288,6 +289,7 @@ describe("first-party provider plugins", () => {
           capabilities: {
             supportsThreadArchive: false,
             supportsThreadRename: false,
+            supportsCommandBackground: true,
             supportsServiceTier: true,
             supportsNativeUserQuestion: true,
             permissionModes: ["accept-edits", "auto", "full"],
@@ -306,7 +308,8 @@ describe("first-party provider plugins", () => {
           capabilities: {
             supportsThreadArchive: false,
             supportsThreadRename: false,
-            supportsServiceTier: false,
+            supportsCommandBackground: false,
+            supportsServiceTier: true,
             supportsNativeUserQuestion: false,
             permissionModes: ["full"],
             supportsFork: true,
@@ -324,6 +327,7 @@ describe("first-party provider plugins", () => {
           capabilities: {
             supportsThreadArchive: false,
             supportsThreadRename: false,
+            supportsCommandBackground: false,
             supportsServiceTier: true,
             supportsNativeUserQuestion: false,
             permissionModes: ["accept-edits", "full"],
@@ -358,6 +362,11 @@ describe("first-party provider plugins", () => {
             .get("codex")
             ?.info.serviceTiers?.map((tier) => tier.id),
         ).toEqual(["default", "fast", "ultrafast"]);
+        expect(
+          harness.deps.providerRegistry
+            .get("pi")
+            ?.info.serviceTiers?.map((tier) => tier.id),
+        ).toEqual(["default", "fast"]);
 
         expect(registry.get("pi")?.pluginId).toBe("provider-pi");
 

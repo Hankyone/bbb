@@ -23,6 +23,24 @@ backoff.
 The `remoteAccess` setting (`bb connect off` and `bb connect on`) closes and
 reopens the tunnel and machine shares without signing out.
 
+## Direct links
+
+The server accepts WebRTC offers at `POST /api/v1/server/direct-links` only
+from requests that arrived through the gate, and binds each link to the gate's
+`x-bb-gate-auth` and `x-bb-gate-machine-id`. Requests on the link replay to the
+server's loopback URL like tunnel streams. Gate, connect-machine, and cookie
+headers are replaced by that identity plus `x-bb-gate-direct-link`, which makes
+the offer and renewal routes refuse requests made over a link. A session
+link's declared app origin is mapped to the loopback origin so the server's
+origin check still applies; other origins pass through and are rejected.
+Machine links may use only `/internal` and `/api/v1` without host-management
+mutations, and session links may not use `/internal`, matching the gate.
+Frames are validated, request paths must stay on the loopback origin, and each
+link has caps on open streams and buffered request bodies; a malformed frame
+closes only that link. The client renews the lease through the gate every
+minute, so revoking a device ends its link within the five-minute lease. `@bb/direct-link` holds both ends; the desktop app and
+connect machines use it, and `bb connect links` lists open links.
+
 ## Copy of the pairing for older builds
 
 bb builds from before bb account keep `{serverUrl, handle, credential}` under

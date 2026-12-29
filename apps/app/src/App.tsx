@@ -87,6 +87,8 @@ import { ProviderCliInstallLogDialogHost } from "./components/provider-cli/Provi
 import { ServerMoveOverlay } from "./components/machines/ServerMoveOverlay";
 import { OnboardingGate } from "./components/onboarding/OnboardingGate";
 import { AppUpdateHost } from "./components/app-update/AppUpdateHost";
+import { PrivateBuildInstallOverlay } from "./components/private-build/PrivateBuildInstallOverlay";
+import { ServerConnectionNotice } from "@/components/server-status/ServerConnectionNotice";
 import { PluginJobsHost } from "./components/plugin/PluginJobsHost";
 import { RouteLoadingSkeleton } from "./components/ui/route-loading-skeleton";
 import { ThreadTimelineLoadingSkeleton } from "./components/thread/timeline/ThreadTimelineLoadingSkeleton";
@@ -585,6 +587,8 @@ export function App() {
             <ProviderCliInstallLogDialogHost />
             <ServerMoveOverlay />
             <AppUpdateHost />
+            <PrivateBuildInstallOverlay />
+            <ServerConnectionNotice />
             <PluginJobsHost />
           </AppFileExternalNavigationHost>
         </AppNavigationUrlHost>

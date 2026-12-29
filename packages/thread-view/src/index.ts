@@ -44,6 +44,7 @@ export {
   parseSentThreadMessage,
   type ThreadTellCommand,
 } from "./tool-call-parsing.js";
+export { isDeliveredGeneratedImage } from "./timeline-message-helpers.js";
 export { formatShellCommandForDisplay } from "./shell-command-display.js";
 export {
   buildThreadTimelineFromEvents,
@@ -79,6 +80,7 @@ export {
 export type {
   BuildTimelineViewRowsOptions,
   ThreadTimelineViewRow,
+  TimelineBackgroundTurnsRow,
   TimelineQuestionViewWorkRow,
   TimelineViewDelegationWorkRow,
   TimelineViewTurnRow,
@@ -97,4 +99,8 @@ export {
 } from "./build-event-projection.js";
 export type { EventProjection } from "./event-projection.js";
 
+export {
+  extractThreadExecutionState,
+  THREAD_EXECUTION_EVENT_TYPES,
+} from "./thread-execution-state.js";
 export { extractThreadContextWindowUsage } from "./thread-context-window-usage.js";

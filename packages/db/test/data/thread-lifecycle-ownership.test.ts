@@ -153,7 +153,7 @@ it("leaves existing helpers unowned and preserves their state during migration",
     .where(eq(threads.id, owner.id))
     .run();
   const migration = readFileSync(
-    new URL("../../drizzle/0121_fluffy_major_mapleleaf.sql", import.meta.url),
+    new URL("../../drizzle/0120_private_upgrade_0433.sql", import.meta.url),
     "utf8",
   );
   dropUsersSchema(db);
@@ -162,7 +162,10 @@ it("leaves existing helpers unowned and preserves their state during migration",
     DROP INDEX threads_lifecycle_owner_idx;
     ALTER TABLE threads DROP COLUMN lifecycle_owner_thread_id;
   `);
-  db.$client.exec(migration);
+  for (const statement of migration.split("--> statement-breakpoint")) {
+    if (statement.includes("`lifecycle_owner_thread_id`"))
+      db.$client.exec(statement);
+  }
   expect(db.$client.prepare("SELECT * FROM threads ORDER BY id").all()).toEqual(
     before,
   );

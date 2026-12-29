@@ -396,6 +396,15 @@ function computeTimelineRowRenderSignature(row: ThreadTimelineViewRow): string {
         row.completedAt,
         row.children ? timelineRowsSignature(row.children) : null,
       ]);
+    case "background-turns":
+      return joinSignatureParts([
+        baseSignature,
+        row.status,
+        row.turnCount,
+        row.errorCount,
+        row.interruptedCount,
+        timelineRowsSignature(row.children),
+      ]);
     case "work":
       return timelineWorkRowRenderSignature(row);
     default:

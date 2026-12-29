@@ -1,4 +1,4 @@
-import { rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BRIDGE_JSON_RPC_ERRORS } from "@get-bb/plugin/provider-bridge";
@@ -70,7 +70,7 @@ it("a child that dies mid-run does not take the bridge down: the next write is a
   turnStart(threadId, "/die", "creq_ab23456789");
   await harness.waitForDelta(
     threadId,
-    (d) => d.kind === "turn.boundary" && d.status === "failed",
+    (d) => d.kind === "provider.error" && d.settlesTurn === true,
   );
   const steer = await harness.request((nextId += 1), "turn/steer", {
     threadId,
@@ -349,7 +349,7 @@ it("a steer consumed by the run is reported accepted and named in the reply", as
         (d) =>
           d.kind === "item.textDelta" &&
           String(d.text).includes(
-            `Steered: take the left path\n[Attached file: ${filePath}]`,
+            `Steered: take the left path\n[Attached file. It is on disk at ${filePath}. Use the Read tool to view it.]`,
           ),
       ),
   ).toBe(true);
@@ -498,4 +498,104 @@ it("reports a bash call's cwd as the thread's working directory, never an empty 
     cwd: harness.workspaceDir,
   });
   expect(JSON.stringify(harness.deltasOf(threadId))).not.toContain('"cwd":""');
+}, 90_000);
+
+it("reopens a crashed child's saved session on the next valid turn, including after a failed recovery", async () => {
+  const threadId = "thr_recover_child";
+  await harness.startThread(threadId);
+  const sessionFile = join(
+    harness.sessionDir,
+    `${providerThreadIdFor(threadId)}.jsonl`,
+  );
+  const saved = readFileSync(sessionFile, "utf8");
+  turnStart(threadId, "/die", "creq_ab23456789");
+  await harness.waitForDelta(
+    threadId,
+    (d) => d.kind === "provider.error" && d.settlesTurn === true,
+  );
+  const failedDeltas = harness.deltasOf(threadId).length;
+  const params = {
+    threadId,
+    providerThreadId: providerThreadIdFor(threadId),
+    clientRequestId: "creq_cd23456789",
+    input: [{ type: "text", text: "continue", mentions: [] }],
+    options: FULL_PERMISSION_OPTIONS,
+  };
+  const invalid = await harness.request((nextId += 1), "turn/start", {
+    ...params,
+    input: [{ type: "text", text: "", mentions: [] }],
+  });
+  expect(invalid.error).toMatchObject({ message: "Missing input text" });
+  expect(harness.readProcessLog().spawned).toHaveLength(1);
+  vi.stubEnv(PI_BRIDGE_COMMAND_ENV, join(harness.workspaceDir, "missing-pi"));
+  const failed = await harness.request((nextId += 1), "turn/start", params);
+  expect(failed.error).toMatchObject({
+    message: expect.stringContaining("ENOENT"),
+  });
+  expect(readFileSync(sessionFile, "utf8")).toBe(saved);
+  vi.stubEnv(PI_BRIDGE_COMMAND_ENV, process.execPath);
+  const recovered = await harness.request((nextId += 1), "turn/start", {
+    ...params,
+    clientRequestId: "creq_ef23456789",
+  });
+  expect(recovered.result).toEqual({ threadId });
+  await harness.waitForTurnBoundary(threadId, failedDeltas);
+  expect(harness.readProcessLog().spawned).toHaveLength(2);
+  expect(readFileSync(sessionFile, "utf8")).toBe(saved);
+  const recoveredDeltas = harness.deltasOf(threadId).slice(failedDeltas);
+  expect(
+    recoveredDeltas.filter((d) => d.kind === "input.accepted"),
+  ).toHaveLength(1);
+  expect(
+    recoveredDeltas.some(
+      (d) =>
+        d.kind === "item.textDelta" &&
+        typeof d.text === "string" &&
+        d.text.includes("continue"),
+    ),
+  ).toBe(true);
+  expect(
+    harness.messages.some(
+      (m) =>
+        m.method === "session/replaced" &&
+        JSON.stringify(m.params).includes('"contextLost":false'),
+    ),
+  ).toBe(true);
+}, 90_000);
+
+it("does not resurrect a crashed session when stopped during recovery", async () => {
+  const threadId = "thr_stop_recovery";
+  await harness.startThread(threadId);
+  turnStart(threadId, "/die", "creq_ab23456789");
+  await harness.waitForDelta(
+    threadId,
+    (d) => d.kind === "provider.error" && d.settlesTurn === true,
+  );
+  vi.stubEnv("FAKE_PI_START_DELAY_MS", "500");
+  const params = {
+    threadId,
+    providerThreadId: providerThreadIdFor(threadId),
+    clientRequestId: "creq_cd23456789",
+    input: [{ type: "text", text: "continue", mentions: [] }],
+    options: FULL_PERMISSION_OPTIONS,
+  };
+  const continuing = harness.request((nextId += 1), "turn/start", params);
+  await harness.waitFor(
+    () => harness.readProcessLog().spawned.length === 2,
+    "replacement child",
+  );
+  const stopped = await harness.request((nextId += 1), "thread/stop", {
+    threadId,
+    providerThreadId: providerThreadIdFor(threadId),
+    intent: "interrupt",
+    activeTurnId: null,
+  });
+  expect(stopped.result).toMatchObject({ ok: true });
+  expect((await continuing).error).toMatchObject({
+    message: expect.stringContaining("stopped"),
+  });
+  expect(
+    (await harness.request((nextId += 1), "turn/start", params)).error,
+  ).toMatchObject({ message: "No active pi session" });
+  expect(harness.readProcessLog().spawned).toHaveLength(2);
 }, 90_000);

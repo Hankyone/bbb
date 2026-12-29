@@ -94,6 +94,7 @@ const GUARDED_RULES: ReadonlySet<QueryPlanRule> = new Set([
 ]);
 const PASS_THROUGH_FILES: ReadonlySet<string> = new Set([
   "packages/db/src/connection.ts",
+  "packages/db/src/data/sqlite-variable-batches.ts",
   "packages/db/src/query-plan-audit.ts",
   "packages/db/src/query-plan-guard.ts",
   "packages/db/src/query-plan-test-guard.ts",

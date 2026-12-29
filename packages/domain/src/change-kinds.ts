@@ -7,6 +7,7 @@ import {
 import type { ThreadEventType } from "./provider-event.js";
 import {
   threadActivityStateSchema,
+  threadExecutionStateSchema,
   threadRuntimeStateSchema,
   threadStatusSchema,
 } from "./thread.js";
@@ -133,6 +134,9 @@ export const realtimeSubscriptionTargetSchema = z.discriminatedUnion("kind", [
   pluginReadSubscriptionTargetSchema,
   z.object({ kind: z.literal("plugin"), pluginId: z.string().min(1) }).strict(),
   z
+    .object({ kind: z.literal("thread-input"), threadId: z.string().min(1) })
+    .strict(),
+  z
     .object({
       kind: z.literal("thread-detail"),
       threadId: z.string().min(1),
@@ -255,6 +259,8 @@ export function realtimeSubscriptionTargetKey(
   target: RealtimeSubscriptionTarget,
 ): string {
   switch (target.kind) {
+    case "thread-input":
+      return `thread-input:${target.threadId}`;
     case "thread-detail":
       return `thread-detail:${target.threadId}`;
     case "thread-timeline":
@@ -306,6 +312,7 @@ export const threadChangeMetadataSchema = z
     hasPendingInteraction: z.boolean().optional(),
     projectId: z.string().optional(),
     statusChange: threadStatusChangeMetadataSchema.optional(),
+    execution: threadExecutionStateSchema.nullable().optional(),
   })
   .strict();
 export type ThreadChangeMetadata = z.infer<typeof threadChangeMetadataSchema>;
@@ -406,6 +413,10 @@ const threadChangeMetadataLenientSchema = z.object({
   hasPendingInteraction: z.boolean().optional(),
   projectId: z.string().optional(),
   statusChange: threadStatusChangeMetadataSchema.optional().catch(undefined),
+  execution: threadExecutionStateSchema
+    .nullable()
+    .optional()
+    .catch(undefined),
 });
 
 const threadChangedMessageLenientSchema = z.object({

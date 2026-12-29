@@ -237,6 +237,7 @@ type ExpectedRealtimeKey = "subscribe";
 
 type ExpectedEnvironmentsKey =
   | "experimental_cleanup"
+  | "experimental_push"
   | "experimental_create"
   | "experimental_repos"
   | "archiveThreads"
@@ -284,6 +285,7 @@ type ExpectedHostsKey =
   | "retryUpdate"
   | "experimental_suspend"
   | "experimental_reconcile"
+  | "experimental_startFixThread"
   | "update";
 
 type ExpectedPluginsKey =
@@ -347,6 +349,7 @@ type ExpectedProjectsKey =
   | "fileContent"
   | "files"
   | "get"
+  | "hostRankings"
   | "list"
   | "newThreadExecution"
   | "paths"
@@ -385,6 +388,9 @@ type ExpectedSystemKey =
   | "config"
   | "executionOptions"
   | "installCliSkills"
+  | "installPrivateBuild"
+  | "privateBuild"
+  | "experimental_privateBuildUpdateDraft"
   | "experimental_cancelScheduledAppUpdate"
   | "experimental_setAppUpdateAuto"
   | "experimental_cliCommand"
@@ -411,9 +417,11 @@ type ExpectedThemeKey = "catalog" | "get" | "resolve" | "set";
 type ExpectedThreadSectionsKey = "create" | "delete" | "list" | "update";
 
 type ExpectedThreadsKey =
+  | "inputAvailability"
   | "experimental_listAncestors"
   | "experimental_listDescendants"
   | "experimental_listCascade"
+  | "experimental_moveToProject"
   | "experimental_listPluginMetadata"
   | "experimental_headState"
   | "experimental_backgroundTasks"
@@ -456,6 +464,7 @@ type ExpectedThreadsKey =
   | "resolveMentions"
   | "sidebarPage"
   | "restoreEnvironment"
+  | "retitle"
   | "retry"
   | "search"
   | "send"
@@ -470,7 +479,9 @@ type ExpectedThreadsKey =
   | "unarchive"
   | "unpin"
   | "update"
-  | "wait";
+  | "wait"
+  | "experimental_release"
+  | "experimental_backgroundCommands";
 
 type ExpectedThreadEventsKey = "list" | "wait";
 /**
@@ -505,7 +516,8 @@ type ExpectedTerminalsKey =
   | "output"
   | "rename"
   | "restart"
-  | "resize";
+  | "resize"
+  | "usage";
 
 describe("SDK public type entrypoints", () => {
   it("export the same transport-independent DTO surface", () => {

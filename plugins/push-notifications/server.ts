@@ -614,9 +614,12 @@ export function createPushNotificationsApply(
     ctx.on("threads/parentChanged", ({ thread }) =>
       preferences.publishSubtree(thread.id),
     );
-    ctx.on("threads/unarchived", ({ thread }) =>
-      preferences.publishSubtree(thread.id),
-    );
+    ctx.on("threads/archived", () => sender.onUnreadCountChanged());
+    ctx.on("threads/deleted", () => sender.onUnreadCountChanged());
+    ctx.on("threads/unarchived", ({ thread }) => {
+      sender.onUnreadCountChanged();
+      return preferences.publishSubtree(thread.id);
+    });
     ctx.background.schedule("expo-receipts", "*/5 * * * *", (run) =>
       sender.checkExpoReceipts(run.signal),
     );

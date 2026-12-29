@@ -1,0 +1,32 @@
+{
+  "name": "@bb/direct-link",
+  "version": "0.0.1",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --config vitest.config.ts"
+  },
+  "dependencies": {
+    "@bb/server-contract": "workspace:*",
+    "@bb/tunnel-client": "workspace:*",
+    "@bb/tunnel-contract": "workspace:*",
+    "node-datachannel": "0.33.4",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@bb/tsconfig": "workspace:*",
+    "@types/node": "^22.0.0",
+    "@types/ws": "^8.18.1",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-7": "npm:typescript@^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

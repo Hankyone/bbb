@@ -15,9 +15,19 @@ import { codexExtensionKinds } from "./src/extension-kinds.js";
 import { CODEX_NATIVE_ROOTS_DECLARATION } from "./src/native-roots.js";
 import { UsageSource } from "./src/usage-contract.js";
 import { createUsageSource } from "./src/usage-source.js";
+import { CodexSessions } from "./src/session-availability-contract.js";
 
 export default definePlugin({
-  inject: [CodexAi, Hosts, Interactions, Providers, Storage, System, Threads],
+  inject: [
+    CodexAi,
+    CodexSessions,
+    Hosts,
+    Interactions,
+    Providers,
+    Storage,
+    System,
+    Threads,
+  ],
   optional: [AiServices],
   provides: [UsageSource],
   settings: {
@@ -48,6 +58,18 @@ export default definePlugin({
     ctx.providers.register({
       id: "codex",
       displayName: "Codex",
+      async getThreadInputAvailability({ providerThreadId, hostId }) {
+        const ownership = await ctx.providerCodexSessions.ownership(hostId, {
+          providerThreadId,
+        });
+        return ownership.externallyOwned
+          ? {
+              status: "locked",
+              message:
+                "This session is open in another app. Close it there to continue here.",
+            }
+          : { status: "available" };
+      },
       icon: "./icons/codex.svg",
       strings: {
         signInHint: "Run `codex` on the machine to sign in.",

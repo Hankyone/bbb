@@ -18,6 +18,17 @@ import { parseSharePort } from "./shares.js";
 import type { ConnectTunnel } from "./tunnel.js";
 import type { ConnectStatus, ShareListing } from "./types.js";
 
+export interface DirectLinkListing {
+  label: string;
+  auth: "session" | "machine";
+  state: "connecting" | "open";
+  path: "local-network" | "internet" | null;
+  remoteAddress: string | null;
+  openedAt: number | null;
+  bytesReceived: number;
+  bytesSent: number;
+}
+
 const DESCRIPTION = [
   "Remote access via getbb.app — this bb becomes reachable at https://<handle>.getbb.app.",
   "Share HTTP ports from any enrolled host (owner session only).",
@@ -87,6 +98,28 @@ function formatStatus(status: ConnectStatus): string {
   return lines.join("\n");
 }
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatDirectLinks(links: DirectLinkListing[], now: number): string {
+  if (links.length === 0) {
+    return "No direct links. Devices are using the getbb.app relay.";
+  }
+  return links
+    .map((link) => {
+      if (link.state !== "open" || link.openedAt === null) {
+        return `${link.label}  connecting`;
+      }
+      const path = link.path === "local-network" ? "local network" : "internet";
+      const minutes = Math.max(0, Math.round((now - link.openedAt) / 60_000));
+      return `${link.label}  direct over ${path} (${link.remoteAddress ?? "unknown address"})  open ${minutes} min  in ${formatBytes(link.bytesReceived)} / out ${formatBytes(link.bytesSent)}`;
+    })
+    .join("\n");
+}
+
 function asJson(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
@@ -154,6 +187,7 @@ export function registerConnectCli(args: {
   hosted: HostedConnectApi;
   hostResolver: ShareHostResolver;
   remoteAccess: RemoteAccessSwitch;
+  listDirectLinks: () => Promise<DirectLinkListing[]>;
 }): void {
   const { cli, tunnel, account, hosted, hostResolver, remoteAccess } = args;
   cli.register(
@@ -236,6 +270,22 @@ export function registerConnectCli(args: {
               stdout: input.options.json
                 ? asJson(status)
                 : `${formatStatus(status)}\n`,
+            };
+          },
+        }),
+        links: cliCommand({
+          summary:
+            "Show devices connected directly instead of through the relay",
+          description:
+            "Devices that reach this bb through getbb.app open a direct peer-to-peer link when their network allows it, and use the relay otherwise. Lists the open links, whether each runs over the local network or the internet, and how much traffic it carried.",
+          options: { json: JSON_OPTION },
+          run: async (input) => {
+            const links = await args.listDirectLinks();
+            return {
+              exitCode: 0,
+              stdout: input.options.json
+                ? asJson({ links })
+                : `${formatDirectLinks(links, Date.now())}\n`,
             };
           },
         }),

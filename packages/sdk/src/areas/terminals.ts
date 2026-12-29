@@ -7,6 +7,7 @@ import type {
   TerminalOutputResponse,
   TerminalResizeRequest,
   TerminalSession,
+  TerminalUsageResponse,
   UpdateTerminalRequest,
 } from "@bb/server-contract";
 import { signalRequestArgs, type CreateSdkAreaArgs } from "./common.js";
@@ -58,7 +59,16 @@ export interface TerminalHostPathCreateScope {
   threadId?: never;
 }
 
+export interface TerminalActiveListScope {
+  cwd?: never;
+  environmentId?: never;
+  hostId?: never;
+  kind: "active";
+  threadId?: never;
+}
+
 export type TerminalListScope =
+  | TerminalActiveListScope
   | TerminalThreadScope
   | TerminalEnvironmentScope
   | TerminalHostPathListScope;
@@ -117,6 +127,8 @@ export interface TerminalOutputArgs extends TerminalTargetArgs {
 export type TerminalRestartArgs = TerminalTargetArgs;
 
 export type TerminalListResult = TerminalListResponse;
+export type TerminalUsageArgs = TerminalListArgs;
+export type TerminalUsageResult = TerminalUsageResponse;
 export type TerminalCreateResult = TerminalSession;
 export type TerminalGetResult = TerminalSession;
 export type TerminalRenameResult = TerminalSession;
@@ -136,6 +148,7 @@ export interface TerminalsArea {
   rename(args: TerminalRenameArgs): Promise<TerminalRenameResult>;
   restart(args: TerminalRestartArgs): Promise<TerminalRestartResult>;
   resize(args: TerminalResizeArgs): Promise<TerminalResizeResult>;
+  usage(args: TerminalUsageArgs): Promise<TerminalUsageResult>;
 }
 
 function assertUnambiguousScope(
@@ -143,6 +156,18 @@ function assertUnambiguousScope(
   threadEnvironment: "allowed" | "refused",
 ): void {
   switch (scope.kind) {
+    case "active":
+      if (
+        "threadId" in scope ||
+        "environmentId" in scope ||
+        "hostId" in scope ||
+        "cwd" in scope
+      ) {
+        throw new Error(
+          "Active terminal scope cannot include thread, environment, or host selectors.",
+        );
+      }
+      return;
     case "thread":
       if (
         "hostId" in scope ||
@@ -175,6 +200,8 @@ function assertUnambiguousScope(
 function terminalListQuery(scope: TerminalListScope): TerminalListQuery {
   assertUnambiguousScope(scope, "refused");
   switch (scope.kind) {
+    case "active":
+      return { active: "true" };
     case "thread":
       return { threadId: scope.threadId };
     case "environment":
@@ -270,6 +297,16 @@ export function createTerminalsArea(args: CreateSdkAreaArgs): TerminalsArea {
     async list(input) {
       return transport.readJson(
         transport.api.v1.terminals.$get(
+          {
+            query: terminalListQuery(input.scope),
+          },
+          ...signalRequestArgs(input.signal),
+        ),
+      );
+    },
+    async usage(input) {
+      return transport.readJson(
+        transport.api.v1.terminals.usage.$get(
           {
             query: terminalListQuery(input.scope),
           },

@@ -1088,6 +1088,132 @@ describe("editThreadMessage", () => {
     });
   });
 
+  it("edits a message the provider received only through a retry", async () => {
+    await withTestHarness(async (harness) => {
+      const { environment, thread } = seedEditableThread(harness);
+      const originalRequestId = encodeClientTurnRequestIdNumber({ value: 12 });
+      const retryRequestId = encodeClientTurnRequestIdNumber({ value: 14 });
+      const requestData = {
+        direction: "outbound" as const,
+        target: { kind: "new-turn" as const },
+        execution: {
+          model: "gpt-5",
+          serviceTier: "default",
+          reasoningLevel: "medium" as const,
+          permissionMode: "full",
+          source: "client/turn/requested",
+        },
+        senderThreadId: null,
+        request: { method: "turn/start", params: {} },
+        source: "tell",
+      };
+      seedStoredEvent(harness.deps, {
+        threadId: thread.id,
+        providerThreadId: "provider-original",
+        sequence: 12,
+        type: "client/turn/requested",
+        scope: threadScope(),
+        data: {
+          ...requestData,
+          requestId: originalRequestId,
+          initiator: "user",
+          input: [{ type: "text", text: "Undelivered", mentions: [] }],
+        },
+      });
+      seedStoredEvent(harness.deps, {
+        threadId: thread.id,
+        providerThreadId: "provider-original",
+        sequence: 13,
+        type: "client/turn/rejected",
+        scope: threadScope(),
+        data: {
+          requestId: originalRequestId,
+          reason: "turn_start_unconfirmed",
+          message: "The agent did not start a turn for this message",
+        },
+      });
+      seedStoredEvent(harness.deps, {
+        threadId: thread.id,
+        providerThreadId: "provider-original",
+        sequence: 14,
+        type: "client/turn/requested",
+        scope: threadScope(),
+        data: {
+          ...requestData,
+          requestId: retryRequestId,
+          retryOfRequestId: originalRequestId,
+          retryAttempt: 2,
+          initiator: "system",
+          input: [
+            {
+              type: "text",
+              text: "Undelivered",
+              mentions: [],
+              visibility: "agent-only",
+            },
+          ],
+        },
+      });
+      seedStoredEvent(harness.deps, {
+        threadId: thread.id,
+        providerThreadId: "provider-original",
+        sequence: 15,
+        type: "turn/started",
+        scope: turnScope("turn-retried"),
+        data: { providerThreadId: "provider-original" },
+      });
+      seedStoredEvent(harness.deps, {
+        threadId: thread.id,
+        providerThreadId: "provider-original",
+        sequence: 16,
+        type: "turn/input/accepted",
+        scope: turnScope("turn-retried"),
+        data: {
+          providerThreadId: "provider-original",
+          clientRequestId: retryRequestId,
+        },
+      });
+      seedStoredEvent(harness.deps, {
+        threadId: thread.id,
+        providerThreadId: "provider-original",
+        sequence: 17,
+        type: "turn/completed",
+        scope: turnScope("turn-retried"),
+        data: {
+          providerThreadId: "provider-original",
+          status: "completed",
+          providerCheckpointId: "checkpoint-retried",
+        },
+      });
+
+      const editPromise = editThreadMessage(harness.deps, {
+        senderUserId: null,
+        environment,
+        thread,
+        payload: {
+          operationId: "edit-op-retried",
+          expectedRequestSequence: 12,
+          input: [{ type: "text", text: "Replacement", mentions: [] }],
+        },
+      });
+      const rewind = await waitForQueuedCommand(
+        harness,
+        (queued) => queued.command.type === "thread.rewind.prepare",
+      );
+      expect(rewind.command).toMatchObject({
+        retainThroughProviderCheckpoint: "checkpoint-last",
+      });
+      await reportQueuedCommandSuccess(harness, rewind, {
+        providerThreadId: "provider-staged-retried-edit",
+      });
+
+      await expect(editPromise).resolves.toMatchObject({
+        ok: true,
+        operationId: "edit-op-retried",
+      });
+    });
+  });
+
   it("edits an idle selected turn without a completion event", async () => {
     await withTestHarness(async (harness) => {
       const { environment, thread } = seedEditableThread(harness);
@@ -1351,6 +1477,7 @@ describe("editThreadMessage", () => {
             input: [{ type: "text", text: "Replacement", mentions: [] }],
           },
         });
+        editing.catch((error) => console.log("EDIT-DEBUG", error));
         const stop = await waitForQueuedCommand(
           harness,
           (queued) => queued.command.type === "thread.stop",
@@ -1520,6 +1647,7 @@ describe("editThreadMessage", () => {
         threadId: thread.id,
       });
       const retry = createQueuedThreadMessage(harness.db, harness.deps.hub, {
+        background: false,
         senderUserId: null,
         threadId: thread.id,
         content: [{ type: "text", text: "Original message", mentions: [] }],

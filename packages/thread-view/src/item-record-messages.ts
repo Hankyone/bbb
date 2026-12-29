@@ -1,4 +1,5 @@
 import {
+  isSilentReply,
   jsonValueSchema,
   type ActiveThinking,
   type JsonObject,
@@ -152,7 +153,12 @@ function assistantRecordMessage(
       : settled
         ? record.text
         : visibleStreamingText(record.text);
-  if (!record.textStart || !record.textEnd || text.trim().length === 0)
+  if (
+    !record.textStart ||
+    !record.textEnd ||
+    text.trim().length === 0 ||
+    isSilentReply(text)
+  )
     return null;
   return {
     kind: "assistant-text",
@@ -164,6 +170,9 @@ function assistantRecordMessage(
     ),
     text,
     status: settled ? "completed" : "streaming",
+    ...(record.finished && item?.type === "agentMessage" && item.phase
+      ? { phase: item.phase }
+      : {}),
   };
 }
 
@@ -581,6 +590,7 @@ function itemRecordMessages(
           usage: item.usage ?? null,
           summary: item.summary ?? null,
           error: item.error ?? null,
+          outputFile: item.outputFile ?? null,
           script: item.script ?? null,
           completedAt: record.completion?.createdAt ?? null,
         },

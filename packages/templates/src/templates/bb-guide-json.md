@@ -115,6 +115,9 @@ the most-parsed commands ends with the same shape.
   bb terminal list --thread <id> --json
     {sessions: [{id, title, status, exitCode, closeReason, cols, rows}]}    (wrapped in .sessions)
 
+  bb terminal usage --active --json
+    {terminals: [{terminalId, memoryBytes, processCount}]}    (running terminals whose machine answered)
+
   bb terminal output <terminalId> --json
     {chunks: [{seq, dataBase64}], nextSeq, truncated, status, exitCode, closeReason}    (chunk data is base64; status is "exited" once the command has finished)
 

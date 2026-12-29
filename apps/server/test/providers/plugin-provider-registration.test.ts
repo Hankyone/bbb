@@ -55,6 +55,7 @@ describe("buildPluginProviderRegistration", () => {
       capabilities: {
         supportsThreadArchive: true,
         supportsThreadRename: true,
+        supportsCommandBackground: false,
         supportsServiceTier: true,
         supportsNativeUserQuestion: true,
         supportsFork: true,

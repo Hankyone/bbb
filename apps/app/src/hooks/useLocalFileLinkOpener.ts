@@ -3,6 +3,7 @@ import type { Environment } from "@bb/domain";
 import { getFilePreviewLineRangeStart } from "@bb/client-core";
 import { appToast } from "@/components/ui/app-toast";
 import type { ThreadTimelineLocalFileLink } from "@/components/thread/timeline";
+import { useHosts } from "@/hooks/queries/host-queries";
 import { useSystemConfig } from "@/hooks/queries/system-queries";
 import { useThreadStorageLocation } from "@/hooks/queries/thread-panel-queries";
 import { useLiveFileOpenTargets } from "@/hooks/useLiveFileOpenTargets";
@@ -20,12 +21,14 @@ interface UseLocalFileLinkOpenerArgs extends Pick<
 > {
   canOpenInEditor: boolean;
   openFilePreview: (intent: AppFilePreviewIntent) => boolean;
+  openThread?: (threadId: string) => void;
 }
 
 export function useLocalFileLinkOpener({
   canOpenInEditor,
   hostId,
   openFilePreview,
+  openThread,
   threadStorage,
   workspace,
 }: UseLocalFileLinkOpenerArgs) {
@@ -33,6 +36,7 @@ export function useLocalFileLinkOpener({
     canOpenInEditor && hostId !== null ? { kind: "host", hostId } : null,
   );
   const { fileOpenTargets, openPathInFileTarget } = openTargets;
+  const hosts = useHosts({ enabled: hostId !== null }).data;
   const workspaceEnvironmentId = workspace?.environmentId ?? null;
   const workspaceRef = workspace?.experimental_ref;
   const workspaceRootPath = workspace?.rootPath ?? null;
@@ -46,6 +50,7 @@ export function useLocalFileLinkOpener({
       const resolution = resolveThreadLocalFileLink({
         fileOpenTargetIds: fileOpenTargets.map((target) => target.id),
         hostId,
+        hosts: hosts ?? [],
         link,
         threadStorage:
           storageThreadId === null || storageRootPath === null
@@ -65,6 +70,10 @@ export function useLocalFileLinkOpener({
       switch (resolution.kind) {
         case "app-route":
           return false;
+        case "open-thread":
+          if (openThread === undefined) return false;
+          openThread(resolution.threadId);
+          return true;
         case "error":
           appToast.error("Failed to open file locally", {
             description: resolution.description,
@@ -88,8 +97,10 @@ export function useLocalFileLinkOpener({
     [
       fileOpenTargets,
       hostId,
+      hosts,
       openFilePreview,
       openPathInFileTarget,
+      openThread,
       storageRootPath,
       storageThreadId,
       workspaceEnvironmentId,
@@ -104,11 +115,13 @@ export function useThreadFileLinkOpener({
   environment,
   isHostless = false,
   openFilePreview,
+  openThread,
   threadId,
 }: {
   environment: Environment | null | undefined;
   isHostless?: boolean;
   openFilePreview: (intent: AppFilePreviewIntent) => boolean;
+  openThread?: (threadId: string) => void;
   threadId: string | undefined;
 }) {
   const threadStorageRootPath =
@@ -124,6 +137,7 @@ export function useThreadFileLinkOpener({
       environment.status !== "destroyed",
     hostId: environment?.hostId ?? (isHostless ? serverHostId : null),
     openFilePreview,
+    ...(openThread === undefined ? {} : { openThread }),
     threadStorage:
       threadId === undefined || threadStorageRootPath === null
         ? null

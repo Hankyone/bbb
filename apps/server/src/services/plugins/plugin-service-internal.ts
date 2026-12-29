@@ -1,6 +1,7 @@
 import type { PromptHistory } from "../prompt-history.js";
 import type { EnvironmentRemoval, DynamicToolNamespace } from "@bb/domain";
 import type { MachineEnrollmentService } from "../machines/machine-services.js";
+import type { CheckoutStateRegistry } from "../projects/project-host-ranking.js";
 import type { AiServices } from "../ai/ai-services.js";
 import type { AgentSkills } from "../skills/agent-skills.js";
 import type { SkillRegistry } from "../skills/skill-registry.js";
@@ -80,6 +81,10 @@ export interface PluginServiceDeps {
     | "validateSharedPortDeclaration"
     | "replaceDeclarationsForOwner"
     | "clearDeclarationsForOwner"
+  >;
+  checkoutStates?: Pick<
+    CheckoutStateRegistry,
+    "replaceForOwner" | "clearOwner"
   >;
   ensureSharedPortTunnel?: (
     hostId: string,

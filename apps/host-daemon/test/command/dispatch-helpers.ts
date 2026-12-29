@@ -165,6 +165,9 @@ export function createFakeWorkspace(pathname: string) {
         commitSubject: options.message,
       };
     },
+    async push() {
+      return { upstreamRef: "origin/main" };
+    },
   };
 
   return { workspace, state };
@@ -295,6 +298,9 @@ export function createFakeRuntime() {
     },
     async clearThreadGoal() {
       return { cleared: true };
+    },
+    async backgroundThreadCommands() {
+      return { backgrounded: 0 };
     },
     async stopBackgroundTask() {
       return { stopped: true };

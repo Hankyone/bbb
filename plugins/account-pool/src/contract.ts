@@ -18,6 +18,7 @@ import {
   loginCompleteInputSchema,
   loginStartSchema,
   loginTargetSchema,
+  preferredAccountInputSchema,
   routedThreadStatusListSchema,
   statusSchema,
   tokenRotateInputSchema,
@@ -121,6 +122,11 @@ export const AccountPool = defineService("account-pool", {
     input: tokenRotateInputSchema,
     output: hubTokenSummarySchema,
     alias: "token.rotate",
+  }),
+  setPreferredAccount: method({
+    input: preferredAccountInputSchema,
+    output: preferredAccountInputSchema,
+    alias: "preferredAccount.set",
   }),
   setBypass: method({
     input: bypassInputSchema,

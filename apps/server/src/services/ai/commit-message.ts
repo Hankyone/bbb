@@ -38,6 +38,7 @@ export async function generateCommitMessage(
     task: "commit-message",
     label: "Commit message generation",
     prompt: buildCommitMessagePrompt(args),
+    quality: "fast",
   });
   return outcome.ok ? sanitizeGeneratedCommitMessage(outcome.text) : null;
 }

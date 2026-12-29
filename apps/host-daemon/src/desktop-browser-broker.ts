@@ -4,8 +4,8 @@ import {
   randomUUID,
   timingSafeEqual,
 } from "node:crypto";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { createServer, type IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 import {
@@ -22,6 +22,11 @@ import {
   type DesktopBrowserInstance,
   type DesktopBrowserResult,
 } from "@bb/host-daemon-contract";
+import { renameIntoPlace } from "@bb/process-utils";
+import {
+  LocalFileGrants,
+  type LocalFileGrantRequest,
+} from "./local-file-grants.js";
 
 interface Peer {
   socket: WebSocket;
@@ -38,6 +43,7 @@ export interface DesktopBrowserBroker {
   descriptor: DesktopBrowserBrokerDescriptor;
   setConnected(connected: boolean): void;
   prove(challenge: string): { proof: string };
+  grantLocalFile(request: LocalFileGrantRequest): string;
   request<C extends DesktopBrowserCommand>(
     command: C,
   ): Promise<DesktopBrowserResult<C["type"]>>;
@@ -58,8 +64,24 @@ export async function startDesktopBrowserBroker(options: {
   const peers = new Set<Peer>();
   const pending = new Map<string, Pending>();
   const timeoutMs = options.requestTimeoutMs ?? 15_000;
-  const server = createServer((_request, response) => {
-    response.writeHead(404).end();
+  const localFiles = new LocalFileGrants();
+  const authorized = (request: IncomingMessage): boolean => {
+    const expected = Buffer.from(`Bearer ${token}`);
+    const actual = Buffer.from(request.headers.authorization ?? "");
+    return (
+      connected &&
+      !closed &&
+      request.headers.origin === undefined &&
+      actual.length === expected.length &&
+      timingSafeEqual(actual, expected)
+    );
+  };
+  const server = createServer((request, response) => {
+    if (!authorized(request)) {
+      response.writeHead(404).end();
+      return;
+    }
+    void localFiles.serve(request, response).catch(() => response.destroy());
   });
   const websocketServer = new WebSocketServer({
     noServer: true,
@@ -92,17 +114,10 @@ export async function startDesktopBrowserBroker(options: {
   }
 
   server.on("upgrade", (request, socket, head) => {
-    const authorization = request.headers.authorization;
-    const expected = Buffer.from(`Bearer ${token}`);
-    const actual = Buffer.from(authorization ?? "");
     if (
-      !connected ||
-      closed ||
+      !authorized(request) ||
       peers.size >= 100 ||
-      request.url !== "/desktop-browser" ||
-      request.headers.origin ||
-      actual.length !== expected.length ||
-      !timingSafeEqual(actual, expected)
+      request.url !== "/desktop-browser"
     ) {
       socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       return;
@@ -265,7 +280,7 @@ export async function startDesktopBrowserBroker(options: {
       mode: 0o600,
       flag: "wx",
     });
-    await rename(temporaryPath, descriptorPath);
+    await renameIntoPlace(temporaryPath, descriptorPath);
   } catch (error) {
     await rm(temporaryPath, { force: true });
     websocketServer.close();
@@ -329,14 +344,23 @@ export async function startDesktopBrowserBroker(options: {
           .digest("hex"),
       };
     },
+    grantLocalFile(grant) {
+      if (!connected || closed || peers.size === 0)
+        throw new Error("No desktop app is connected on this machine");
+      return localFiles.issue(grant);
+    },
     setConnected(value) {
       connected = value;
-      if (!value) for (const peer of peers) disconnect(peer);
+      if (value) return;
+      localFiles.revokeAll();
+      for (const peer of peers) disconnect(peer);
     },
     async close() {
       if (closed) return;
       closed = true;
       connected = false;
+      localFiles.revokeAll();
+      server.closeAllConnections();
       for (const peer of peers) disconnect(peer);
       await rm(descriptorPath, { force: true });
       await new Promise<void>((resolve) =>

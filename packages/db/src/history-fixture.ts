@@ -944,6 +944,7 @@ export function buildHistoryFixture(
     { behavior: "immediate" },
   );
   const execution = {
+    background: false,
     model: "gpt-5",
     reasoningLevel: "medium",
     permissionMode: "full" as const,

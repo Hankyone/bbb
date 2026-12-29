@@ -20,8 +20,37 @@ export const MAX_ENTRY_BYTES = 256 * 1024;
 export type Row = typeof entries.$inferSelect;
 export type Position = Pick<Row, "createdAt" | "sequence" | "id">;
 
+const IN_EVENT = "";
+const requestData = sql.raw(`CASE
+    WHEN substr(request.data, 1, 10) = '{"$packed"' THEN (
+      SELECT bb_unpack_event_data(payload, (SELECT content FROM event_payload_dictionaries WHERE id = dictionary_id))
+      FROM event_payloads WHERE event_id = request.id
+    )
+    ELSE request.data
+  END`);
+const isRequest = sql.raw(`request.thread_id = prompt_history_entries.thread_id
+    AND request.sequence = prompt_history_entries.request_sequence
+    AND request.type = 'client/turn/requested'`);
+const inputInEvent = sql<string>`(
+  SELECT json_group_array(json(part.value) ORDER BY part.key)
+  FROM events AS request, json_each(${requestData}, '$.input') AS part
+  WHERE ${isRequest} AND part.value ->> '$.visibility' IS NOT 'agent-only'
+)`;
+const storedInEvent = sql`${entries.input} = ${sql.raw(`'${IN_EVENT}'`)}`;
+const columns = {
+  ...getTableColumns(entries),
+  input: sql<string>`CASE WHEN ${storedInEvent} THEN ${inputInEvent} ELSE ${entries.input} END`,
+};
+
 function prepare(db: PluginDatabase) {
-  const short = sql`octet_length(${entries.input}) <= ${MAX_ENTRY_BYTES}`;
+  const short = sql`CASE
+    WHEN NOT (${storedInEvent}) THEN octet_length(${entries.input}) <= ${MAX_ENTRY_BYTES}
+    WHEN EXISTS (
+      SELECT 1 FROM events AS request
+      WHERE ${isRequest} AND octet_length(${requestData}) <= ${MAX_ENTRY_BYTES}
+    ) THEN 1
+    ELSE octet_length(${inputInEvent}) <= ${MAX_ENTRY_BYTES}
+  END`;
   const limit = sql.placeholder("limit");
   const newestFirst = [
     desc(entries.createdAt),
@@ -30,7 +59,7 @@ function prepare(db: PluginDatabase) {
   ];
   const newest = (where?: SQL) =>
     db
-      .select()
+      .select(columns)
       .from(entries)
       .where(and(where, short))
       .orderBy(...newestFirst)
@@ -48,7 +77,7 @@ function prepare(db: PluginDatabase) {
       ),
     ),
     ofProject: db
-      .select(getTableColumns(entries))
+      .select(columns)
       .from(entries)
       .innerJoin(threads, eq(threads.id, entries.threadId))
       .where(
@@ -81,7 +110,13 @@ export class HistoryStore {
   }
 
   add(row: Row): void {
-    this.#db.insert(entries).values(row).run();
+    this.#db.transaction((tx) => {
+      tx.insert(entries).values(row).run();
+      tx.update(entries)
+        .set({ input: IN_EVENT })
+        .where(and(eq(entries.id, row.id), eq(entries.input, inputInEvent)))
+        .run();
+    });
   }
 
   remove(threadId: string, from: number, to: number): void {

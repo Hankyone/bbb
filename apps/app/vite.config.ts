@@ -4,6 +4,7 @@ import { defineConfig, type UserConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { bundleStats } from "./vite-bundle-stats.js";
+import { oneByteChunks } from "./vite-one-byte-chunks.js";
 import { splitPrefetch } from "./vite-split-prefetch.js";
 import { routeModulePreload } from "./vite-route-modulepreload.js";
 import { fontPreload } from "./vite-font-preload.js";
@@ -23,6 +24,7 @@ export const sharedViteConfig = {
     react(),
     cachedReactCompiler(),
     tailwindcss(),
+    oneByteChunks(),
     bundleStats(),
     fontPreload(),
     routeModulePreload("src/views/SplitWorkspaceRoute.tsx"),

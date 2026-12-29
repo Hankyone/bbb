@@ -37,6 +37,7 @@ async function makeTempHome(): Promise<string> {
   tempDirs.push(tempDir);
   vi.stubEnv("HOME", tempDir);
   vi.stubEnv("USERPROFILE", tempDir);
+  vi.stubEnv("CODEX_HOME", undefined);
   return tempDir;
 }
 
@@ -264,6 +265,7 @@ describe("Codex ChatGPT client", () => {
       {
         model: "gpt-5.6-luna",
         prompt: "Return a title",
+        reasoningEffort: "none",
         timeoutMs: 10000,
       },
       new AbortController().signal,
@@ -306,6 +308,7 @@ describe("Codex ChatGPT client", () => {
       {
         model: "gpt-5.6-luna",
         prompt: "Return a title",
+        reasoningEffort: "none",
         timeoutMs: 10000,
       },
       new AbortController().signal,
@@ -363,6 +366,7 @@ describe("Codex ChatGPT client", () => {
           {
             model: "gpt-5.6-luna",
             prompt: "Return a title",
+            reasoningEffort: "none",
             timeoutMs: 10_000,
           },
           new AbortController().signal,
@@ -390,6 +394,7 @@ describe("Codex ChatGPT client", () => {
           {
             model: "gpt-5.6-luna",
             prompt: "Return a title",
+            reasoningEffort: "none",
             timeoutMs: 10_000,
           },
           new AbortController().signal,
@@ -425,6 +430,7 @@ describe("Codex ChatGPT client", () => {
         {
           model: "gpt-5.6-luna",
           prompt: "Return a title",
+          reasoningEffort: "none",
           timeoutMs: 10_000,
         },
         new AbortController().signal,
@@ -459,6 +465,7 @@ describe("Codex ChatGPT client", () => {
         {
           model: "gpt-5.6-luna",
           prompt: "Return a title",
+          reasoningEffort: "none",
           timeoutMs: 10_000,
         },
         new AbortController().signal,
@@ -496,6 +503,7 @@ describe("Codex ChatGPT client", () => {
       {
         model: "gpt-5.4-mini",
         prompt: "Return a title",
+        reasoningEffort: "none",
         timeoutMs: 10000,
       },
       new AbortController().signal,
@@ -531,6 +539,7 @@ describe("Codex ChatGPT client", () => {
         {
           model: "gpt-5.4-mini",
           prompt: "Return a title",
+          reasoningEffort: "none",
           timeoutMs: 10000,
         },
         new AbortController().signal,
@@ -554,6 +563,7 @@ describe("Codex ChatGPT client", () => {
         {
           model: "gpt-5.4-mini",
           prompt: "Return a title",
+          reasoningEffort: "none",
           timeoutMs: 20,
         },
         new AbortController().signal,
@@ -577,6 +587,7 @@ describe("Codex ChatGPT client", () => {
       {
         model: "gpt-5.6-luna",
         prompt: "Return a title",
+        reasoningEffort: "none",
         timeoutMs: 10_000,
       },
       controller.signal,
@@ -612,6 +623,7 @@ describe("Codex ChatGPT client", () => {
       {
         model: "gpt-5.6-luna",
         prompt: "Return a title",
+        reasoningEffort: "none",
         timeoutMs: 10_000,
       },
       controller.signal,
@@ -647,6 +659,7 @@ describe("Codex ChatGPT client", () => {
         {
           model: "gpt-5.6-luna",
           prompt: "Return a title",
+          reasoningEffort: "none",
           timeoutMs: 60,
         },
         new AbortController().signal,
@@ -675,6 +688,7 @@ describe("Codex ChatGPT client", () => {
         {
           model: "gpt-5.4-mini",
           prompt: "Return a title",
+          reasoningEffort: "none",
           timeoutMs: 10000,
         },
         new AbortController().signal,

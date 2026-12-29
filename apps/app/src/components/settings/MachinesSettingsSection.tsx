@@ -1,9 +1,12 @@
 import { SettingsPage } from "@/components/settings/SettingsPage";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import type { Host, PermissionMode } from "@bb/domain";
+import {
+  HOST_PLATFORM_LABELS,
+  type Host,
+  type PermissionMode,
+} from "@bb/domain";
 import type { SystemMachineProvider } from "@bb/server-contract";
-import type { HostPlatform } from "@bb/host-daemon-contract";
 import { Button } from "@bb/shared-ui/button";
 import { Icon } from "@bb/shared-ui/icon";
 import { cn } from "@bb/shared-ui/lib/utils";
@@ -58,14 +61,6 @@ const PERMISSION_MODE_PRESENTATION: Record<
 > = Object.fromEntries(
   PERMISSION_MODE_OPTIONS.map((option) => [option.value, option]),
 ) as Record<PermissionMode, (typeof PERMISSION_MODE_OPTIONS)[number]>;
-
-const PLATFORM_LABELS: Record<HostPlatform, string | null> = {
-  darwin: "macOS",
-  linux: "Linux",
-  wsl: "WSL",
-  win32: "Windows",
-  unknown: null,
-};
 
 interface MachineRowProps {
   host: Host;
@@ -279,9 +274,9 @@ export function MachinesSettingsSection({
           showServerBadge={host.id === serverPrimaryHostId}
           platformLabel={
             host.id === localDaemonHostId && localDaemonPlatform !== null
-              ? PLATFORM_LABELS[localDaemonPlatform]
+              ? HOST_PLATFORM_LABELS[localDaemonPlatform]
               : host.id === serverPrimaryHostId && primaryHostPlatform !== null
-                ? PLATFORM_LABELS[primaryHostPlatform]
+                ? HOST_PLATFORM_LABELS[primaryHostPlatform]
                 : null
           }
           projectCount={projectCountByHostId.get(host.id) ?? 0}

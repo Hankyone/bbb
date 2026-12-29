@@ -55,6 +55,7 @@ import {
   useAutomation,
   type DetailRoute,
 } from "./automation-route.js";
+import { useFailingAutomations } from "./badge.js";
 
 type OverviewEntry = AutomationsOverviewResponse["automations"][number];
 
@@ -345,6 +346,8 @@ function useMutations() {
     resume: automations.resume,
     run: automations.run,
     delete: automations.delete,
+    dismiss: (route: DetailRoute, runId: string) =>
+      automations.dismiss({ ...route, runId }),
     update: (route: DetailRoute, agent: AgentExecutionUpdate) =>
       automations.update({ ...route, agent }),
   };
@@ -413,6 +416,11 @@ function OverviewView({
 }) {
   const composer = useService(Composer);
   const { entries, error, refetch } = useOverview();
+  const failing = useFailingAutomations();
+  const failedRunIds = useMemo(
+    () => new Map(failing.map(({ id, runId }) => [id, runId])),
+    [failing],
+  );
   const mutations = useMutations();
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -436,6 +444,17 @@ function OverviewView({
         toast.success("Run started");
       } catch (rpcError: unknown) {
         toast.error(`Failed to run automation: ${errorText(rpcError)}`);
+      }
+    },
+    [mutations],
+  );
+
+  const dismissFailure = useCallback(
+    async (route: DetailRoute, runId: string) => {
+      try {
+        await mutations.dismiss(route, runId);
+      } catch (rpcError: unknown) {
+        toast.error(`Failed to dismiss failure: ${errorText(rpcError)}`);
       }
     },
     [mutations],
@@ -481,11 +500,13 @@ function OverviewView({
     <>
       <AutomationOverviewView
         entries={entries}
+        failedRunIds={failedRunIds}
         error={error}
         onRetry={refetch}
         onOpenDetail={onOpenDetail}
         onEnabledChange={changeEnabled}
         onRunNow={runNow}
+        onDismissFailure={dismissFailure}
         onDelete={requestDelete}
         onCreateViaChat={createViaChat}
         activeMode={activeMode}
@@ -519,6 +540,9 @@ function DetailView({
   const { automation, error, refetch } = useAutomation(route);
   const [editingRequested, setEditingRequested] = useState(initialEditing);
   const overviewState = useOverview();
+  const failedRunId =
+    useFailingAutomations().find(({ id }) => id === route.automationId)
+      ?.runId ?? null;
   const runsState = useRuns(route);
   const mutations = useMutations();
   const [actionPending, setActionPending] = useState(false);
@@ -557,6 +581,19 @@ function DetailView({
             toast.error(
               `Failed to ${method} automation: ${errorText(rpcError)}`,
             ),
+        )
+        .finally(() => setActionPending(false));
+    },
+    [mutations, route],
+  );
+
+  const dismissFailure = useCallback(
+    (runId: string) => {
+      setActionPending(true);
+      mutations
+        .dismiss(route, runId)
+        .catch((rpcError: unknown) =>
+          toast.error(`Failed to dismiss failure: ${errorText(rpcError)}`),
         )
         .finally(() => setActionPending(false));
     },
@@ -688,6 +725,7 @@ function DetailView({
       automation={readableAutomation}
       projectLabel={projectLabel}
       runsState={runsState}
+      failedRunId={failedRunId}
       actionPending={actionPending}
       editing={requiresPrompt || editingRequested}
       onToggle={(checked) => runAction(checked ? "resume" : "pause")}
@@ -695,6 +733,7 @@ function DetailView({
       onCancelEdit={requiresPrompt ? onBack : () => setEditingRequested(false)}
       onUpdateAgent={updateAgent}
       onRunNow={() => runAction("run")}
+      onDismissFailure={dismissFailure}
       onDelete={() => setDeleteOpen(true)}
       onOpenThread={openThread}
       footer={deleteDialog}

@@ -317,6 +317,7 @@ async function sendUserMessage(
   text: string,
 ): Promise<void> {
   const delivery = await attemptDispatch(harness.deps, {
+    background: false,
     senderUserId: null,
     systemNotice: null,
     thread: requireThread(harness, threadId),

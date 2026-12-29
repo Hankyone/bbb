@@ -1,8 +1,17 @@
+import { performance } from "node:perf_hooks";
 import {
   threadPruningSweep,
   THREAD_PRUNING_SWEEP_LIMITS,
   type ThreadPruningSweepLimits,
 } from "./thread-pruning-sweep.js";
+import {
+  createSpaceReturnPacer,
+  SPACE_RETURN_CHECK_INTERVAL_MS,
+} from "./database-space-return.js";
+import {
+  threadCompactionSweep,
+  THREAD_COMPACTION_SWEEP_CADENCE_MS,
+} from "./thread-compaction-sweep.js";
 import { discardInterruptedForkHistoryCopies } from "../threads/thread-create.js";
 import {
   PROJECT_ATTACHMENT_BACKFILL_LIMITS,
@@ -224,15 +233,17 @@ async function runChunkedIncrementalVacuum(
 ): Promise<void> {
   let first: ReturnType<typeof runIncrementalVacuum> | null = null;
   let last: ReturnType<typeof runIncrementalVacuum> | null = null;
+  let chunkMs = 0;
   for (
     let vacuumedPages = 0;
     vacuumedPages < DATABASE_INCREMENTAL_VACUUM_MAX_PAGES;
     vacuumedPages += DATABASE_INCREMENTAL_VACUUM_CHUNK_PAGES
   ) {
     if (last !== null) {
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      await new Promise<void>((resolve) => setTimeout(resolve, chunkMs));
     }
     await args.walCheckpointer.checkpoint(client);
+    const startedAt = performance.now();
     try {
       last = runIncrementalVacuum(client, {
         maxPages: Math.min(
@@ -259,6 +270,7 @@ async function runChunkedIncrementalVacuum(
       );
       return;
     }
+    chunkMs = performance.now() - startedAt;
     await args.walCheckpointer.checkpoint(client);
     first ??= last;
     if (last.after.freelistCount === 0) {
@@ -297,6 +309,8 @@ async function runIncrementalVacuumAboveFreelistThreshold(
     );
     return;
   }
+  const mappedBytes = Number(client.pragma("mmap_size", { simple: true }) ?? 0);
+  client.pragma("mmap_size = 0");
   try {
     await runChunkedIncrementalVacuum(client, args);
   } catch (error) {
@@ -304,6 +318,8 @@ async function runIncrementalVacuumAboveFreelistThreshold(
       { ...args.logFields, err: error },
       "Incremental database vacuum failed",
     );
+  } finally {
+    client.pragma(`mmap_size = ${mappedBytes}`);
   }
 }
 
@@ -325,6 +341,25 @@ export async function runPluginDatabaseMaintenanceSweep(
       logger: deps.logger,
       walCheckpointer: deps.walCheckpointer,
     });
+  }
+}
+
+const isSpaceReturnDue = createSpaceReturnPacer();
+let utilizationAtLastCheck = performance.eventLoopUtilization();
+
+async function runDatabaseMaintenanceWhenDue(
+  deps: DatabaseMaintenanceSweepDeps,
+  now: number,
+): Promise<void> {
+  const busyShare = performance.eventLoopUtilization(
+    utilizationAtLastCheck,
+  ).utilization;
+  const { freelistCount } = getDatabaseFreelistStats(deps.db.$client);
+  try {
+    if (isSpaceReturnDue({ busyShare, freePages: freelistCount, now }))
+      await runDatabaseMaintenanceSweep(deps);
+  } finally {
+    utilizationAtLastCheck = performance.eventLoopUtilization();
   }
 }
 
@@ -836,14 +871,21 @@ export const PERIODIC_SWEEP_JOBS: readonly PeriodicSweepJob[] = [
   },
   createThreadEventPruningJob(THREAD_PRUNING_SWEEP_LIMITS),
   {
-    cadenceMs: DATABASE_MAINTENANCE_CHECK_INTERVAL_MS,
+    cadenceMs: THREAD_COMPACTION_SWEEP_CADENCE_MS,
+    category: "maintenance",
+    name: "archived-thread-compaction",
+    background: true,
+    sweep: threadCompactionSweep,
+  },
+  {
+    cadenceMs: SPACE_RETURN_CHECK_INTERVAL_MS,
     category: "maintenance",
     name: "database-maintenance",
-    background: false,
-    sweep: (deps) =>
+    background: true,
+    sweep: (deps, now) =>
       defineSingleItemSweep({
         name: "database-maintenance",
-        process: () => runDatabaseMaintenanceSweep(deps),
+        process: () => runDatabaseMaintenanceWhenDue(deps, now),
       }),
   },
   {

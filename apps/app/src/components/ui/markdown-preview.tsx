@@ -12,6 +12,7 @@ import {
   memo,
   useContext,
   useMemo,
+  useRef,
   useState,
   type ComponentPropsWithoutRef,
   type CSSProperties,
@@ -54,6 +55,10 @@ import {
   type RehypeKatex,
 } from "./markdown-katex-loader.js";
 import { CopyButton } from "./copy-button.js";
+import { CopyIconButton, useCopiedFeedback } from "@bb/shared-ui/copy-button";
+import { HOVER_REVEAL_NO_HOVER_VISIBLE_CLASS } from "@bb/shared-ui/hover-reveal";
+import { copyToClipboardWithToast } from "@/lib/clipboard";
+import { quotePlainText } from "@/lib/markdown-clipboard";
 import { Icon } from "@bb/shared-ui/icon";
 import { LINE_WRAP_LABEL } from "@/lib/code-overflow-mode";
 import { useContentHoldingToggle } from "@/components/thread/timeline/conversation-message-overflow";
@@ -119,6 +124,12 @@ import {
   type MountedMessageDirective,
 } from "./markdown-message-directives.js";
 import {
+  CodexFollowupElement,
+  CodexFollowupsContext,
+  remarkCodexDirectives,
+  type CodexFollowup,
+} from "./markdown-codex-directives.js";
+import {
   CodeFencePlaceholder,
   remarkCodeFenceRenderers,
   useCodeFenceLanguages,
@@ -178,6 +189,7 @@ interface MarkdownAnchorProps
   extends ComponentPropsWithoutRef<"a">, ExtraProps {
   linkRouting?: MarkdownLinkRouting;
   rewriteLocalhostLinks?: boolean;
+  fileCitation?: boolean;
 }
 
 interface BuildMarkdownComponentsArgs {
@@ -687,6 +699,8 @@ function MarkdownAnchor({
   href,
   linkRouting,
   rewriteLocalhostLinks,
+  fileCitation = false,
+  node: _node,
   ...anchorProps
 }: MarkdownAnchorProps) {
   const navigation = useAppNavigationHost();
@@ -743,7 +757,9 @@ function MarkdownAnchor({
       }
       href={anchorHref}
       className={cn(
-        "break-words [overflow-wrap:anywhere] underline underline-offset-2",
+        fileCitation
+          ? "my-1 mr-1.5 inline-flex max-w-full items-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 align-middle text-sm text-foreground no-underline transition-colors hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          : "break-words [overflow-wrap:anywhere] underline underline-offset-2",
       )}
       target={linkTarget.kind === "fragment" ? undefined : "_blank"}
       rel="noopener noreferrer"
@@ -753,31 +769,55 @@ function MarkdownAnchor({
           handleAnchorClick(event);
       }}
     >
-      {localFileLink
-        ? appendMarkdownLinkIcon(
-            children,
-            openTarget === undefined ? (
-              MARKDOWN_LOCAL_FILE_LINK_ICON
-            ) : (
-              <WorkspaceOpenTargetIcon
-                target={openTarget}
-                className="ml-1 inline-block size-3.5 align-[-0.2em]"
-              />
-            ),
-          )
-        : children}
+      {fileCitation ? (
+        <>
+          <Icon
+            name="FileText"
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground"
+          />
+          <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
+        </>
+      ) : localFileLink ? (
+        appendMarkdownLinkIcon(
+          children,
+          openTarget === undefined ? (
+            MARKDOWN_LOCAL_FILE_LINK_ICON
+          ) : (
+            <WorkspaceOpenTargetIcon
+              target={openTarget}
+              className="ml-1 inline-block size-3.5 align-[-0.2em]"
+            />
+          ),
+        )
+      ) : (
+        children
+      )}
     </RouteAnchor>
   );
-  if (contextMenuItems === null || contextMenuItems.length === 0) {
-    return anchor;
-  }
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>{anchor}</ContextMenuTrigger>
-      <ContextMenuContent className="min-w-44">
-        {contextMenuItems.map(renderMarkdownLocalFileContextMenuItem)}
-      </ContextMenuContent>
-    </ContextMenu>
+  const trigger = fileCitation ? (
+    <TooltipTrigger asChild>{anchor}</TooltipTrigger>
+  ) : (
+    anchor
+  );
+  const linkedFile =
+    contextMenuItems === null || contextMenuItems.length === 0 ? (
+      trigger
+    ) : (
+      <ContextMenu>
+        <ContextMenuTrigger asChild>{trigger}</ContextMenuTrigger>
+        <ContextMenuContent className="min-w-44">
+          {contextMenuItems.map(renderMarkdownLocalFileContextMenuItem)}
+        </ContextMenuContent>
+      </ContextMenu>
+    );
+  return fileCitation ? (
+    <Tooltip delayDuration={0}>
+      {linkedFile}
+      <TooltipContent>{localFileLink?.path ?? href}</TooltipContent>
+    </Tooltip>
+  ) : (
+    linkedFile
   );
 }
 
@@ -1139,9 +1179,33 @@ function MarkdownListItem({ children, className }: MarkdownListItemProps) {
 }
 
 function MarkdownBlockquote({ children }: MarkdownBlockquoteProps) {
+  const quoteRef = useRef<HTMLQuoteElement>(null);
+  const { copied, markCopied } = useCopiedFeedback();
   return (
-    <blockquote className="my-2 border-l-2 border-surface-selected-border pl-3 text-muted-foreground">
+    <blockquote
+      ref={quoteRef}
+      className="group/quote relative my-2 border-l-2 border-surface-selected-border pl-3 pr-6 text-muted-foreground"
+    >
       {children}
+      <CopyIconButton
+        data-clipboard-ignore
+        data-quote-copy
+        label="Copy quote"
+        copied={copied}
+        onCopy={() => {
+          const quote = quoteRef.current;
+          if (!quote) return;
+          void copyToClipboardWithToast(quotePlainText(quote), {
+            successMessage: null,
+          }).then((success) => {
+            if (success) markCopied();
+          });
+        }}
+        className={cn(
+          "absolute right-0 top-0 opacity-0 transition-opacity group-hover/quote:opacity-100 group-focus-within/quote:opacity-100",
+          HOVER_REVEAL_NO_HOVER_VISIBLE_CLASS,
+        )}
+      />
     </blockquote>
   );
 }
@@ -1438,6 +1502,7 @@ function MarkdownLink(props: MarkdownAnchorProps) {
     ...elementProps,
     linkRouting,
     rewriteLocalhostLinks,
+    fileCitation: props.node?.properties.dataCodexFileCitation === "true",
   };
   const candidates = useMemo(
     () =>
@@ -1610,6 +1675,7 @@ function buildMarkdownComponents({
 
   if (hasMessageDirectives) {
     components["bb-message-directive"] = MessageDirectiveElement;
+    components["bb-codex-followup"] = CodexFollowupElement;
   }
 
   return components;
@@ -1687,7 +1753,8 @@ function MarkdownPreviewComponent({
   const usesIncrementalBlocks =
     incrementalBlocks &&
     promptMentions === undefined &&
-    !(mayRenderHtml && htmlSupport === null);
+    !(mayRenderHtml && htmlSupport === null) &&
+    !/:codex-(?:file-citation|followup)/u.test(content);
   const localFileRouting = linkRouting?.localFile;
   const localImageRouting = linkRouting?.localImage;
   const normalizeLocalFileLinks =
@@ -1738,13 +1805,25 @@ function MarkdownPreviewComponent({
       return null;
     }
     const mounts: MountedMessageDirective[] = [];
+    const followups: CodexFollowup[] = [];
     return {
       mounts,
+      followups,
       message: messageDirectives.message,
       openWorkspaceFile: messageDirectives.openWorkspaceFile,
       registry: messageDirectives.registry,
     };
   }, [messageDirectives]);
+  const codexFollowups = useMemo(
+    () =>
+      messageDirectiveMounts === null
+        ? null
+        : {
+            followups: messageDirectiveMounts.followups,
+            threadId: messageDirectiveMounts.message.threadId,
+          },
+    [messageDirectiveMounts],
+  );
   const hasMessageDirectives = messageDirectiveMounts !== null;
   const headingAnchors = linkRouting?.headingAnchors === true;
   const hasThreadMentions = threadMentions !== undefined;
@@ -1808,15 +1887,34 @@ function MarkdownPreviewComponent({
   const remarkPlugins = useMemo((): MarkdownRemarkPlugins => {
     const plugins: MarkdownRemarkPlugins = [...baseRemarkPlugins];
     if (messageDirectiveMounts !== null) {
-      plugins.push([
-        remarkMessageDirectives,
-        {
-          indexBase: 0,
-          limit: MESSAGE_DIRECTIVE_MOUNT_LIMIT,
-          mounts: messageDirectiveMounts.mounts,
-          registry: messageDirectiveMounts.registry,
-        },
-      ]);
+      plugins.push(
+        [
+          remarkCodexDirectives,
+          {
+            followups: messageDirectiveMounts.followups,
+            resolveFile: (path: string) => {
+              if (localFileRouting === undefined) return null;
+              const target = resolveMarkdownLocalFileTarget(
+                path,
+                localFileRouting.absoluteLinks,
+                localFileRouting.relativeLinks,
+              );
+              return target === null
+                ? null
+                : { href: target.href, path: target.link.path };
+            },
+          },
+        ],
+        [
+          remarkMessageDirectives,
+          {
+            indexBase: 0,
+            limit: MESSAGE_DIRECTIVE_MOUNT_LIMIT,
+            mounts: messageDirectiveMounts.mounts,
+            registry: messageDirectiveMounts.registry,
+          },
+        ],
+      );
     }
     if (codeFenceRegistry !== null) {
       plugins.push([
@@ -1825,7 +1923,12 @@ function MarkdownPreviewComponent({
       ]);
     }
     return plugins;
-  }, [baseRemarkPlugins, messageDirectiveMounts, codeFenceRegistry]);
+  }, [
+    baseRemarkPlugins,
+    messageDirectiveMounts,
+    codeFenceRegistry,
+    localFileRouting,
+  ]);
 
   const rehypeKatex = useRehypeKatex(markdownMayContainMath(body));
   const rehypePlugins = useMemo(
@@ -1917,21 +2020,23 @@ function MarkdownPreviewComponent({
             <MarkdownRenderOptionsContext.Provider
               value={markdownRenderOptions}
             >
-              <ThreadMentionsContext.Provider
-                value={threadMentions?.mentions ?? EMPTY_THREAD_MENTIONS}
-              >
-                <PromptMentionsContext.Provider
-                  value={resolvedPromptMentions ?? EMPTY_PROMPT_MENTIONS}
+              <CodexFollowupsContext.Provider value={codexFollowups}>
+                <ThreadMentionsContext.Provider
+                  value={threadMentions?.mentions ?? EMPTY_THREAD_MENTIONS}
                 >
-                  {threadMentions === undefined ? (
-                    renderedMarkdown
-                  ) : (
-                    <RawThreadMentionBatchProvider>
-                      {renderedMarkdown}
-                    </RawThreadMentionBatchProvider>
-                  )}
-                </PromptMentionsContext.Provider>
-              </ThreadMentionsContext.Provider>
+                  <PromptMentionsContext.Provider
+                    value={resolvedPromptMentions ?? EMPTY_PROMPT_MENTIONS}
+                  >
+                    {threadMentions === undefined ? (
+                      renderedMarkdown
+                    ) : (
+                      <RawThreadMentionBatchProvider>
+                        {renderedMarkdown}
+                      </RawThreadMentionBatchProvider>
+                    )}
+                  </PromptMentionsContext.Provider>
+                </ThreadMentionsContext.Provider>
+              </CodexFollowupsContext.Provider>
             </MarkdownRenderOptionsContext.Provider>
           </WideBlockContext.Provider>
         </MessageDirectiveMountsContext.Provider>

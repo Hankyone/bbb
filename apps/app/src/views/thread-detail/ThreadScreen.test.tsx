@@ -17,6 +17,7 @@ import type {
   UseThreadTimelineControllerResult,
 } from "@/components/thread/timeline";
 import { getPromptDraftAccessor } from "@/hooks/usePromptDraftStorage";
+import { useMessageFollowup } from "@/components/ui/message-followup";
 import { makeThreadResponse } from "@/test/fixtures/thread-responses";
 import { sdk } from "@/lib/sdk";
 import { conversationRow } from "@/test/fixtures/thread-timeline-rows";
@@ -86,10 +87,20 @@ vi.mock("@/components/thread/timeline", async (importOriginal) => {
     ThreadTimelineSurface: (props: Record<string, unknown>) => {
       mocks.surfaceProps.push(props);
       const addToChat = useSelectionAddToChat();
+      const addFollowup = useMessageFollowup(props.threadId as string);
       return (
-        <button type="button" onClick={() => addToChat?.("Quoted line")}>
-          Add selection to chat
-        </button>
+        <>
+          <button type="button" onClick={() => addToChat?.("Quoted line")}>
+            Add selection to chat
+          </button>
+          <button
+            type="button"
+            disabled={addFollowup === null}
+            onClick={() => addFollowup?.("Run the tests")}
+          >
+            Use follow-up
+          </button>
+        </>
       );
     },
   };
@@ -130,6 +141,13 @@ const TIMELINE: UseThreadTimelineControllerResult = {
   timelineError: null,
   timelineLoading: false,
   timelineRows: [],
+};
+
+const SIDE_CHAT_PRESENTATION: ThreadScreenPresentation = {
+  kind: "panel",
+  layout: "contained",
+  measure: "panel",
+  tone: "sidebar",
 };
 
 function renderScreen(
@@ -321,6 +339,35 @@ describe("ThreadScreen", () => {
     );
   });
 
+  it.each([
+    ["main view", { kind: "page" } as ThreadScreenPresentation],
+    ["side chat", SIDE_CHAT_PRESENTATION],
+  ])(
+    "adds a suggested follow-up to the %s composer and focuses it",
+    (_name, presentation) => {
+      getPromptDraftAccessor({
+        kind: "thread",
+        projectId: THREAD.projectId,
+        threadId: THREAD.id,
+      }).setDraft({ text: "Draft", mentions: [], attachments: [] });
+      renderScreen(presentation);
+      const focusKeyBefore =
+        mocks.promptAreaProps.at(-1)!.composerFocusRequestKey;
+
+      fireEvent.click(screen.getByRole("button", { name: "Use follow-up" }));
+
+      expect(
+        getPromptDraftAccessor({
+          kind: "thread",
+          projectId: THREAD.projectId,
+          threadId: THREAD.id,
+        }).getCurrent().text,
+      ).toBe("Draft\n\nRun the tests");
+      expect(mocks.promptAreaProps.at(-1)!.composerFocusRequestKey).not.toBe(
+        focusKeyBefore,
+      );
+    },
+  );
   it("keeps a submitted edit quiet when its own rewrite removes the edited message first", async () => {
     let resolveEdit!: () => void;
     mocks.editMessageMutateAsync.mockReturnValue(

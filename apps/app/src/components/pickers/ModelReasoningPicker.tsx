@@ -35,6 +35,7 @@ import { LIST_HOVER_TRANSITION } from "@bb/shared-ui/motion";
 import { cn } from "@bb/shared-ui/lib/utils";
 import {
   prefetchSystemExecutionOptions,
+  refreshSystemExecutionOptions,
   useProviderPreviewExecutionOptions,
 } from "@/hooks/queries/system-queries";
 import { retryAuthRequiredExecutionOptions } from "@/hooks/cache-owners/system-cache-effects";
@@ -50,6 +51,7 @@ import {
 } from "@bb/shared-ui/option-display";
 import type { PickerOption } from "@bb/shared-ui/option-picker";
 import {
+  MORE_MODELS_SUBMENU_LABEL,
   hasMultipleRoutes,
   routeProviderLabel,
   type ModelPickerOption,
@@ -142,44 +144,72 @@ const HANDOFF_DRAWER_TOP_CLASS_NAME =
 
 export type MoreModelsOpenedBy = "hover" | "activation";
 
+export interface ModelSubmenu {
+  label: string;
+  options: readonly ModelPickerOption[];
+}
+
+export interface OpenModelSubmenu {
+  label: string;
+  openedBy: MoreModelsOpenedBy;
+}
+
 export type ModelNavRow =
   | { kind: "model"; option: ModelPickerOption }
-  | { kind: "more-toggle" }
-  | { kind: "more-submenu" };
+  | { kind: "submenu-toggle"; submenu: ModelSubmenu }
+  | { kind: "submenu"; submenu: ModelSubmenu };
 
 export function buildModelNavRows({
   modelOptions,
   moreModelOptions,
   isCompactViewport,
   isSearching,
-  showMoreModels,
+  expandedSubmenu,
 }: {
   modelOptions: readonly ModelPickerOption[];
   moreModelOptions: readonly ModelPickerOption[];
   isCompactViewport: boolean;
   isSearching: boolean;
-  showMoreModels: boolean;
+  expandedSubmenu: string | null;
 }): ModelNavRow[] {
-  const rows: ModelNavRow[] = modelOptions.map((option): ModelNavRow => ({
-    kind: "model",
-    option,
-  }));
-  if (moreModelOptions.length === 0) return rows;
-
   if (isSearching) {
-    for (const option of moreModelOptions) rows.push({ kind: "model", option });
-    return rows;
+    return [...modelOptions, ...moreModelOptions].map(
+      (option): ModelNavRow => ({ kind: "model", option }),
+    );
   }
 
-  if (!isCompactViewport) {
-    rows.push({ kind: "more-submenu" });
-    return rows;
-  }
-
-  rows.push({ kind: "more-toggle" });
-  if (showMoreModels) {
-    for (const option of moreModelOptions) {
+  const rows: ModelNavRow[] = [];
+  const grouped = new Map<string, ModelPickerOption[]>();
+  for (const option of modelOptions) {
+    if (option.submenu === undefined) {
       rows.push({ kind: "model", option });
+      continue;
+    }
+    const group = grouped.get(option.submenu);
+    if (group) group.push(option);
+    else grouped.set(option.submenu, [option]);
+  }
+  const submenus: ModelSubmenu[] = [...grouped].map(([label, options]) => ({
+    label,
+    options,
+  }));
+  if (moreModelOptions.length > 0) {
+    submenus.push({
+      label: MORE_MODELS_SUBMENU_LABEL,
+      options: moreModelOptions,
+    });
+  }
+
+  for (const submenu of submenus) {
+    if (!isCompactViewport) {
+      rows.push({ kind: "submenu", submenu });
+      continue;
+    }
+    rows.push({ kind: "submenu-toggle", submenu });
+    if (expandedSubmenu === submenu.label) {
+      for (const option of submenu.options) {
+        rows.push({ kind: "model", option });
+      }
     }
   }
   return rows;
@@ -281,9 +311,8 @@ export function ModelReasoningPicker({
   const [previewProviderId, setPreviewProviderId] = useState<string | null>(
     null,
   );
-  const [showMoreModels, setShowMoreModels] = useState(false);
-  const [moreModelsOpenedBy, setMoreModelsOpenedBy] =
-    useState<MoreModelsOpenedBy | null>(null);
+  const [expandedSubmenu, setExpandedSubmenu] = useState<string | null>(null);
+  const [openSubmenu, setOpenSubmenu] = useState<OpenModelSubmenu | null>(null);
   const [trackedSelectedProviderId, setTrackedSelectedProviderId] =
     useState(selectedProviderId);
   const [browsingHandoff, setHandoffMode] = useState(false);
@@ -302,8 +331,8 @@ export function ModelReasoningPicker({
     );
     setHandoffReasoningLevel(null);
     setPreviewProviderId(null);
-    setShowMoreModels(false);
-    setMoreModelsOpenedBy(null);
+    setExpandedSubmenu(null);
+    setOpenSubmenu(null);
     setSearchQuery("");
     setActiveIndex(-1);
   }
@@ -466,6 +495,11 @@ export function ModelReasoningPicker({
         queryClient,
         providerId: activeProviderId,
       });
+    } else if (nextOpen && !open && selectedProviderId && !modelIsLoading) {
+      refreshSystemExecutionOptions({
+        routing: providerRouting ?? {},
+        providerId: selectedProviderId,
+      });
     }
     setOpen(nextOpen);
   };
@@ -537,14 +571,14 @@ export function ModelReasoningPicker({
         moreModelOptions: filteredMoreModelOptions,
         isCompactViewport,
         isSearching,
-        showMoreModels,
+        expandedSubmenu,
       }),
     [
       filteredModelOptions,
       filteredMoreModelOptions,
       isCompactViewport,
       isSearching,
-      showMoreModels,
+      expandedSubmenu,
     ],
   );
 
@@ -625,8 +659,8 @@ export function ModelReasoningPicker({
     setHandoffMode(false);
     setHandoffReasoningLevel(null);
     setPreviewProviderId(null);
-    setShowMoreModels(false);
-    setMoreModelsOpenedBy(null);
+    setExpandedSubmenu(null);
+    setOpenSubmenu(null);
     setSearchQuery("");
     setActiveIndex(-1);
   }, []);
@@ -639,8 +673,8 @@ export function ModelReasoningPicker({
     [resetBrowseState],
   );
 
-  const toggleShowMoreModels = useCallback(() => {
-    setShowMoreModels((current) => !current);
+  const toggleSubmenu = useCallback((label: string) => {
+    setExpandedSubmenu((current) => (current === label ? null : label));
   }, []);
 
   const handleModelSelect = useCallback(
@@ -655,11 +689,11 @@ export function ModelReasoningPicker({
             (isPreviewing ? previewSelection?.reasoningLevel : undefined) ??
             reasoningValue,
         });
-        setMoreModelsOpenedBy(null);
+        setOpenSubmenu(null);
         return;
       }
       onModelChange(model);
-      setMoreModelsOpenedBy(null);
+      setOpenSubmenu(null);
       setPreviewProviderId(null);
     },
     [
@@ -682,8 +716,8 @@ export function ModelReasoningPicker({
         providerId === selectedProviderId ? null : providerId,
       );
       setHandoffReasoningLevel(null);
-      setShowMoreModels(false);
-      setMoreModelsOpenedBy(null);
+      setExpandedSubmenu(null);
+      setOpenSubmenu(null);
       setSearchQuery("");
       setActiveIndex(-1);
     },
@@ -757,7 +791,7 @@ export function ModelReasoningPicker({
       }
       onReasoningChange(level);
       setPreviewProviderId(null);
-      setMoreModelsOpenedBy(null);
+      setOpenSubmenu(null);
     },
     [
       activeProvider,
@@ -966,7 +1000,7 @@ export function ModelReasoningPicker({
       if (!row) return;
 
       if (
-        row.kind === "more-submenu" &&
+        row.kind === "submenu" &&
         event.key === "ArrowRight" &&
         !event.altKey &&
         !event.ctrlKey &&
@@ -974,7 +1008,7 @@ export function ModelReasoningPicker({
         !event.shiftKey
       ) {
         event.preventDefault();
-        setMoreModelsOpenedBy("activation");
+        setOpenSubmenu({ label: row.submenu.label, openedBy: "activation" });
         return;
       }
 
@@ -983,14 +1017,14 @@ export function ModelReasoningPicker({
         if (row.kind === "model") {
           if (row.option.disabled === true) return;
           handleModelSelect(row.option.value);
-        } else if (row.kind === "more-toggle") {
-          toggleShowMoreModels();
+        } else if (row.kind === "submenu-toggle") {
+          toggleSubmenu(row.submenu.label);
         } else {
-          setMoreModelsOpenedBy("activation");
+          setOpenSubmenu({ label: row.submenu.label, openedBy: "activation" });
         }
       }
     },
-    [navRows, highlightedIndex, handleModelSelect, toggleShowMoreModels],
+    [navRows, highlightedIndex, handleModelSelect, toggleSubmenu],
   );
 
   useEffect(() => {
@@ -1006,6 +1040,13 @@ export function ModelReasoningPicker({
     : selectedModelLoadFailed
       ? selectedModelLoadErrorText
       : triggerModelLabel;
+  const enabledAgentSwitchLabels = hasSelectedModel
+    ? agentSections
+        .filter((section) =>
+          section.items.some((item) => item.value === true && item.selected),
+        )
+        .map((section) => section.label)
+    : [];
   const routeLabel =
     selectedModelOption && !mixed && !selectedModelLoadFailed
       ? routeProviderLabel(selectedModelOption)
@@ -1017,6 +1058,7 @@ export function ModelReasoningPicker({
     selectedServiceTierOption
       ? ` (${selectedServiceTierOption.label} mode)`
       : "",
+    ...enabledAgentSwitchLabels.map((label) => ` (${label})`),
   ].join("");
   const trigger = (
     <Button
@@ -1069,6 +1111,11 @@ export function ModelReasoningPicker({
               className="h-3 w-8 shrink-0 rounded-sm"
             />
           </>
+        ) : enabledAgentSwitchLabels.length > 0 ? (
+          <Icon
+            name="Sunrise"
+            className="size-3.5 shrink-0 text-subtle-foreground"
+          />
         ) : selectedServiceTierOption ? (
           <Icon
             name={selectedServiceTierOption.icon ?? "Zap"}
@@ -1271,16 +1318,15 @@ export function ModelReasoningPicker({
           navRows={navRows}
           highlightedIndex={highlightedIndex}
           isSearching={isSearching}
-          showRouteProvider={showRouteProvider}
-          showMoreModels={showMoreModels}
-          onToggleMoreModels={toggleShowMoreModels}
-          moreModelOptions={filteredMoreModelOptions}
-          moreModelsOpenedBy={moreModelsOpenedBy}
-          onMoreModelsOpenedByChange={setMoreModelsOpenedBy}
+          expandedSubmenu={expandedSubmenu}
+          onToggleSubmenu={toggleSubmenu}
+          openSubmenu={openSubmenu}
+          onOpenSubmenuChange={setOpenSubmenu}
           isPreviewing={isPreviewing}
           modelValue={mixed ? "" : modelValue}
           selectionBlocked={previewSelectionBlocked}
           onModelSelect={handleModelSelect}
+          showRouteProvider={showRouteProvider}
           previousEffort={
             previousEffort?.providerId === activeProviderId &&
             previousEffort.model === activeModelId

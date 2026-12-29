@@ -1,9 +1,12 @@
 import { MachineLifecycleNoticeContent } from "@/components/machines/MachineLifecycleNotice";
 import { useMemo, useState, type ComponentProps } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import type { Host, PermissionMode } from "@bb/domain";
+import {
+  HOST_PLATFORM_LABELS,
+  type Host,
+  type PermissionMode,
+} from "@bb/domain";
 import type { SystemMachineProvider } from "@bb/server-contract";
-import type { HostPlatform } from "@bb/host-daemon-contract";
 import { Button } from "@bb/shared-ui/button";
 import { cn } from "@bb/shared-ui/lib/utils";
 import { Pill } from "@bb/shared-ui/pill";
@@ -27,6 +30,7 @@ import {
   machineStatusTone,
 } from "@/components/machines/machine-status";
 import { canMoveServerHere } from "@/components/machines/server-move";
+import { MachineIconPicker } from "@/components/machines/MachineIconPicker";
 import { PageShell } from "@/components/ui/page-shell.js";
 import { PageHeaderActions } from "@/components/layout/page-header-actions";
 import {
@@ -45,6 +49,7 @@ import {
   useRetryHostCleanup,
   useRetryHostUpdate,
   useSuspendHost,
+  useUpdateHostIcon,
   useUpdateHostPermissionCeiling,
 } from "@/hooks/mutations/host-mutations";
 import { useHosts } from "@/hooks/queries/host-queries";
@@ -74,14 +79,6 @@ import { getSettingsTargetPath } from "@/lib/settings-sections";
 
 const PERMISSION_LIMIT_DESCRIPTION =
   "Highest permission mode any thread on the selected machine may run with. Threads that ask for more resolve down to it, and a provider that supports nothing this low can't run here.";
-
-const PLATFORM_LABELS: Record<HostPlatform, string | null> = {
-  darwin: "macOS",
-  linux: "Linux",
-  wsl: "WSL",
-  win32: "Windows",
-  unknown: null,
-};
 
 interface MachineProject {
   id: string;
@@ -256,6 +253,7 @@ export function MachineSettingsView() {
   const resumeHost = useResumeHost();
   const retryHostCleanup = useRetryHostCleanup();
   const updatePermissionCeiling = useUpdateHostPermissionCeiling();
+  const updateHostIcon = useUpdateHostIcon();
   const serverMoveStatus = useServerMoveStatus();
   const [renameOpen, setRenameOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
@@ -328,9 +326,9 @@ export function MachineSettingsView() {
     host !== null &&
     host.id === localDaemonHostId &&
     localDaemonPlatform !== null
-      ? PLATFORM_LABELS[localDaemonPlatform]
+      ? HOST_PLATFORM_LABELS[localDaemonPlatform]
       : isPrimary && systemConfig.data?.primaryHostPlatform
-        ? PLATFORM_LABELS[systemConfig.data.primaryHostPlatform]
+        ? HOST_PLATFORM_LABELS[systemConfig.data.primaryHostPlatform]
         : null;
 
   if (hosts === undefined) {
@@ -396,7 +394,35 @@ export function MachineSettingsView() {
         />
 
         {host.type === "persistent" ? (
-          <MachineTypeSettings host={host} />
+          <>
+            <MachineTypeSettings host={host} />
+            <SettingsSection
+              title="Icon"
+              description="Shown next to this machine everywhere. Auto uses its type and operating system."
+            >
+              <SettingsRowList>
+                <SettingsRow>
+                  <MachineIconPicker
+                    host={host}
+                    disabled={updateHostIcon.isPending}
+                    onSelect={(icon) =>
+                      updateHostIcon.mutate(
+                        { hostId: host.id, icon },
+                        {
+                          onError: (error) => {
+                            showMutationErrorToast({
+                              error,
+                              fallbackMessage: `Couldn't change the icon for ${host.name}.`,
+                            });
+                          },
+                        },
+                      )
+                    }
+                  />
+                </SettingsRow>
+              </SettingsRowList>
+            </SettingsSection>
+          </>
         ) : null}
 
         <SettingsSection

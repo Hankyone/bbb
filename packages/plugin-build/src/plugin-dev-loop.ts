@@ -1,5 +1,5 @@
 const DEBOUNCE_MS = 300;
-const IGNORED_SEGMENTS = new Set(["dist", "node_modules", ".git"]);
+const IGNORED_SEGMENTS = new Set(["dist", "node_modules", ".git", ".turbo"]);
 
 export function isIgnoredPluginDevPath(relativePath: string): boolean {
   return relativePath

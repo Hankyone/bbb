@@ -68,6 +68,7 @@ bb.providers.register({
     supportsManualCompaction: true,
     supportsThreadArchive: true,
     supportsThreadRename: true,
+    supportsCommandBackground: false, // optional; bb shows "Move to background" on running commands
     supportsServiceTier: false,
     reasoningLevels: ["low", "high"], // the coarse ladder; `reasoningLevels` below is precise
   },
@@ -254,6 +255,7 @@ semantics in [provider-bridge-protocol.md](provider-bridge-protocol.md),
   threadArchive: boolean,
   threadRename: boolean,
   threadGoalClear: boolean,
+  threadCommandsBackground: boolean, // the bridge handles thread/commands/background
   fork: "none" | "tip" | "checkpoint",
   approvalEnforcedBy: "runtime" | "provider",
   steerMode: "inject" | "queue", // declared and recorded; nothing acts on it yet
@@ -263,7 +265,7 @@ semantics in [provider-bridge-protocol.md](provider-bridge-protocol.md),
 ```
 
 **Runtime → bridge**: `initialize`, `model/list`,
-`thread/{start,resume,fork,stop,discard,archive,unarchive,name/set,goal/clear}`,
+`thread/{start,resume,fork,stop,discard,archive,unarchive,name/set,goal/clear,commands/background}`,
 `thread/backgroundTask/stop` (only for a pending `backgroundTask` item the
 bridge marked `stoppable: true`),
 `turn/{start,steer}`, `skills/configure {roots}` (only when the handshake

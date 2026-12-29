@@ -35,7 +35,7 @@ function extractText(input: PromptInput[]): string | undefined {
 
 it("preserves local file paths with and without text", () => {
   const path = "/workspace/notes.md";
-  const marker = `[Attached file "notes.md": ${path}]`;
+  const marker = `[Attached file "notes.md" (text/markdown, 6 bytes). It is on disk at ${path}. Use the Read tool to view it.]`;
   const file = {
     type: "localFile" as const,
     path,
@@ -151,7 +151,7 @@ it("preserves text chunks, local files, and local images", () => {
     ]);
 
     expect(extracted).toEqual({
-      text: `/skill:inspect Before\n[Attached file: ${filePath}]\n after`,
+      text: `/skill:inspect Before\n[Attached file. It is on disk at ${filePath}. Use the Read tool to view it.]\n after`,
       images: [
         {
           data: Buffer.from("fake png data").toString("base64"),

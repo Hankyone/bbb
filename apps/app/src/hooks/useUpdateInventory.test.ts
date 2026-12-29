@@ -177,6 +177,7 @@ describe("resolveAppUpdateAvailable", () => {
     installKind: "npm",
     source: "npm",
     updateAvailable: true,
+    releaseTag: null,
     upgradeCommand: "npx bb-app@latest",
   };
 

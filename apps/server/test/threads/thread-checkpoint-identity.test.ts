@@ -125,6 +125,7 @@ describe("checkpoint identity through runtime, ingestion, and editing", () => {
             const input: PromptInput[] = [{ type: "text", text, mentions: [] }];
             const request = appendClientTurnEvent(harness.deps, {
               type: "client/turn/requested",
+              background: false,
               originPluginId: null,
               threadId: source.id,
               environmentId: environment.id,

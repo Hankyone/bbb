@@ -41,6 +41,7 @@ bb.providers.register({
     supportsManualCompaction: false,
     supportsThreadArchive: false, // bb mirrors archive/unarchive onto it
     supportsThreadRename: false, // bb forwards renames to it
+    supportsCommandBackground: false, // optional; the bridge handles thread/commands/background
     permissionModes: ["full"], // non-empty, no duplicates
     reasoningLevels: ["medium"], // coarse fallback ladder
   },

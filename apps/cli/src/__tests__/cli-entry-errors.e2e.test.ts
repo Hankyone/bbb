@@ -84,6 +84,8 @@ describe.skipIf(process.platform === "win32")("bb entrypoint errors", () => {
               name: "fixture",
               type: "persistent",
               status: "connected",
+              platform: null,
+              icon: null,
               machineProviderId: null,
               lifecycle: {
                 phase: "active",

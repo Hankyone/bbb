@@ -517,6 +517,27 @@ describe("plugin app bundles (build policy, inventory, asset routes)", () => {
     expect(harness.pluginService.list()).toHaveLength(0);
   }, 60_000);
 
+  it("keeps the files of a path plugin that ships its own build", async () => {
+    const rootDir = join(harness.config.dataDir, "fixtures", "bb-plugin-ready");
+    await writeAppPluginFixture(rootDir, { name: "bb-plugin-ready" });
+    await harness.pluginService.installPath(rootDir);
+    await harness.pluginService.remove("ready");
+
+    const manifestPath = join(rootDir, "package.json");
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    manifest.bb.app = "./dist/app.js";
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    const cssPath = join(rootDir, "dist", "app.css");
+    const css = `${await readFile(cssPath, "utf8")}\n.shipped-style{color:red}`;
+    await writeFile(cssPath, css);
+    await writeFile(join(rootDir, "README.md"), "Newer than the build.");
+
+    const entry = await harness.pluginService.installPath(rootDir);
+    expect(entry.app.bundle?.compatible).toBe(true);
+    await harness.pluginService.reload("ready");
+    expect(await readFile(cssPath, "utf8")).toBe(css);
+  }, 60_000);
+
   it("rebuilds a path plugin at load when the recorded SDK version is stale", async () => {
     const rootDir = join(harness.config.dataDir, "fixtures", "bb-plugin-aged");
     await writeAppPluginFixture(rootDir, { name: "bb-plugin-aged" });

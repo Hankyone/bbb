@@ -15,7 +15,10 @@ import {
   type JsonValue,
 } from "@bb/domain";
 import { Command } from "commander";
-import type { CommitActionResponse } from "@bb/server-contract";
+import type {
+  CommitActionResponse,
+  PushActionResponse,
+} from "@bb/server-contract";
 import type { EnvironmentUpdateArgs } from "@bb/sdk";
 import { action } from "../action.js";
 import { runPluginCliCommand } from "../plugin-cli-proxy.js";
@@ -649,6 +652,26 @@ export function registerEnvironmentCommands(
         }
         if (outputJson(opts, result)) return;
         console.log(`${result.message} [committed]`);
+      }),
+    );
+
+  environment
+    .command("push <id>")
+    .description(
+      "Push committed changes in an environment, publishing the branch if it has no upstream",
+    )
+    .option("--json", "Print machine-readable JSON output")
+    .action(
+      action(async (id: string, opts: EnvironmentCommitCommandOptions) => {
+        const sdk = createCliBbSdk(getUrl());
+        let result: PushActionResponse;
+        try {
+          result = await sdk.environments.experimental_push({ environmentId: id });
+        } catch (err: unknown) {
+          throw prependErrorContext(`Failed to push environment ${id}`, err);
+        }
+        if (outputJson(opts, result)) return;
+        console.log(`${result.message} [pushed]`);
       }),
     );
 

@@ -383,8 +383,11 @@ function formatTurnTitle(
 function formatConversationRequestLabel(
   row: TimelineConversationViewRow,
 ): string | null {
-  if (row.role !== "user" || row.turnRequest.kind !== "steer") {
+  if (row.role !== "user") {
     return null;
+  }
+  if (row.turnRequest.kind !== "steer") {
+    return row.turnRequest.status === "rejected" ? "not delivered" : null;
   }
   if (row.turnRequest.status === "pending") return "steer pending";
   if (row.turnRequest.status === "rejected") return "steer failed";
@@ -410,9 +413,14 @@ function formatRow(
       if (row.systemKind === "reconnect") {
         return rowHeader(row.title, context);
       }
-      if (row.systemKind === "error") {
+      if (
+        row.systemKind === "error" ||
+        (row.systemKind === "operation" &&
+          (row.operationKind === "warning" ||
+            row.operationKind === "deprecation"))
+      ) {
         return [
-          rowHeader("Error", context),
+          rowHeader(row.systemKind === "error" ? "Error" : "Warning", context),
           dim(indentBlock(row.title, "  "), context.color),
           row.detail ? dim(indentBlock(row.detail, "  "), context.color) : "",
         ]
@@ -441,6 +449,17 @@ function formatRow(
         ),
       ].join("\n");
     }
+    case "background-turns":
+      return [
+        rowHeader(
+          buildTimelineRowTitle(row, cliTitleOptions(row, context)).plain,
+          context,
+        ),
+        indentBlock(
+          formatRows(row.children, nestedContext(context, row.children)),
+          "  ",
+        ),
+      ].join("\n");
     default:
       return assertNever(row);
   }

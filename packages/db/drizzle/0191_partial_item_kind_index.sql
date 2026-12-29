@@ -1,0 +1,2 @@
+DROP INDEX `events_thread_type_item_kind_sequence_idx`;--> statement-breakpoint
+CREATE INDEX `events_thread_type_item_kind_sequence_idx` ON `events` (`thread_id`,`type`,`item_kind`,`sequence`) WHERE "events"."item_kind" = 'agentMessage' OR "events"."item_kind" = 'contextCompaction' OR "events"."item_kind" = 'fileChange' OR "events"."item_kind" IN ('agentMessage', 'plan') OR "events"."item_kind" IN ('backgroundTask', 'toolCall');

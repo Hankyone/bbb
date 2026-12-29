@@ -1,0 +1,46 @@
+{
+  "name": "bb-plugin-project-board",
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "bb": ">=0.41.0",
+    "bbPluginSdk": ">=0.4.34"
+  },
+  "bb": {
+    "name": "Project board",
+    "description": "Every project on every machine and GitHub, with one-click sync.",
+    "branding": {
+      "icon": "FolderGit2"
+    },
+    "server": "./server.ts",
+    "app": "./app.tsx",
+    "host": "./host.ts",
+    "skills": [
+      "skills"
+    ]
+  },
+  "dependencies": {
+    "@bb-private/project-icon": "workspace:*",
+    "@bb/shared-ui": "workspace:*",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@get-bb/plugin-sdk": "workspace:*",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "typescript": "^5.7.0",
+    "@bb/db": "workspace:*",
+    "@testing-library/react": "^16.3.2",
+    "better-sqlite3": "12.10.0",
+    "jsdom": "^29.0.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "vitest": "^5.1.2"
+  },
+  "scripts": {
+    "build": "bb plugin build",
+    "test": "vitest run --config vitest.config.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --ignore-pattern node_modules --ignore-pattern dist ."
+  }
+}

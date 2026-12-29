@@ -176,6 +176,15 @@ const claudeCodeCommandSchema = z.discriminatedUnion("method", [
     method: z.literal("skills/configure"),
     params: skillsConfigureParamsSchema,
   }),
+  z.object({
+    method: z.literal("thread/commands/background"),
+    params: z
+      .object({
+        threadId: z.string().min(1),
+        providerThreadId: z.string().min(1),
+      })
+      .passthrough(),
+  }),
 ]);
 
 type ClaudeCodeCommand = z.infer<typeof claudeCodeCommandSchema>;

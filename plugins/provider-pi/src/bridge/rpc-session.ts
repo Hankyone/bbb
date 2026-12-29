@@ -31,6 +31,7 @@ export interface PiRpcSessionOptions {
   recordThreadId: string;
   noSession?: boolean;
   onExtensionUiRequest?: (request: Record<string, unknown>) => void;
+  onBackgroundCommand?: (command: unknown) => void;
 }
 
 export interface DynamicToolDefinition {
@@ -346,6 +347,9 @@ export class PiRpcSession {
       cwd: this.options.cwd,
       env: buildProviderCliEnv({
         ...(this.options.shellEnvOverrides ?? {}),
+        PI_BB_SHELL_ENV_KEYS: Object.keys(
+          this.options.shellEnvOverrides ?? {},
+        ).join(","),
         PI_BB_TOOLS_FILE: toolsFilePath,
       }),
       args,
@@ -368,7 +372,7 @@ export class PiRpcSession {
     });
     this.child = child;
 
-    const state = await this.getState(CHANNEL_REQUEST_TIMEOUT_MS);
+    const state = await this.getState(readinessTimeoutMs());
     await this.awaitReady(readinessTimeoutMs(), child);
     if (state.model?.provider === "unknown") {
       return {
@@ -1103,6 +1107,10 @@ export class PiRpcSession {
       }
       return;
     }
+    if (message.kind === "background-command") {
+      this.options.onBackgroundCommand?.(message.command);
+      return;
+    }
     if (message.kind === "tool-call" && child) {
       const id = String(message.id);
       const toolName = String(message.toolName);
@@ -1147,6 +1155,18 @@ export class PiRpcSession {
         reply.resolve(message.result);
       }
     }
+  }
+
+  async wake(text: string): Promise<void> {
+    await this.channelRequest({ method: "wake", text });
+  }
+
+  async isTerminalOpen(terminalId: string): Promise<boolean> {
+    const result = (await this.channelRequest({
+      method: "terminal-open",
+      terminalId,
+    })) as { open?: unknown } | undefined;
+    return result?.open !== false;
   }
 
   private channelRequest(

@@ -533,6 +533,57 @@ Before stabilization, verify consent and revoke flows on all supported native
 platforms, per-origin scope, old-client launch errors, and storage recovery. Core
 callers are `ApplicationLinkApprovalsSettings` and the URL confirmation dispatcher.
 
+## `bb.sdk.hosts.experimental_startFixThread`
+
+Starts an agent thread that diagnoses and fixes a machine problem bb detected:
+a daemon update that did not finish (with the machine's reported
+`lastUpdateFailure`), a daemon newer than the server, or a connected machine's
+`unavailableFeatures`. The server writes the prompt, uses the private build's
+update project (falling back to the Personal project), the project's default
+environment, and the default provider and model. It answers 409
+`host_has_no_problem` when nothing is wrong and 403 for machine credentials.
+The typed arguments and result are `ExperimentalHostStartFixThreadArgs` and
+`ExperimentalHostStartFixThreadResult`. Settings > Updates ("Fix with agent")
+and `bb machine fix` call this same route.
+
+Before stabilizing, decide whether repeated calls for the same problem should
+reuse an open fix thread, whether callers need to pick the project or model,
+and whether the thread should run on the affected machine when it is connected.
+
+## `bb.sdk.threads.experimental_backgroundCommands`
+
+Moves a thread's blocking shell commands to the background so the agent
+continues and reads queued messages; the commands keep running and the agent
+hears when they finish. It returns `{ backgrounded }` (0 when nothing was
+running) and answers 409 when the thread's provider does not declare
+`capabilities.supportsCommandBackground`. The route is
+`POST /threads/:id/commands/background`; it reaches the bridge through the
+`thread.commands.background` host command and the bridge's
+`thread/commands/background` request. The timeline's "Move to background"
+button on a running command row and `bb thread background` call this same
+route. Claude Code also backgrounds on its own when a steer arrives
+mid-command, which does not go through this route.
+
+Docs: [provider-bridge-protocol.md](provider-bridge-protocol.md), "Turn
+lifecycle".
+
+Before stabilizing, decide whether callers need to target one command (the
+bridge request has no item id today, so every blocking command in the thread
+moves), whether subagent commands should move with the main thread's, and
+whether other providers with background shells (Codex) should implement it.
+
+## `bb.sdk.system.experimental_privateBuildUpdateDraft`
+
+Returns the configured private-build project and an editable upgrade prompt
+for a requested public release version. It does not create a thread, select a
+model, install an update, or restart BB. The typed arguments and result are
+`ExperimentalSystemPrivateBuildUpdateDraftArgs` and
+`ExperimentalSystemPrivateBuildUpdateDraftResult`.
+
+Before stabilizing, confirm release-version validation, source-project
+selection across hosts, and whether callers need a release URL. Verify that
+the UI preserves ordinary drafts and reuses each project's release draft.
+
 ## Server list (`experimental_useServers`, `experimental_hasServers`, `@get-bb/plugin-sdk/app`)
 
 `experimental_useServers()` returns `{ status, servers, switchTo, addServer,
@@ -569,6 +620,20 @@ Before stabilization, decide
 whether desktop custom-server ids should survive a URL edit (they hash the
 URL today), and verify switching on iOS, Android and desktop with account and
 custom servers, including a mobile route pinned to a profile by a deep link.
+
+## Composer placeholder
+
+`ComposerCustomization.experimental_placeholder` is a component drawn inside
+the empty editor in place of bb's placeholder text; the first registered one
+that applies to the composer kind wins. Composer boxes render it through
+`ExperimentalComposerContributions.Placeholder`, and bb's composer grows to
+fit it and keeps that height while the user types.
+
+Docs: Plugin Guide, Banners (`plugins/plugin-api-docs/src/surfaces.ts`).
+
+Before stabilization, decide whether several plugins' placeholders should
+combine, whether the editor should keep the placeholder's height while
+typing, and how screen readers should announce it (it is `aria-hidden` today).
 
 ## Composer popups
 
@@ -1930,7 +1995,9 @@ New Thread environment picker renders beside that provider. Its props are
 reports `{ status: "ready", value }` or `{ status: "blocked", reason }`.
 Inputs are persisted and readable by every plugin, so they must hold no
 secrets. The branch picker, branch hook and checkout-state hook are the host's
-branch and checkout primitives for such controls.
+branch and checkout primitives for such controls; the checkout-state hook
+reports git, unborn, detached, dirty, current-branch, default-branch, and
+operation facts.
 
 Docs: `frontend-components.md` (environment row, branch and checkout
 primitives). Only the API index names the slot registration itself.
@@ -2443,6 +2510,45 @@ Docs: `backend-sdk.md`.
 3. **Actions.** Confirm `archive` and `delete` are the only cascading
    actions worth previewing.
 
+## `experimental_useSidebarThreads({ experimental_archivedProjectId })`
+
+With `experimental_lifecycles` including `"archived"`, limits the archived
+pages to one project through the same server-paged archive query core's
+archived-threads settings use (`useArchivedThreads({ projectId })`), so a
+plugin can show one project's archive without loading every project's. The
+T3 sidebar's Archive view passes its selected project.
+
+**Audit before stabilizing.**
+
+1. **Shape.** Decide whether a general archive filter object (project, kind)
+   should replace this single field.
+
+## `bb.sdk.threads.experimental_moveToProject`
+
+`POST /threads/move` with `{ threadIds, projectId }` (1–200 ids) moves each
+thread, every thread in its deletion tree (sub-threads and lifecycle-owned
+threads) and the workspaces those threads use to `projectId`, and returns
+`{ movedThreadIds, movedEnvironmentIds }`. A workspace moves only when every
+non-deleted thread using it moves too; otherwise the request fails with 409
+naming the threads that stay, and nothing changes. It also fails with 409
+when the target already has a workspace at the same machine path, and when
+the target is Personal and a workspace is not a personal workspace. Owned
+attachments are copied into the target project and their ownership is
+repointed there. Threads already in the target are skipped. `bb thread move` uses it.
+
+Docs: `bb-guide-thread-messaging.md`.
+
+**Audit before stabilizing.**
+
+1. **Shared project checkouts.** A thread working in its project's main
+   checkout shares that workspace with its siblings, so it cannot move alone.
+   Decide whether the target should get its own environment record for the
+   same folder instead.
+2. **Running threads.** A thread mid-turn moves too. Confirm no runtime path
+   caches the project id across a turn.
+3. **Core UI.** No app surface offers it yet; core's thread menu and
+   multi-select bar should route through the same call before stabilizing.
+
 ## `bb.sdk.threads.experimental_export` / `experimental_import`
 
 A thread file (`application/zstd`) is zstd-compressed JSONL. The first line is
@@ -2602,6 +2708,36 @@ of the calling plugin, exactly like a successful tool call or CLI command, and
 sends nothing for non-public plugins or when usage data is off. Each plugin's
 use is sent at most once per day. Forks of these plugins inherit the call, so
 removing it later means leaving a no-op stub.
+
+## `bb.hosts.internal_DO_NOT_USE_setCheckoutStates`
+
+Internal to the private project board plugin
+(`customizations/plugins/bb-plugin-project-board`): the `internal_DO_NOT_USE_`
+prefix marks members that are not part of the plugin API, are not offered to
+third-party plugins, and may change or disappear in any release.
+
+`internal_DO_NOT_USE_setCheckoutStates(states)` replaces every checkout state
+the calling plugin reported before. Each `InternalDoNotUsePluginCheckoutState`
+is one project folder on one machine (`hostId`, `path`) with its `ahead`,
+`behind`, and `dirty` counts. The server validates the list, keeps it in
+memory per plugin, matches it to project sources by machine and exact path,
+and drops it when the plugin is disabled or uninstalled. `GET
+/api/v1/project-host-rankings` (`sdk.projects.hostRankings()`) orders each
+project's machines: a copy behind its upstream goes last; otherwise the
+machine where a top-level thread in the project started most recently comes
+first. Ties go to unpushed commits or local changes, then a copy that matches
+its upstream, then one never reported, then the default source, then the server
+machine. The New thread composer starts on the first usable machine in that
+order unless a machine was picked for this composer or seeded. A machine
+remembered in the browser is used only when the ranking does not include it.
+
+Core callers: none. The project board reports the git state it already
+inspects on every machine, so bb adds no git reads or fetches of its own.
+
+**Audit before stabilizing.** Decide whether core should read checkout state
+from its own daemons instead, so the ranking works without the board, and
+whether the board should then read core's state rather than inspect
+machines itself.
 
 ## `bb.internal_DO_NOT_USE_database`
 
@@ -3194,7 +3330,7 @@ A plugin declares one `bb.host` Node entry with
 server, and calls methods on an explicit enrolled host through
 `bb.hosts.experimental_client`. The client can observe unexpected worker exits
 and ephemeral host signals. Handlers can hold retention leases, and idle
-workers are evicted after five minutes. `experimental_killProcessesWithCwdUnder`
+workers are evicted after one minute. `experimental_killProcessesWithCwdUnder`
 reaps processes working under any of the given directories before they are
 deleted (the SDK still accepts the pre-0.6.27 `{ directory }` shape at
 runtime), and `experimental_readProcessIdentity(pid)` returns
@@ -3336,8 +3472,9 @@ Docs: `frontend-core-slots.md`, `frontend-components.md`.
 One consumer: the Tasks plugin's open-task count.
 
 A nav panel hook returning `ExperimentalBadge`
-(`{ count?, text?, tone?, label }`) or `null`. `count` and `text` are
-exclusive; `text` is at most 8 characters; `tone` is `neutral` (the default),
+(`{ count?, text?, tone?, label, subPath? }`) or `null`. `count` and `text` are
+exclusive; `subPath` is where activating the entry opens the panel while the
+badge shows, used by automations to open the one that failed; `text` is at most 8 characters; `tone` is `neutral` (the default),
 `warning`, or `critical`, and bb owns the colors. The sidebar navigation model
 runs the hook once per registered panel in the plugin's slot scope and crash
 boundary and hands the value to every navigation provider as `item.badge`.
@@ -4594,8 +4731,11 @@ Docs: `frontend-thread-list.md`.
 
 ## AI services (`bb.experimental_aiServices.register`)
 
-Registers `{ id, displayName, complete?, transcribe?, status? }`. `complete`
-serves thread titles and commit messages, `transcribe` serves voice input,
+Registers `{ id, displayName, complete?, transcribe?, status? }`.
+`complete(prompt, { signal, experimental_quality })` serves thread titles and
+commit messages (`"fast"`) and thread retitles (`"thorough"`, allowed 20 s,
+with the whole recent conversation in the prompt; the codex plugin answers it
+with a larger model), `transcribe` serves voice input,
 and `status` feeds pickers and Automatic. The user selects per task
 (`automatic`, `off`, or `{ pluginId, serviceId }`), and an explicit pick
 never falls through to another service.
@@ -4604,9 +4744,11 @@ Docs: `backend-cli-agents.md`, [provider-plugin-api.md](provider-plugin-api.md) 
 
 **Audit before stabilizing.**
 
-1. **Structured input.** Confirm a bare prompt string stays enough, or whether
-   services need the task (title vs commit) or a length hint without breaking
-   the "plugin owns the model" split.
+1. **Structured input.** Confirm a bare prompt string plus the
+   `experimental_quality` hint stays enough, or whether services need the task
+   (title vs commit vs retitle) or a length hint without breaking the "plugin
+   owns the model" split. Stabilizing `experimental_quality` needs the audit,
+   a project-wide rename, and removal of this note.
 2. **Status freshness.** The picker and the microphone can show a status up
    to 10 s stale, and a task past that age waits up to 2 s for a fresh one; a
    plugin whose readiness flips (sign-in, quota) might want to push a change
@@ -6017,6 +6159,10 @@ Docs: `frontend-hooks-and-ui.md` (`setSelection` and the `selection` read).
 7. **Selection read.** Audit snapshot identity across provider catalog
    reconciliation and off-screen composer lifetimes.
 
+## Provider session availability
+
+`PluginProviderDeclaration.experimental_getThreadInputAvailability` checks a saved session without resuming it. Core calls it for `GET /threads/:id/input-availability` and before submitting or editing a prompt. It returns `available`, `locked`, or `unavailable`; blocked results include user-facing copy. Omission means this provider has no exclusive-session check. Providers implementing this hook also opt into automatic idle session release after the last focused BB thread tab is left; active turns, pending submissions, and background work retain ownership. Codex currently checks open writer-lock descriptors and daemon ancestry using `lsof` and `ps` on macOS/Linux; Windows retains immediate provider rejection. Audit native cross-platform lock probes, cancellation, host disconnects, ownership races, and provider failure isolation before stabilization.
+
 ## Desktop browser control
 
 `bb.sdk.experimental_desktopBrowsers` (`ExperimentalDesktopBrowsersArea` and
@@ -6122,6 +6268,28 @@ Before stabilization, audit path portability and session freshness after
 machine re-enrollment, and cleanup retry behavior across unavailable
 providers, concurrent attempts, and environments shared by archived and live
 threads.
+
+## Environment push
+
+`bb.sdk.environments.experimental_push({ environmentId })` pushes the
+environment's committed work and returns `{ upstreamRef, pushedCommitCount }`.
+A branch with an upstream pushes to it; a branch without one is published to
+`origin` (or the only remote) with upstream tracking set, but only when it has
+commits beyond the environment's merge base branch. It rejects with 409
+`no_changes` when nothing is unpushed, and 409 `push_failed` with git's message
+when the remote rejects the push. Git runs non-interactively, so pushes needing
+a credential prompt fail instead of hanging. The Git plugin's Push header
+action (`plugins/git/ui/push/push-action.ts`, a `placement: "header"` thread
+action beside Commit) calls this method. It shows when the Git plugin's
+`showCommitButton` setting is on, the thread is not archived, the header has a
+reusable environment, the workspace has no uncommitted changes, and
+`resolveWorkspacePushTarget` (`bb-plugin-bb--git/push-target`) finds a target.
+The server route applies the same rule to a fresh Git plugin status read. CLI:
+`bb environment push <id> [--json]`.
+
+Before stabilization, audit diverged branches (ahead and behind), upstreams
+whose remote branch name differs from the local branch, repositories with
+several remotes and no `origin`, and whether callers need force-with-lease.
 
 ## Host process primitives (`@get-bb/plugin-sdk/host`)
 
@@ -6430,7 +6598,8 @@ should replace it.
 ## Thread settled outcomes
 
 `experimental_thread.settled` delivers one `PluginThreadSettledEvent`, a union
-over every way a thread's work ends: `completed` (with `lastAssistantText`),
+over every way a thread's work ends: `completed` (with `lastAssistantText`,
+and `silent` when the turn answered `::silent`),
 `failed` (with `error`), `cancelled` (with the removed queued `entry`, so
 `entry.originPluginId` names whose message it was), `archived` and `deleted`.
 Core emits it from the same seams as `thread.idle`, `thread.failed`,
@@ -6681,6 +6850,10 @@ same-id isolation and legacy override fallback, asset-vs-glyph precedence,
 cross-plugin overrides, reload/error/recursion behavior, accessibility and
 theme rendering on desktop and mobile. Keep metadata fetching and plugin
 branding separate from provider artwork resolution.
+
+## Idle session release
+
+`bb.sdk.threads.experimental_release({ threadId })` releases a restorable idle provider session without interrupting active turns, pending submissions, or background work. It returns `{ released: false }` when busy and does not queue an interruption. Audit cross-host ordering, late background events, and resume continuity before stabilization. The CLI equivalent is `bb thread release <id>`.
 
 ## `experimental_ThreadStatusGlyph` (`@get-bb/plugin-sdk/app`)
 
@@ -7385,7 +7558,7 @@ to `composer`.
 
 ## Retired environment git reads (`bb.sdk.environments.status`, `diff`, `diffFiles`, `diffPatch`, `diffFile`, `diffBranches`, `experimental_diffViewed`, `experimental_markDiffViewed`, `experimental_clearDiffViewed`)
 
-These nine `PluginBbSdk.environments` methods are gone from the public typings, the Plugin Guide and the authoring docs; the Git plugin's RPC contract (`bb--git`: `status`, `diff`, `files`, `patches`, `fileSide`, `branches`, `viewed`, `markViewed`, `clearViewed`) replaces them, and core's HTTP routes are deleted. Viewed marks live in the Git plugin's own database (`plugins/git/server/viewed.ts`), keyed by environment, target (`uncommitted`, `commit:<sha>`, `branch_committed:<branch>`, `all:<branch>`) and path. Migration `0151_hand_diff_viewed_files_to_git_plugin` copies core's `diff_viewed_files` rows into the plugin's KV entry `viewedMarksFromCore` and drops the table; the plugin moves them into its database on its next load and deletes the entry. Marks of environments that no longer exist are deleted when the plugin loads, replacing the old foreign-key cascade. Published and git-sourced plugins keep working: `packages/sdk/src/areas/retired-environment-reads.ts` adds runtime adapters with the old shapes that call `POST /api/v1/plugins/bb--git/rpc/<method>`, so they fail with the RPC error when the Git plugin is disabled. `bb-plugin-build` scans app and server bundles for calls to them (`packages/plugin-build/src/retired-sdk-members.ts`) and prints a warning with the replacement RPC call; `bb plugin build`, `bb plugin dev` and server-side builds at install and update log it, and never fail. Callers are marketplace plugins written against the old SDK (vantage, diff-tree, firstmate, diff-viewed among them; danielbachhuber/bb-plugins' diff-viewed also calls the three Viewed methods). Remove the adapters, and `viewedMarksFromCore` handling in the Git plugin, after those plugins migrate.
+These nine `PluginBbSdk.environments` methods are gone from the public typings, the Plugin Guide and the authoring docs; the Git plugin's RPC contract (`bb--git`: `status`, `diff`, `files`, `patches`, `fileSide`, `branches`, `viewed`, `markViewed`, `clearViewed`) replaces them, and core's HTTP routes are deleted. Viewed marks live in the Git plugin's own database (`plugins/git/server/viewed.ts`), keyed by environment, target (`uncommitted`, `commit:<sha>`, `branch_committed:<branch>`, `all:<branch>`) and path. Migration `0158_hand_diff_viewed_files_to_git_plugin` copies core's `diff_viewed_files` rows into the plugin's KV entry `viewedMarksFromCore` and drops the table; the plugin moves them into its database on its next load and deletes the entry. Marks of environments that no longer exist are deleted when the plugin loads, replacing the old foreign-key cascade. Published and git-sourced plugins keep working: `packages/sdk/src/areas/retired-environment-reads.ts` adds runtime adapters with the old shapes that call `POST /api/v1/plugins/bb--git/rpc/<method>`, so they fail with the RPC error when the Git plugin is disabled. `bb-plugin-build` scans app and server bundles for calls to them (`packages/plugin-build/src/retired-sdk-members.ts`) and prints a warning with the replacement RPC call; `bb plugin build`, `bb plugin dev` and server-side builds at install and update log it, and never fail. Callers are marketplace plugins written against the old SDK (vantage, diff-tree, firstmate, diff-viewed among them; danielbachhuber/bb-plugins' diff-viewed also calls the three Viewed methods). Remove the adapters, and `viewedMarksFromCore` handling in the Git plugin, after those plugins migrate.
 
 `PLUGIN_CLI_OUTPUT_MAX_BYTES` is 32 MiB (was 1 MiB) so `bb git diff` and
 `bb git file` print what `bb environment diff` and `diff-file` printed: a diff
@@ -7540,6 +7713,10 @@ the child's `HTTP_PROXY`/`HTTPS_PROXY` (either case) is not an `http:`/`https:`
 URL, drop network flags opted out with `NODE_USE_ENV_PROXY=0` or
 `NODE_USE_SYSTEM_CA=0`, and otherwise append loopback hosts to the child's
 `NO_PROXY`. These are host-local primitives, not remote-machine RPCs.
+`experimental_findGitBashProcessGroup` and
+`experimental_stopGitBashProcessGroup` stop everything a Windows Git Bash
+script started, which `taskkill /T` alone misses. The automations plugin and
+the daemon's setup and teardown scripts use them.
 
 Core callers use the same process-utils implementation: server and desktop
 launchers, daemon provider installation and terminals, provider workers,

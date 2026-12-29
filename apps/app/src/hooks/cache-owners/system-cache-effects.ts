@@ -6,8 +6,8 @@ import type {
   SystemProviderCatalogEntry,
 } from "@bb/server-contract";
 import {
-  allEnvironmentFilePreviewQueryKeyPrefix,
   allEnvironmentQueryKeyPrefix,
+  allFileVersionQueryKeyPrefix,
   allHostQueryKeyPrefix,
   allMachineEnvironmentQueryKeyPrefix,
   allProjectPathsQueryKeyPrefix,
@@ -18,11 +18,9 @@ import {
   allTerminalsQueryKeyPrefix,
   allThreadConversationOutlineQueryKeyPrefix,
   allThreadDetailBootstrapQueryKeyPrefix,
-  allThreadHostFilePreviewQueryKeyPrefix,
   allThreadPendingInteractionsQueryKeyPrefix,
   allThreadQueuedMessagesQueryKeyPrefix,
   allThreadQueryKeyPrefix,
-  allThreadStorageFilePreviewQueryKeyPrefix,
   allThreadStorageFilesQueryKeyPrefix,
   allThreadStorageLocationsQueryKeyPrefix,
   allThreadStoragePathsQueryKeyPrefix,
@@ -288,11 +286,9 @@ function getServerReconnectInvalidationQueryKeys(): QueryKey[] {
     allThreadStorageFilesQueryKeyPrefix(),
     allThreadStorageLocationsQueryKeyPrefix(),
     allThreadStoragePathsQueryKeyPrefix(),
-    allThreadStorageFilePreviewQueryKeyPrefix(),
-    allThreadHostFilePreviewQueryKeyPrefix(),
+    allFileVersionQueryKeyPrefix(),
     allTerminalsQueryKeyPrefix(),
     allEnvironmentQueryKeyPrefix(),
-    allEnvironmentFilePreviewQueryKeyPrefix(),
     hostPathExistenceQueryKeyPrefix(),
     allSystemProvidersQueryKeyPrefix(),
     allSystemExecutionOptionsQueryKeyPrefix(),
@@ -300,7 +296,7 @@ function getServerReconnectInvalidationQueryKeys(): QueryKey[] {
   ];
 }
 
-export function applyHostRenameResult({
+export function applyHostUpdateResult({
   host,
   queryClient,
 }: QueryClientArg & { host: Host }): void {

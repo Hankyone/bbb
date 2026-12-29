@@ -1,0 +1,348 @@
+.tracker-card {
+  overflow: hidden;
+  border: 1px solid color-mix(in oklab, var(--border) 88%, transparent);
+  border-radius: 0.625rem;
+  background: color-mix(in oklab, var(--popover) 94%, var(--background));
+  color: var(--foreground);
+  font-size: 0.75rem;
+  line-height: 1.15rem;
+}
+
+.tracker-card[data-busy="true"] {
+  cursor: progress;
+}
+
+.tracker-header-row {
+  min-height: 2rem;
+}
+
+.tracker-header {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 2rem;
+  align-items: center;
+  gap: 0.4rem;
+  border: 0;
+  background: transparent;
+  padding: 0.35rem 0.55rem;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+.tracker-header:hover {
+  background: var(--state-hover);
+}
+
+.tracker-header:focus-visible,
+.tracker-actions button:focus-visible,
+.tracker-criteria button:focus-visible,
+.tracker-agent-link:focus-visible {
+  outline: 1px solid var(--ring);
+  outline-offset: -1px;
+}
+
+.tracker-kind {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.25rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.tracker-target,
+.tracker-list-glyph,
+.tracker-chevron {
+  width: 0.875rem;
+  height: 0.875rem;
+  flex: 0 0 auto;
+}
+
+.tracker-list-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+}
+
+.tracker-title {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.tracker-status,
+.tracker-count {
+  flex: 0 0 auto;
+  color: var(--muted-foreground);
+  font-size: 0.67rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tracker-status[data-status="active"] {
+  color: var(--success-text, var(--muted-foreground));
+}
+
+.tracker-status[data-status="blocked"] {
+  color: var(--warning-text, var(--muted-foreground));
+}
+
+.tracker-chevron {
+  color: var(--muted-foreground);
+  transition: transform 150ms ease;
+}
+
+.tracker-chevron[data-open="true"] {
+  transform: rotate(180deg);
+}
+
+.tracker-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  border-top: 1px solid transparent;
+  opacity: 0;
+  pointer-events: none;
+  transition: grid-template-rows 150ms ease, opacity 120ms ease, border-color 120ms ease;
+}
+
+.tracker-body[data-open="true"] {
+  grid-template-rows: 1fr;
+  border-top-color: color-mix(in oklab, var(--border) 78%, transparent);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.tracker-body-inner {
+  min-height: 0;
+  max-height: min(14rem, 34dvh);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.tracker-goal-section,
+.tracker-section-block {
+  padding: 0.45rem 0.55rem;
+}
+
+.tracker-section-block[data-divided="true"] {
+  border-top: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
+}
+
+.tracker-section-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.25rem;
+  color: var(--muted-foreground);
+  font-size: 0.66rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.tracker-section-label span {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.tracker-criteria,
+.tracker-todo-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tracker-criteria button {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 0.4rem;
+  border: 0;
+  border-radius: 0.3rem;
+  background: transparent;
+  padding: 0.18rem 0.2rem;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+
+.tracker-criteria button:hover:not(:disabled) {
+  background: var(--state-hover);
+}
+
+.tracker-criteria button[data-done="true"] span:last-child {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+}
+
+.tracker-check {
+  display: inline-flex;
+  width: 0.9rem;
+  height: 0.9rem;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0.1rem;
+  border: 1px solid color-mix(in oklab, var(--muted-foreground) 70%, transparent);
+  border-radius: 0.22rem;
+  color: var(--primary-foreground);
+  font-size: 0.65rem;
+  line-height: 1;
+}
+
+.tracker-check[data-done="true"] {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.tracker-todo-row {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 0.35rem;
+  padding-top: 0.17rem;
+  padding-bottom: 0.17rem;
+  border-radius: 0.3rem;
+}
+
+.tracker-todo-row[data-status="in_progress"] {
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+}
+
+.tracker-todo-glyph {
+  width: 0.85rem;
+  flex: 0 0 auto;
+  color: var(--muted-foreground);
+  text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.66rem;
+}
+
+.tracker-todo-row[data-status="in_progress"] .tracker-todo-glyph {
+  color: var(--primary);
+  animation: tracker-pulse 1.4s steps(8, jump-none) infinite;
+}
+
+.tracker-todo-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.tracker-todo-text {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.tracker-todo-row[data-status="completed"] .tracker-todo-text,
+.tracker-todo-row[data-status="cancelled"] .tracker-todo-text {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+}
+
+.tracker-todo-meta {
+  display: block;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 0.65rem;
+  line-height: 0.95rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tracker-agent-link {
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 0.3rem;
+  background: transparent;
+  padding: 0.05rem 0.28rem;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.64rem;
+}
+
+.tracker-agent-link:hover {
+  background: var(--state-hover);
+  color: var(--foreground);
+}
+
+.tracker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem;
+  margin-top: 0.35rem;
+}
+
+.tracker-actions button {
+  border: 0;
+  border-radius: 0.3rem;
+  background: transparent;
+  padding: 0.18rem 0.38rem;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.67rem;
+}
+
+.tracker-actions button:hover:not(:disabled) {
+  background: var(--state-hover);
+  color: var(--foreground);
+}
+
+.tracker-actions button:disabled,
+.tracker-criteria button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.tracker-edit textarea {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  background: var(--background);
+  padding: 0.35rem 0.45rem;
+  color: var(--foreground);
+  font: inherit;
+}
+
+.tracker-edit textarea:focus-visible {
+  outline: 1px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.tracker-error {
+  border-top: 1px solid color-mix(in oklab, var(--destructive) 28%, transparent);
+  padding: 0.35rem 0.55rem;
+  color: var(--destructive);
+  font-size: 0.67rem;
+}
+
+
+@keyframes tracker-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tracker-body,
+  .tracker-chevron,
+  .tracker-header {
+    transition: none;
+  }
+  .tracker-todo-row[data-status="in_progress"] .tracker-todo-glyph {
+    animation: none;
+  }
+}

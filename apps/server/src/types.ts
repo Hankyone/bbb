@@ -20,6 +20,7 @@ import type { LifecycleDedupers } from "./lifecycle-dedupers.js";
 import type { NotificationHub } from "./ws/hub.js";
 import type { WatchInterestCoordinator } from "./ws/watch-interests.js";
 import type { HostSharedPortCoordinator } from "./ws/host-shared-ports.js";
+import type { CheckoutStateRegistry } from "./services/projects/project-host-ranking.js";
 import type { SkillTreeRegistry } from "./services/skills/injected-skills.js";
 import type { ProviderRegistryService } from "./services/providers/provider-registry.js";
 import type { AiServices } from "./services/ai/ai-services.js";
@@ -72,6 +73,7 @@ export interface AppDeps {
   terminalShells: TerminalShells;
   watchInterests: WatchInterestCoordinator;
   sharedPorts: HostSharedPortCoordinator;
+  checkoutStates: CheckoutStateRegistry;
   walCheckpointer: WalCheckpointer;
 }
 

@@ -55,6 +55,7 @@ import {
   listHostFiles,
   listHostPaths,
   readHostFile,
+  grantLocalFile,
   readHostFileChunk,
 } from "./command-handlers/host-files.js";
 import { writeHostFile } from "./command-handlers/file-write.js";
@@ -512,6 +513,18 @@ const commandHandlers: CommandHandlerMap = {
     await options.eventSink.flush();
     return { cancelled: true };
   },
+  "thread.commands.background": async (command, options) => {
+    let backgrounded = 0;
+    for (const owner of options.runtimeManager.listThreadOwnerEntries(
+      command.threadId,
+    )) {
+      const result = await owner.runtime.backgroundThreadCommands({
+        threadId: command.threadId,
+      });
+      backgrounded += result.backgrounded;
+    }
+    return { backgrounded };
+  },
   "thread.background_task.stop": async (command, options) => {
     const owners = options.runtimeManager.listThreadOwnerEntries(
       command.threadId,
@@ -645,6 +658,17 @@ const commandHandlers: CommandHandlerMap = {
       noVerify: true,
     });
   },
+  "workspace.push": async (command, options) => {
+    const entry = await requireResolvedWorkspaceForCommand({
+      environmentId: command.environmentId,
+      requireGit: true,
+      runtimeManager: options.runtimeManager,
+      workspaceContext: command.workspaceContext,
+    });
+    return entry.workspace.push({
+      setUpstreamRemote: command.setUpstreamRemote,
+    });
+  },
 };
 
 const onlineRpcHandlers: OnlineRpcHandlerMap = {
@@ -653,9 +677,21 @@ const onlineRpcHandlers: OnlineRpcHandlerMap = {
       throw new Error("Desktop browser broker unavailable");
     return options.desktopBrowserBroker.prove(command.challenge);
   },
+  "thread.release": async (command, options) => ({
+    released: await options.runtimeManager.releaseIdleThreadSession(
+      command.threadId,
+    ),
+  }),
   "environment.hook.run": runEnvironmentHook,
   "environment.hook.cancel": cancelEnvironmentHook,
   "environment.inspect_cleanup": inspectEnvironmentCleanup,
+  "terminal.resource_usage": async (command, options) => {
+    if (!options.readTerminalResourceUsage)
+      throw new Error("Terminal resource usage unavailable");
+    return {
+      terminals: await options.readTerminalResourceUsage(command.terminalIds),
+    };
+  },
   "desktop.browser.list_instances": forwardDesktopBrowserCommand,
   "desktop.browser.list_tabs": forwardDesktopBrowserCommand,
   "desktop.browser.create_tab": forwardDesktopBrowserCommand,
@@ -713,7 +749,13 @@ const onlineRpcHandlers: OnlineRpcHandlerMap = {
   "host.inspect_git_source": inspectHostGitSource,
   "host.list_branch_options": listHostBranchOptions,
   "host.read_file": readHostFile,
-  "host.read_file_chunk": readHostFileChunk,
+  "host.read_file_chunk": (command, _options, signal) =>
+    readHostFileChunk(command, signal),
+  "host.grant_local_file": (command, options, signal) => {
+    if (!options.desktopBrowserBroker)
+      throw new Error("Desktop app channel unavailable");
+    return grantLocalFile(command, options.desktopBrowserBroker, signal);
+  },
   "host.write_file": writeHostFile,
   "provider.list_models": (command, options) =>
     withResolvedBridgeLaunch(command, options, (args) =>

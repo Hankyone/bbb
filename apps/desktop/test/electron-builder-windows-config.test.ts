@@ -41,7 +41,7 @@ describe("electron-builder Windows config", () => {
     expect(config.win.target).toEqual([{ arch: ["x64"], target: "nsis" }]);
     expect(config.win.icon).toBe("assets/icon.png");
     expect(config.nsis).toEqual({ oneClick: true, perMachine: false });
-    expect(config.extraMetadata).toEqual({ name: "bb" });
+    expect(config.extraMetadata).toEqual({ name: "bbb" });
   });
 
   it("keeps the nightly install apart from the stable one", async () => {

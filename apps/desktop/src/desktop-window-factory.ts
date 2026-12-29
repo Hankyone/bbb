@@ -1,3 +1,4 @@
+import { EDITION } from "@bb/domain";
 import { nextZoomFactor } from "./desktop-zoom.js";
 import type { BbDesktopZoomCommand } from "@bb/desktop-contract";
 import type { BrowserWindowConstructorOptions, Event } from "electron";
@@ -140,6 +141,7 @@ interface CreateDesktopWindowFactoryArgs {
   onWindowCreated(browserWindow: DesktopBrowserWindow): void;
   shouldCloseWindow(): boolean;
   preloadPath: string;
+  showWindows: boolean;
   userDataPath: string;
 }
 
@@ -237,7 +239,7 @@ function createWindowOptions(
     minHeight: MIN_WINDOW_HEIGHT,
     minWidth: MIN_WINDOW_WIDTH,
     show: false,
-    title: "bb",
+    title: EDITION.name,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -415,7 +417,7 @@ export function createDesktopWindowFactory(
       }
 
       browserWindow.once("ready-to-show", () => {
-        browserWindow.show();
+        if (args.showWindows) browserWindow.show();
       });
       let closing = false;
       const saveOnChange = () => {

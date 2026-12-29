@@ -15,9 +15,10 @@ import {
   convertMessage,
   convertSteerMessage,
   isSuppressedSystemMessage,
-  materializeTimelinePlan,
+  materializePlannedRows,
   orderTimelineRows,
   type BuildTimelineRowsOptions,
+  type PlannedTimelineRow,
   type ThreadTimelineFromEventsOptions,
   type ThreadTimelineLiveStatus,
 } from "./build-thread-timeline.js";
@@ -40,7 +41,7 @@ import {
   TimelineProjectorMessages,
   type ProjectedMessage,
 } from "./timeline-projector-messages.js";
-import { planTurn } from "./timeline-row-plan.js";
+import { planTurn, steerSortSequences } from "./timeline-row-plan.js";
 
 export type ThreadTimelineProjectorOptions = Pick<
   ThreadTimelineFromEventsOptions,
@@ -60,14 +61,14 @@ interface PlacedTurn {
   turnId: string;
   draft: ProjectionTurnDraft;
   messages: PlacedMessage[];
-  rows: TimelineRow[] | null;
+  rows: PlannedTimelineRow[] | null;
 }
 
 interface PlacedMessage extends ProjectedMessage {
   kind: "message";
   turn: PlacedTurn | null;
   nested: EventProjectionMessage | null;
-  rows: TimelineRow[] | null;
+  rows: PlannedTimelineRow[] | null;
 }
 
 type Compare<T> = (left: T, right: T) => number;
@@ -222,7 +223,7 @@ export class ThreadTimelineProjector {
     for (const each of removed) this.remove(each);
     for (const each of added) this.add(each);
 
-    const planned: TimelineRow[] = [];
+    const planned: PlannedTimelineRow[] = [];
     for (const entry of this.entries) {
       const rows =
         entry.kind === "turn" ? this.turnRows(entry) : this.messageRows(entry);
@@ -233,7 +234,8 @@ export class ThreadTimelineProjector {
         message.turnRequest.status !== "pending" &&
         !isSuppressedSystemMessage(message)
       ) {
-        planned.push(convertSteerMessage(message, ""));
+        const row = convertSteerMessage(message, "");
+        planned.push({ row, sortSeq: row.sourceSeqStart });
       }
     }
     this.currentRows = orderTimelineRows(planned);
@@ -456,26 +458,27 @@ export class ThreadTimelineProjector {
     return running;
   }
 
-  private turnRows(turn: PlacedTurn): TimelineRow[] {
+  private turnRows(turn: PlacedTurn): PlannedTimelineRow[] {
     turn.rows ??= this.buildTurnRows(turn);
     return turn.rows;
   }
 
-  private buildTurnRows(turn: PlacedTurn): TimelineRow[] {
+  private buildTurnRows(turn: PlacedTurn): PlannedTimelineRow[] {
     if (this.messages.isDelegatedTurn(turn.turnId)) return [];
     if (
       turn.draft.turn.completedAt === null ||
       this.rowOptions.completedTurnDisplay === "flat"
     ) {
-      const rows: TimelineRow[] = [];
-      for (const each of turn.messages) {
-        for (const row of this.messageRows(each)) rows.push(row);
-      }
-      return rows;
+      const sortSeqBySteerId = steerSortSequences(this.rootMessages(turn));
+      return turn.messages.flatMap((each) => {
+        const rows = this.messageRows(each);
+        const sortSeq = sortSeqBySteerId.get(each.message.id);
+        return sortSeq === undefined
+          ? rows
+          : rows.map(({ row }) => ({ row, sortSeq }));
+      });
     }
-    const messages = turn.messages
-      .filter((each) => this.isAtRoot(each))
-      .map((each) => this.nest(each));
+    const messages = this.rootMessages(turn);
     if (messages.length === 0) return [];
     const draft = { ...turn.draft, turn: { ...turn.draft.turn } };
     for (const { message } of turn.messages) {
@@ -489,7 +492,13 @@ export class ThreadTimelineProjector {
       buildSourceTurn(draft.turn, messages),
       this.rowOptions.completedTurnDisplay,
       this.rowOptions.rowIdPrefix,
-    ).flatMap((item) => materializeTimelinePlan(item, this.rowOptions));
+    ).flatMap((item) => materializePlannedRows(item, this.rowOptions));
+  }
+
+  private rootMessages(turn: PlacedTurn): EventProjectionMessage[] {
+    return turn.messages
+      .filter((each) => this.isAtRoot(each))
+      .map((each) => this.nest(each));
   }
 
   private userBoundariesDuring(turn: PlacedTurn): number[] {
@@ -505,9 +514,12 @@ export class ThreadTimelineProjector {
     return [...sequences];
   }
 
-  private messageRows(placed: PlacedMessage): TimelineRow[] {
+  private messageRows(placed: PlacedMessage): PlannedTimelineRow[] {
     placed.rows ??= this.isAtRoot(placed)
-      ? convertMessage(this.nest(placed), this.rowOptions)
+      ? convertMessage(this.nest(placed), this.rowOptions).map((row) => ({
+          row,
+          sortSeq: placed.message.sourceSeqStart,
+        }))
       : [];
     return placed.rows;
   }

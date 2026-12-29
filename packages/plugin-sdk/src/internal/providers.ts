@@ -76,6 +76,7 @@ export function providerService(
         nativeSkillRoots,
         nativeCommandRoots,
         resolvesNativeRoots,
+        getThreadInputAvailability,
         ...rest
       } = declaration;
       return registrar.register({
@@ -104,6 +105,12 @@ export function providerService(
         ...(resolvesNativeRoots === undefined
           ? {}
           : { experimental_resolvesNativeRoots: resolvesNativeRoots }),
+        ...(getThreadInputAvailability === undefined
+          ? {}
+          : {
+              experimental_getThreadInputAvailability:
+                getThreadInputAvailability,
+            }),
       });
     },
   };

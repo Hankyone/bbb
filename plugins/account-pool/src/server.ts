@@ -16,6 +16,7 @@ import { PoolRetry, type RetryAvailability } from "./retry-contract.js";
 import { modelFamily } from "./quota.js";
 import { modelFamilySchema } from "./contracts.js";
 import { createUsageSource } from "./usage-source.js";
+import { notifySignInExpired } from "./sign-in-notification.js";
 import {
   createUpstreamTransport,
   transportErrorCode,
@@ -34,6 +35,7 @@ import {
 import {
   AVAILABILITY_PATH,
   HUB_TOKEN_HEADER,
+  PREFERRED_ACCOUNT_HEADER,
   PARENT_TOKEN_ENV,
   PARENT_URL_ENV,
   ParentAvailability,
@@ -199,6 +201,9 @@ export function createAccountPoolPlugin(
           `Account Pooler ${provider} transport failed: ${transportErrorCode(error)}.`,
         ),
       onAccountsChanged: () => void pool.emit("accountsChanged", {}),
+      onSignInRejected: (accountId) => {
+        void notifySignInExpired(ctx, accounts, accountId);
+      },
       onOAuthRefresh: (provider, accountId, outcome, detail) => {
         const message = `Account Pooler ${provider} account ${accountId} OAuth refresh ${outcome}: ${detail}`;
         if (outcome === "succeeded") ctx.log.info(message);
@@ -349,7 +354,10 @@ export function createAccountPoolPlugin(
     const contributeFor =
       (
         provider: PoolProvider,
-        serving: (token: string) => Promise<PoolEnvEntry[]>,
+        serving: (
+          token: string,
+          threadId: string | null,
+        ) => Promise<PoolEnvEntry[]>,
       ) =>
       async (context: { threadId: string | null; hostId: string }) => {
         const { threadId } = context;
@@ -363,13 +371,23 @@ export function createAccountPoolPlugin(
               await routing.recordRouted(threadId, context.hostId);
             }
           }
-          return [...(await serving(token)), ...markerEntries(token)];
+          return [...(await serving(token, threadId)), ...markerEntries(token)];
         }
         if (threadId !== null) {
           await ctx.storage.kv.delete(`retry-route:${threadId}`);
         }
         return parentPool === null ? [] : neutralized(provider);
       };
+    const claudeHubHeaders = async (token: string, threadId: string | null) => {
+      const preferred =
+        threadId === null ? null : await routing.preferredAccount(threadId);
+      return [
+        `${HUB_TOKEN_HEADER}: ${token}`,
+        ...(preferred === null
+          ? []
+          : [`${PREFERRED_ACCOUNT_HEADER}: ${preferred}`]),
+      ].join("\n");
+    };
     const subscriptionCacheEntries = async (): Promise<PoolEnvEntry[]> =>
       proxyingParent() === null &&
       (await operations.routesOnlyApiKeys("claude"))
@@ -395,7 +413,7 @@ export function createAccountPoolPlugin(
         : null;
     ctx.on(
       "providers/environment",
-      contributeFor("claude", async (token) => [
+      contributeFor("claude", async (token, threadId) => [
         {
           name: "ANTHROPIC_BASE_URL",
           value: { serverPath: HUB_BASE_PATH },
@@ -409,7 +427,7 @@ export function createAccountPoolPlugin(
         },
         {
           name: "ANTHROPIC_CUSTOM_HEADERS",
-          value: `${HUB_TOKEN_HEADER}: ${token}`,
+          value: await claudeHubHeaders(token, threadId),
           reason:
             "A remote machine's bb proxy replaces Authorization with its host key, so the hub reads this machine's token from its own header",
         },
@@ -496,6 +514,12 @@ export function createAccountPoolPlugin(
         if (timer !== null) clearTimeout(timer);
       }
     });
+    ctx.http.route(
+      "POST",
+      "/session/compacted",
+      (context) => hub.handleCompaction(context.req.raw),
+      { auth: "none" },
+    );
     for (const route of ["/v1/messages", "/v1/messages/count_tokens"]) {
       ctx.http.route(
         "POST",

@@ -38,7 +38,7 @@ export const compatibleMigrationHashes = [
   },
   {
     tag: "0132_thread_drafts",
-    when: 1790322211064,
+    when: 1791041423115,
     hash: "34086c32a5765e290293be611f00de29327ad1903e663f11b93d88eacfb95f7f",
   },
 ] as const satisfies readonly CompatibleMigrationHash[];

@@ -35,6 +35,7 @@ interface ThreadListCommandOptions {
   includeHidden?: boolean;
   limit?: string;
   offset?: string;
+  sort?: string;
 }
 
 export function registerListCommand(
@@ -110,6 +111,7 @@ export function registerListCommand(
       `At most this many threads (default ${LIST_COMMAND_DEFAULT_LIMIT})`,
     )
     .option("--offset <n>", "Skip this many threads")
+    .option("--sort <order>", "Sort order: recent (last activity first)")
     .option("--json", "Print machine-readable JSON output")
     .action(
       action(async (opts: ThreadListCommandOptions) => {
@@ -157,6 +159,12 @@ export function registerListCommand(
           flagName: "--section",
           value: opts.section,
         });
+        if (opts.limit !== undefined && !/^\d+$/u.test(opts.limit)) {
+          throw new Error("--limit must be a positive integer.");
+        }
+        if (opts.sort !== undefined && opts.sort !== "recent") {
+          throw new Error('--sort must be "recent".');
+        }
         const archived = opts.archived
           ? true
           : opts.includeArchived || threadIds.length > 0
@@ -174,6 +182,7 @@ export function registerListCommand(
           ...(opts.includeHidden ? { includeHidden: true } : {}),
           limit,
           ...(offset === undefined ? {} : { offset }),
+          ...(opts.sort === "recent" ? { sort: "recent" as const } : {}),
         });
         if (outputJson(opts, threads)) return;
         if (threads.length === 0) {

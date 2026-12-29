@@ -73,6 +73,7 @@ const STORY_GLOBAL_VARIABLES = [
 const STORY_AI_SERVICES: SystemAiServicesResponse = {
   selections: {
     "thread-title": { mode: "automatic" },
+    "thread-retitle": { mode: "automatic" },
     "commit-message": { mode: "automatic" },
     voice: { mode: "automatic" },
   },
@@ -240,6 +241,7 @@ const systemVersion = {
   source: "npm",
   updateAvailable: false,
   isDevelopment: false,
+  releaseTag: null,
   upgradeCommand: "npx bb-app@latest",
 } satisfies SystemVersionResponse;
 

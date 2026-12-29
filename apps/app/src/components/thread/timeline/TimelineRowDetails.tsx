@@ -15,6 +15,7 @@ import { LazyTimelineFileDiffBlock } from "./LazyTimelineFileDiffBlock.js";
 import { ToolCallDetailBlock } from "./ToolCallDetailBlock.js";
 import { QuestionWorkRowBody } from "./QuestionWorkRowBody.js";
 import { WorkflowWorkRowBody } from "./WorkflowWorkRowBody.js";
+import { RunningCommandBackgroundButton } from "./RunningCommandBackgroundButton.js";
 import {
   PlanStepsWorkRowBody,
   PresentationDetail,
@@ -241,6 +242,7 @@ function CommandWorkRowBody({ row }: CommandWorkRowBodyProps) {
         streaming={row.status === "pending"}
       />
       <OutputPreviewNote fullOutput={fullOutput} row={row} />
+      <RunningCommandBackgroundButton row={row} />
     </div>
   );
 }

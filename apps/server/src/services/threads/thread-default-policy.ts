@@ -14,11 +14,9 @@ import type {
   EnvironmentArgs,
   ProviderEnvironmentArgs,
 } from "@bb/server-contract";
-import { COMMAND_TIMEOUT_MS } from "../../constants.js";
 import type { WorkSessionDeps } from "../../types.js";
 import type { ProviderRegistryService } from "../providers/provider-registry.js";
 import { ApiError } from "../../errors.js";
-import { callHostRetryableOnlineRpc } from "../hosts/online-rpc.js";
 import { requireConnectedPrimaryHostId } from "../hosts/primary-host.js";
 import { ensureHostSessionReadyForWork } from "../hosts/host-lifecycle.js";
 import type { GitCheckoutInspector } from "../environments/provider-availability.js";
@@ -26,15 +24,20 @@ import {
   findProjectDefaultSourceHostId,
   resolveProjectWorkspaceTarget,
 } from "../projects/project-workspace.js";
-import {
-  checkoutProviderInputs,
-  worktreeProviderInputs,
-} from "./thread-environment-placement.js";
+import { checkoutProviderInputs } from "./thread-environment-placement.js";
 import { isLiveParentThread, type ParentThread } from "./thread-parent.js";
 
 export const DEFAULT_REASONING_LEVEL: ReasoningLevel = "medium";
 
 const DEFAULT_PERMISSION_MODE: PermissionMode = "auto";
+
+function resolveProductDefaultPermissionMode(
+  providerId: string | undefined,
+): PermissionMode {
+  return providerId === "codex" || providerId === "claude-code"
+    ? "full"
+    : DEFAULT_PERMISSION_MODE;
+}
 
 function listDefaultProviderIdCandidates(
   registry: ProviderRegistryService,
@@ -253,7 +256,9 @@ export function resolveThreadExecutionDefaults(
         : (project?.permissionMode ??
           resolveSupportedPermissionMode(registry, {
             providerId: args.providerId,
-            preferredPermissionMode: DEFAULT_PERMISSION_MODE,
+            preferredPermissionMode: resolveProductDefaultPermissionMode(
+              args.providerId,
+            ),
           })),
     reasoningLevel:
       parent?.reasoningLevel ??
@@ -287,26 +292,6 @@ async function resolveProjectDefaultHostId(
   return requireConnectedPrimaryHostId(deps);
 }
 
-async function projectSourceHasWorktreeBase(
-  deps: WorkSessionDeps,
-  inspectGitCheckout: GitCheckoutInspector,
-  hostId: string,
-  path: string,
-): Promise<boolean> {
-  const { checkout } = await inspectGitCheckout({ hostId, path });
-  if (checkout.kind === "branch") return true;
-  const inspection = await callHostRetryableOnlineRpc(deps, {
-    hostId,
-    timeoutMs: COMMAND_TIMEOUT_MS,
-    command: {
-      type: "host.inspect_git_source",
-      path,
-      remoteRefresh: "background",
-    },
-  });
-  return inspection.defaultWorktreeBaseBranch !== null;
-}
-
 export async function resolveProjectDefaultThreadEnvironment(
   deps: WorkSessionDeps,
   args: { projectId: string; inspectGitCheckout: GitCheckoutInspector },
@@ -330,31 +315,13 @@ export async function resolveProjectDefaultThreadEnvironment(
     hostId,
     projectId: args.projectId,
   });
-  if (
-    !(await projectSourceHasWorktreeBase(
-      deps,
-      args.inspectGitCheckout,
-      hostId,
-      source.path,
-    ))
-  ) {
-    return {
-      type: "provider",
-      environmentProviderId: requireDefaultEnvironmentProvider(
-        DEFAULT_ENVIRONMENT_PROVIDER_ID.projectCheckout,
-      ),
-      machine: { type: "existing", hostId },
-      inputs: checkoutProviderInputs(source.path, undefined),
-    };
-  }
-
   return {
     type: "provider",
     environmentProviderId: requireDefaultEnvironmentProvider(
-      DEFAULT_ENVIRONMENT_PROVIDER_ID.gitWorktree,
+      DEFAULT_ENVIRONMENT_PROVIDER_ID.projectCheckout,
     ),
     machine: { type: "existing", hostId },
-    inputs: worktreeProviderInputs({ kind: "default" }),
+    inputs: checkoutProviderInputs(source.path, undefined),
   };
 }
 
@@ -419,21 +386,10 @@ export async function resolveCreateThreadEnvironment(
     args.projectId !== PERSONAL_PROJECT_ID &&
     args.requestedEnvironment.type === "project-default"
   ) {
-    const parentEnvironment = getEnvironment(
-      deps.db,
-      parentThread.environmentId,
-    );
-    if (parentEnvironment === null) {
-      throw new Error("Parent thread environment is missing");
+    if (!parentThread.environmentId) {
+      throw new Error("Parent thread is missing an environment");
     }
-    return {
-      type: "provider",
-      environmentProviderId: requireDefaultEnvironmentProvider(
-        DEFAULT_ENVIRONMENT_PROVIDER_ID.gitWorktree,
-      ),
-      machine: { type: "existing", hostId: parentEnvironment.hostId },
-      inputs: worktreeProviderInputs({ kind: "default" }),
-    };
+    return { type: "reuse", environmentId: parentThread.environmentId };
   }
   const environment =
     args.requestedEnvironment.type === "project-default"
@@ -457,36 +413,6 @@ export async function resolveCreateThreadEnvironment(
         hostId: requireHostEnvironmentId(environment),
       },
       inputs: null,
-    };
-  }
-
-  if (hasLiveParent && isImplicitHostDefaultEnvironment(environment)) {
-    return {
-      type: "provider",
-      environmentProviderId: requireDefaultEnvironmentProvider(
-        DEFAULT_ENVIRONMENT_PROVIDER_ID.gitWorktree,
-      ),
-      machine: {
-        type: "existing",
-        hostId: requireHostEnvironmentId(environment),
-      },
-      inputs: worktreeProviderInputs({ kind: "default" }),
-    };
-  }
-  if (
-    hasLiveParent &&
-    environment.type === "provider" &&
-    environment.environmentProviderId ===
-      DEFAULT_ENVIRONMENT_PROVIDER_ID.projectCheckout &&
-    args.requestedEnvironment.type === "project-default"
-  ) {
-    return {
-      type: "provider",
-      environmentProviderId: requireDefaultEnvironmentProvider(
-        DEFAULT_ENVIRONMENT_PROVIDER_ID.gitWorktree,
-      ),
-      machine: environment.machine,
-      inputs: worktreeProviderInputs({ kind: "default" }),
     };
   }
 

@@ -91,6 +91,26 @@ function swipeToast(
 }
 
 describe("AppToaster", () => {
+  it("places compact viewport toasts at the top center", async () => {
+    const toaster = await renderToaster(true);
+    expect(toaster?.getAttribute("data-x-position")).toBe("center");
+    expect(toaster?.getAttribute("data-y-position")).toBe("top");
+    expect(toaster?.style.getPropertyValue("--offset-top")).toBe(
+      "calc(env(safe-area-inset-top) + var(--bb-app-chrome-row-height) + 16px)",
+    );
+    expect(toaster?.style.getPropertyValue("--mobile-offset-top")).toBe(
+      "calc(env(safe-area-inset-top) + var(--bb-app-chrome-row-height) + 16px)",
+    );
+    const sideOffset =
+      "calc(max(env(safe-area-inset-left), env(safe-area-inset-right)) + 16px)";
+    expect(toaster?.style.getPropertyValue("--mobile-offset-left")).toBe(
+      sideOffset,
+    );
+    expect(toaster?.style.getPropertyValue("--mobile-offset-right")).toBe(
+      sideOffset,
+    );
+  });
+
   it.each([
     ["left", 200, 120],
     ["right", 120, 200],

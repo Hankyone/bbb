@@ -1659,6 +1659,37 @@ describe("ComposerBox controlled value sync", () => {
     );
   });
 
+  it("recalls the newest prompt once history requested by ArrowUp arrives", async () => {
+    const newest = promptInputToDraft([
+      { type: "text", text: "newest prompt", mentions: [] },
+    ]);
+    const view = render(<PromptBoxHistoryNavigationHarness entries={[]} />);
+    await waitForPromptFocus();
+
+    fireEvent.keyDown(getPromptEditorElement(), { key: "ArrowUp" });
+    view.rerender(<PromptBoxHistoryNavigationHarness entries={[newest]} />);
+    await waitFor(() =>
+      expect(getPromptEditorElement().textContent).toBe("newest prompt"),
+    );
+  });
+
+  it("leaves the composer alone when history arrives after another key", async () => {
+    const newest = promptInputToDraft([
+      { type: "text", text: "newest prompt", mentions: [] },
+    ]);
+    const view = render(<PromptBoxHistoryNavigationHarness entries={[]} />);
+    await waitForPromptFocus();
+
+    fireEvent.keyDown(getPromptEditorElement(), { key: "ArrowUp" });
+    fireEvent.keyDown(getPromptEditorElement(), { key: "Escape" });
+    view.rerender(<PromptBoxHistoryNavigationHarness entries={[newest]} />);
+    await act(
+      () =>
+        new Promise((resolve) => requestAnimationFrame(() => resolve(null))),
+    );
+    expect(getPromptEditorElement().textContent).not.toContain("newest prompt");
+  });
+
   it("applies an added quote before focus-end insertion can edit the old document", () => {
     const draft = composerDraftStore();
     const view = render(<PromptBoxRaceHarness draft={draft} insertKey={0} />);
@@ -3303,6 +3334,95 @@ describe("ComposerBox compact layout", () => {
     } finally {
       restoreMatchMedia();
     }
+  });
+
+  it("dismisses the keyboard after a touch submit on a phone that reports a wide viewport", () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(pointer: coarse)",
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }));
+    onTestFinished(() => vi.mocked(window.matchMedia).mockRestore());
+    const onSubmit = vi.fn();
+    render(
+      <ControlledComposerBox
+        {...createPromptBoxProps({ value: "Send from the app", onSubmit })}
+      />,
+    );
+    const editor = getPromptEditorElement();
+    act(() => editor.focus());
+    const submit = screen.getByRole("button", { name: "Submit (Enter)" });
+    vi.spyOn(submit, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 40, 40),
+    );
+    const touch = {
+      button: 0,
+      pointerType: "touch",
+      pointerId: 1,
+      isPrimary: true,
+      clientX: 20,
+      clientY: 20,
+    };
+
+    fireEvent.pointerDown(submit, touch);
+    expect(document.activeElement).toBe(editor);
+    fireEvent.pointerUp(submit, touch);
+
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(document.activeElement).not.toBe(editor);
+  });
+
+  it("keeps the keyboard dismissed when a touch submit's compatibility events land elsewhere", () => {
+    onTestFinished(mockPointerCoarse(true));
+    function Harness() {
+      const [value, setValue] = useState("Send this follow-up");
+      return (
+        <ControlledComposerBox
+          {...createPromptBoxProps({
+            value,
+            onChange: (next) => setValue(next),
+            onSubmit: () => setValue(""),
+          })}
+        />
+      );
+    }
+    render(<Harness />);
+    const editor = getPromptEditorElement();
+    act(() => editor.focus());
+    const submit = screen.getByRole("button", { name: "Submit (Enter)" });
+    vi.spyOn(submit, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 40, 40),
+    );
+    const touch = {
+      button: 0,
+      pointerType: "touch",
+      pointerId: 1,
+      isPrimary: true,
+      clientX: 20,
+      clientY: 20,
+    };
+
+    fireEvent.pointerDown(submit, touch);
+    fireEvent.pointerUp(submit, touch);
+    expect(document.activeElement).not.toBe(editor);
+
+    const form = editor.closest("form")!;
+    expect(fireEvent.mouseDown(form, { button: 0, detail: 1 })).toBe(false);
+    fireEvent.mouseUp(form, { button: 0, detail: 1 });
+    fireEvent.click(form, { detail: 1 });
+    expect(document.activeElement).not.toBe(editor);
+
+    act(() => editor.focus());
+    expect(document.activeElement).not.toBe(editor);
+
+    fireEvent.pointerDown(editor, touch);
+    act(() => editor.focus());
+    expect(document.activeElement).toBe(editor);
   });
 
   it("submits on touch release without waiting for or duplicating the click", () => {
@@ -5140,6 +5260,41 @@ describe("ComposerBox prompt actions", () => {
     );
   });
 
+  it("focuses the editor after files are attached from the picker", async () => {
+    const onAttachFiles = vi.fn().mockResolvedValue([]);
+    render(
+      <ControlledComposerBox
+        {...createPromptBoxProps({
+          attachments: { onAttachFiles },
+          promptActions,
+        })}
+      />,
+    );
+
+    const attachmentInput = document.querySelector('input[type="file"]');
+    if (!(attachmentInput instanceof HTMLInputElement)) {
+      throw new Error("Attachment input was not rendered");
+    }
+    const file = new File(["contents"], "notes.txt", { type: "text/plain" });
+    const fileList = {
+      0: file,
+      length: 1,
+      item: (index: number) => (index === 0 ? file : null),
+      [Symbol.iterator]: function* () {
+        yield file;
+      },
+    } as unknown as FileList;
+
+    await act(async () => {
+      fireEvent.change(attachmentInput, { target: { files: fileList } });
+    });
+
+    expect(onAttachFiles).toHaveBeenCalledWith([file]);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(getPromptEditorElement()),
+    );
+  });
+
   it("does not duplicate the skills trigger when it is already active", async () => {
     const { changes } = renderPromptBox("/");
 
@@ -5752,6 +5907,63 @@ describe("voice recording escape", () => {
     expect(pressEscape().defaultPrevented).toBe(false);
     expect(cancel).not.toHaveBeenCalled();
   });
+});
+
+it("keeps a session-locked draft readable and restores editing after release", async () => {
+  const props = createPromptBoxProps({ value: "Draft survives the lock" });
+  const { rerender } = render(<ControlledComposerBox {...props} readOnly />);
+  const editor = getPromptEditorElement();
+  await waitFor(() =>
+    expect(editor.getAttribute("contenteditable")).toBe("false"),
+  );
+  expect(editor.textContent).toBe("Draft survives the lock");
+  fireEvent.keyDown(editor, { key: "Enter", code: "Enter" });
+  expect(props.onSubmit).not.toHaveBeenCalled();
+  rerender(<ControlledComposerBox {...props} readOnly={false} />);
+  await waitFor(() =>
+    expect(editor.getAttribute("contenteditable")).toBe("true"),
+  );
+  expect(editor.textContent).toBe("Draft survives the lock");
+});
+
+it("blocks both submit paths until session ownership and attachment upload are ready", async () => {
+  const onModifierSubmit = vi.fn();
+  const props = createPromptBoxProps({
+    value: "Keep this draft",
+    submission: { onModifierSubmit },
+  });
+  const renderComposer = (readOnly: boolean, isAttaching: boolean) => (
+    <ControlledComposerBox
+      {...props}
+      readOnly={readOnly}
+      attachments={{ isAttaching }}
+    />
+  );
+  const { rerender } = render(renderComposer(true, true));
+  const editor = getPromptEditorElement();
+  for (const [locked, attaching] of [
+    [true, true],
+    [false, true],
+    [true, false],
+  ] as const) {
+    rerender(renderComposer(locked, attaching));
+    await waitFor(() =>
+      expect(editor.getAttribute("contenteditable")).toBe(
+        locked ? "false" : "true",
+      ),
+    );
+    fireEvent.keyDown(editor, { key: "Enter", code: "Enter" });
+    fireEvent.keyDown(editor, { key: "Enter", code: "Enter", metaKey: true });
+    expect(props.onSubmit).not.toHaveBeenCalled();
+    expect(onModifierSubmit).not.toHaveBeenCalled();
+    expect(editor.textContent).toBe("Keep this draft");
+  }
+  rerender(renderComposer(false, false));
+  await waitFor(() =>
+    expect(editor.getAttribute("contenteditable")).toBe("true"),
+  );
+  fireEvent.keyDown(editor, { key: "Enter", code: "Enter" });
+  expect(props.onSubmit).toHaveBeenCalledTimes(1);
 });
 
 describe("thread URL clipboard paste", () => {

@@ -74,18 +74,23 @@ bb replaces the directive with this plugin's React component, which:
    assets (`src`, `srcset`, `poster`, SVG `<image href>`, stylesheet `<link>`,
    and CSS `url()`/`@import`) as `data:` URLs, up to 16 MiB in total, with up to
    six file reads in flight; references that are not embedded keep the base
-   URL. A button that appears on
-   hover opens the file in a sidebar tab: bb's file preview (header, Raw view,
-   menu and refresh) with the page drawn in the same themed frame at the
-   tab's full height, from the thread's folder or its storage directory.
-   The tab is the plugin's `page` file opener, which no extension selects, so
-   other HTML files keep bb's own preview. The button is a link to the rendered page:
-   Cmd-click, Ctrl-click, or middle-click opens it in a browser tab (the
-   default browser in desktop bb).
+   URL. The frame's bootstrap turns `data:` video and audio into blob URLs,
+   which iOS Safari plays reliably. Buttons that appear on hover open the
+   rendered page in a browser tab (the default browser in desktop bb) and open
+   the file in a sidebar tab: bb's file preview (header, Raw view, menu and
+   refresh) with the page drawn in the same themed frame at the tab's full
+   height, from the thread's folder or its storage directory. The tab is the
+   plugin's `page` file opener, which no extension selects, so other HTML files
+   keep bb's own preview. The sidebar button is a bb file link: Cmd-click,
+   Ctrl-click, or middle-click opens the rendered page in a browser tab, and
+   right-click shows bb's file menu (Open in Finder and other targets, Copy file
+   path).
 5. Renders Markdown files with bb's Markdown renderer inside a card. HTML is
    sanitized by the shared renderer. The card header shows the file name and
    folder, copies the Markdown source, and opens the file in the sidebar
-   viewer. A document more than 64px taller than the preview height is
+   viewer. The sidebar button is a bb file link: Cmd-click, Ctrl-click, or
+   middle-click opens the document in its external app, and right-click shows
+   bb's file menu. A document more than 64px taller than the preview height is
    clamped to it, with a fade and a "Show more" control that expands the
    document in place; nothing scrolls inside the card. An expanded document
    stays expanded when its message is rendered again in the same session.

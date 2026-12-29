@@ -15,6 +15,7 @@ import {
   seedEnvironment,
   seedEvent,
   seedHost,
+  seedStoredEvent,
   seedThread,
   seedThreadFixture,
   seedThreadRuntimeState,
@@ -532,6 +533,53 @@ describe("child provider failures", () => {
         .join("");
       expect(text).toContain(
         `failed: ${refusal} (policy, cyberPolicy).\n\nReview the thread before deciding next steps.`,
+      );
+    });
+  });
+});
+
+describe("child turns whose last words cannot be read", () => {
+  it.each<{
+    status: "completed" | "failed";
+    type: "item/completed" | "provider/error";
+    kind: string;
+  }>([
+    { status: "completed", type: "item/completed", kind: "child-completed" },
+    { status: "failed", type: "provider/error", kind: "child-failed" },
+  ])("tells the parent a turn $status", async ({ status, type, kind }) => {
+    await withTestHarness(async (harness) => {
+      const { parent, child, environment } = seedParentAndChild(
+        harness,
+        "active",
+      );
+      seedTurnStarted(harness.deps, {
+        environmentId: environment.id,
+        threadId: child.id,
+        turnId: "child-turn",
+      });
+      seedStoredEvent(harness.deps, {
+        environmentId: environment.id,
+        threadId: child.id,
+        scope: turnScope("child-turn"),
+        sequence: 2,
+        type,
+        itemKind: type === "item/completed" ? "agentMessage" : null,
+        data: { note: "incomplete" },
+      });
+
+      vi.useFakeTimers();
+      await queueChildThreadTurnNotificationBestEffort(harness.deps, {
+        childThread: child,
+        parentThreadId: parent.id,
+        turnId: "child-turn",
+        turnStatus: status,
+      });
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      await vi.waitFor(() =>
+        expect(parentSystemRequests(harness, parent.id)).toMatchObject([
+          { systemMessageKind: kind },
+        ]),
       );
     });
   });

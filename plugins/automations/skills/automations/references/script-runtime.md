@@ -76,6 +76,11 @@ The plugin does not inject `BB_ENVIRONMENT_ID` or `BB_HOST_DAEMON_PORT`.
 The plugin resolves `bb` from `BB_CLI`, `BB_CLI_DIR`, `PATH`, and common macOS
 install paths. It adds the selected directory to `PATH`.
 
+On Windows, `bash` and `sh` scripts run in Git for Windows' bash, found through
+`git var GIT_SHELL_PATH`, with Git's Unix tools added to `PATH`. A plain `bash`
+on Windows is usually WSL, which cannot open the stored script. Without Git for
+Windows, these runs fail; use the `node` interpreter instead.
+
 If the plugin cannot find `bb`, the script still starts. Its output starts with
 a `[bb] warning:` line. A later `bb` call then fails normally.
 
@@ -103,7 +108,10 @@ a `[bb] warning:` line. A later `bb` call then fails normally.
   failed stays available: the next run starts a new turn in it.
 - Run completion, a timeout, or an output limit stops remaining processes in
   the script's process group. Scripts cannot leave background work running in
-  that group after a run completes. On Windows, only the direct child is stopped.
+  that group after a run completes. On Windows, a timeout, an output limit, or a
+  stop ends the programs the script started. A program a finished script left
+  behind keeps running, and the run stays open until that program closes the
+  script's output or the timeout is reached.
 - Stopping bb or reloading, disabling, or updating the automations plugin sends
   `SIGTERM` to each running script's process group, then `SIGKILL` after one
   second. The run becomes skipped with an `interrupted` reason.

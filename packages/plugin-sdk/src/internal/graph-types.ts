@@ -2,6 +2,7 @@
 import type { ComponentType } from "react";
 import type {
   BbPluginApi,
+  PluginAiCompleteQuality,
   PluginBbSdk,
   PluginBrowserBbSdk,
   PluginDispatchInput,
@@ -226,7 +227,7 @@ export type ServerMove = PluginBbSdk["experimental_server"] & {
     hostId: string,
   ): ReturnType<PluginBbSdk["hosts"]["experimental_deleteOldServerCopy"]>;
 };
-export type AiTextTask = "thread-title" | "commit-message";
+export type AiTextTask = "thread-title" | "thread-retitle" | "commit-message";
 export type AiReply =
   | {
       readonly ok: true;
@@ -264,6 +265,8 @@ export interface AiServiceCalls {
       readonly label?: string;
       /** More fields for the log. */
       readonly log?: Readonly<Record<string, string>>;
+      /** How much effort the service should spend. Defaults to "fast". */
+      readonly quality?: PluginAiCompleteQuality;
     },
     options?: { readonly signal?: AbortSignal },
   ): Promise<AiReply>;

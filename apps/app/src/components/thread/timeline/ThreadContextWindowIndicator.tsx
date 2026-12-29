@@ -5,6 +5,7 @@ import { useHoverPopover } from "../../ui/hooks/use-hover-popover.js";
 import { cn } from "@bb/shared-ui/lib/utils";
 import {
   calculateContextWindowUsagePercent,
+  contextWindowUsageLimit,
   formatCompactTokenCount,
   formatUsageCost,
 } from "./thread-context-window-usage.js";
@@ -54,8 +55,10 @@ export function ThreadContextWindowCard({
         ? "text-warning-text"
         : "text-muted-foreground";
 
+  const usageLimit = contextWindowUsageLimit(usage);
   const usedTokensLabel = formatCompactTokenCount(usage.usedTokens);
-  const windowTokensLabel = formatCompactTokenCount(usage.modelContextWindow);
+  const limitTokensLabel = formatCompactTokenCount(usageLimit);
+  const compactsBeforeWindowEnd = usageLimit < usage.modelContextWindow;
   const titleLabel = contextWindowTitle(usage.estimated);
   const costLabel = usage.cost ? formatUsageCost(usage.cost) : null;
 
@@ -102,7 +105,7 @@ export function ThreadContextWindowCard({
           {details ? (
             <ThreadContextWindowSegments
               details={details}
-              modelContextWindow={usage.modelContextWindow}
+              modelContextWindow={usageLimit}
               visible={detailsExpanded}
             />
           ) : null}
@@ -121,10 +124,24 @@ export function ThreadContextWindowCard({
             >
               {usedTokensLabel}
             </span>{" "}
-            / {windowTokensLabel} tokens
+            / {limitTokensLabel} tokens
           </span>
           <span>{leftPercent}% left</span>
         </div>
+        {compactsBeforeWindowEnd ? (
+          <div
+            className={cn(
+              "flex items-baseline justify-between gap-2 text-xs tabular-nums text-muted-foreground max-md:pointer-coarse:text-sm",
+              details && detailsExpanded && "order-3",
+            )}
+          >
+            <span>Auto-compacts at</span>
+            <span>
+              {limitTokensLabel} of{" "}
+              {formatCompactTokenCount(usage.modelContextWindow)}
+            </span>
+          </div>
+        ) : null}
         {nextModelLabel ? (
           <div
             className={cn(

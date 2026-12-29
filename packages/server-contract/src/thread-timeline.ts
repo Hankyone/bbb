@@ -73,6 +73,7 @@ export const timelineRowBaseSchema = z.object({
   sourceSeqEnd: z.number().int(),
   startedAt: z.number(),
   createdAt: z.number(),
+  backgroundTurn: z.literal(true).optional(),
 });
 export type TimelineRowBase = z.infer<typeof timelineRowBaseSchema>;
 
@@ -611,6 +612,7 @@ export const timelineWorkflowWorkRowSchema = timelineWorkRowBaseSchema.extend({
   usage: backgroundTaskUsageSchema.nullable(),
   summary: z.string().nullable(),
   error: z.string().nullable(),
+  outputFile: z.string().nullable(),
   /** What a background script is doing; null for every other task. */
   script: timelineBackgroundScriptSchema.nullable(),
   completedAt: z.number().nullable(),

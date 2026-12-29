@@ -1,3 +1,4 @@
+import { useThreadInputAvailability } from "@/hooks/useThreadInputAvailability";
 import { flushSync } from "react-dom";
 import { Icon, type IconName } from "@bb/shared-ui/icon";
 import { Button } from "@bb/shared-ui/button";
@@ -37,6 +38,7 @@ import {
   type ComposerDraftSource,
   type ComposerDraftStore,
   type PluginComposerHost,
+  useComposerDraftSelector,
   usePluginComposerStaticViewModel,
 } from "@/components/plugin/plugin-composer-host";
 import {
@@ -128,6 +130,10 @@ const NO_HOST_DRAFT: ComposerDraftSource = {
   getCurrent: () => ({ text: "", mentions: [], attachments: [] }),
   subscribeDraft: () => () => {},
 };
+
+function selectHasDraftContent(draft: PromptDraftState): boolean {
+  return draft.text.trim().length > 0 || draft.attachments.length > 0;
+}
 
 function elasticStackHeight(stack: HTMLElement, height = stack.offsetHeight) {
   const card = stack.querySelector<HTMLElement>(
@@ -284,9 +290,15 @@ function FollowUpPromptBoxWithComposer({
   const submitMode = composer.submitMode;
   const hasPendingInteraction =
     pendingInteraction !== null && pendingInteraction !== undefined;
+  const availabilityScope = pluginComposerScope ?? pluginComposerHost?.scope;
+  const inputBlockedReason = useThreadInputAvailability(
+    availabilityScope?.kind === "thread" ? availabilityScope.threadId : null,
+  );
   const isStopping = submitMode.kind === "queue-while-stopping";
   const canQueueFollowUp = submitMode.kind === "queue" || isStopping;
-  const canSubmit = submitMode.kind === "ready" || canQueueFollowUp;
+  const canSubmit =
+    inputBlockedReason === null &&
+    (submitMode.kind === "ready" || canQueueFollowUp);
   const isLoadingExecutionOptions =
     submitMode.kind === "blocked" &&
     submitMode.reason === "loading-execution-options";
@@ -347,8 +359,13 @@ function FollowUpPromptBoxWithComposer({
     widePromptBoxCollapsedFor === collapseResetKey;
   const isEditorExpanded =
     isInteractionExpanded || (preferExpanded && !isWidePromptBoxCollapsed);
+  const hasDraftContent = useComposerDraftSelector(
+    composer.draft,
+    selectHasDraftContent,
+  );
+  const showsFullMobileComposer = isEditorExpanded && hasDraftContent;
   const isPromptBoxCompact =
-    isWidePromptBoxCollapsed || (isCompactViewport && !isEditorExpanded);
+    isWidePromptBoxCollapsed || (isCompactViewport && !showsFullMobileComposer);
   const compactWhen: "always" | "narrow" | null = isPromptBoxCompact
     ? "always"
     : isEditorExpanded
@@ -760,20 +777,23 @@ function FollowUpPromptBoxWithComposer({
       data-follow-up-composer=""
       data-follow-up-composer-expanded={isEditorExpanded ? "" : undefined}
       data-follow-up-composer-footer-visible={
-        isCompactViewport && isEditorExpanded ? "" : undefined
+        isCompactViewport && showsFullMobileComposer ? "" : undefined
       }
       hidden={hasPendingInteraction}
       onBlurCapture={scheduleCollapseAfterFocusLoss}
       onFocusCapture={handleComposerFocus}
     >
       <PromptBoxWithScrollAnchor
+        readOnly={inputBlockedReason !== null}
         id={id}
         promptBoxRef={promptBoxRef}
         onFocusCommand={extensionController.focus}
         voice={voice}
         minHeight={elasticTextareaMinHeight}
         draft={composer.draft}
-        onSubmit={composer.onSubmit}
+        onSubmit={() => {
+          if (inputBlockedReason === null) composer.onSubmit();
+        }}
         onEscape={composer.onEscape}
         textEffects={textEffects}
         onComposerLayoutChange={setComposerLayout}
@@ -791,14 +811,17 @@ function FollowUpPromptBoxWithComposer({
             !canSubmit ||
             composer.isFollowUpSubmitting ||
             (steerOnPrimarySubmit && !composer.canModifierSubmit),
-          disabledReason: composer.isFollowUpSubmitting
-            ? "Submitting..."
-            : isLoadingExecutionOptions
-              ? "Loading models..."
-              : isUnavailable
-                ? "Unavailable"
-                : undefined,
-          onModifierSubmit,
+          disabledReason:
+            inputBlockedReason ??
+            (composer.isFollowUpSubmitting
+              ? "Submitting..."
+              : isLoadingExecutionOptions
+                ? "Loading models..."
+                : isUnavailable
+                  ? "Unavailable"
+                  : undefined),
+          onModifierSubmit:
+            inputBlockedReason === null ? onModifierSubmit : undefined,
           queuesDraft: submitMode.kind === "queue",
           swapSubmitActions: steerOnPrimarySubmit,
           showModifierSubmitAction: submitMode.kind === "queue",
@@ -889,25 +912,40 @@ function FollowUpPromptBoxWithComposer({
   );
 
   return (
-    <ComposerExtensionHost
-      controller={extensionController}
-      defaultRenderer={
-        <DefaultFollowUpComposer
-          active={composer.threadRuntimeDisplayStatus === "active"}
-          composerElement={composerElement}
-          hasPluginComposerScope={
-            composerScope !== null && !suppressPluginComposerCustomizations
+    <div>
+      {inputBlockedReason !== null ? (
+        <p role="status" className="mb-2 text-sm text-muted-foreground">
+          {inputBlockedReason}
+        </p>
+      ) : null}
+      <fieldset
+        disabled={inputBlockedReason !== null}
+        aria-disabled={inputBlockedReason !== null}
+        className={
+          inputBlockedReason !== null ? "min-w-0 opacity-50" : "min-w-0"
+        }
+      >
+        <ComposerExtensionHost
+          controller={extensionController}
+          defaultRenderer={
+            <DefaultFollowUpComposer
+              active={composer.threadRuntimeDisplayStatus === "active"}
+              composerElement={composerElement}
+              hasPluginComposerScope={
+                composerScope !== null && !suppressPluginComposerCustomizations
+              }
+              isPrimaryComposer={isPrimaryComposer}
+              leadingBanner={leadingBanner}
+              onPointerDownCapture={handleComposerPointerDown}
+              pendingInteraction={pendingInteraction}
+              showScrollToBottomButton={showScrollToBottomButton}
+              stack={stack}
+              stackRef={stackRef}
+            />
           }
-          isPrimaryComposer={isPrimaryComposer}
-          pendingInteraction={pendingInteraction}
-          showScrollToBottomButton={showScrollToBottomButton}
-          leadingBanner={leadingBanner}
-          stack={stack}
-          stackRef={stackRef}
-          onPointerDownCapture={handleComposerPointerDown}
         />
-      }
-    />
+      </fieldset>
+    </div>
   );
 }
 

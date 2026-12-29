@@ -63,7 +63,13 @@ function isNetworkTransportError(message: string): boolean {
   );
 }
 
+export const PUSH_FAILED_TITLE = "Push failed";
+
 export function commitErrorMessage(error: unknown): string {
+  return gitActionErrorMessage(error, COMMIT_FAILED_TITLE);
+}
+
+export function gitActionErrorMessage(error: unknown, title: string): string {
   if (!(error instanceof Error)) {
     return (
       (typeof error === "string" ? normalize(error) : null) ?? FALLBACK_MESSAGE
@@ -71,7 +77,7 @@ export function commitErrorMessage(error: unknown): string {
   }
   if ("body" in error && "status" in error) {
     const lifecycle = lifecycleBody(error.body);
-    if (lifecycle !== null) return `${COMMIT_FAILED_TITLE}. ${lifecycle}`;
+    if (lifecycle !== null) return `${title}. ${lifecycle}`;
     return (
       bodyMessage(error.body) ??
       normalize(error.message.replace(HTTP_STATUS_PREFIX_PATTERN, "")) ??

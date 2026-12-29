@@ -65,6 +65,7 @@ import { finishThreadLifecycleInBackground } from "./lifecycle/finish.js";
 import { runtimeErrorLogFields } from "../lib/error-log-fields.js";
 
 interface RequestThreadProvisionArgs {
+  background: boolean;
   author: DispatchAuthor;
   environmentIntent: ThreadProvisionEnvironmentIntent;
   execution: ResolvedThreadExecutionOptions;
@@ -86,6 +87,7 @@ interface RequestThreadTargetReprovisionArgs {
   input: PromptInput[];
   inputGroups?: PromptInput[][];
   initiator: ThreadTurnInitiator;
+  background: boolean;
   originPluginId: string | null;
   retryOf?: TurnRequestRetryMarker;
   senderThreadId: string | null;
@@ -320,6 +322,7 @@ export function requestThreadProvision(
       input: args.input,
       execution: args.execution,
       initiator,
+      background: args.background,
       originPluginId: args.originPluginId,
       senderThreadId,
       senderUserId: args.senderUserId,
@@ -473,6 +476,7 @@ function appendReprovisionTurnRequest(
               : {}),
             execution: args.execution,
             initiator: args.initiator,
+            background: args.background,
             originPluginId: args.originPluginId,
             senderThreadId: args.senderThreadId,
             senderUserId: args.senderUserId,

@@ -70,4 +70,25 @@ describe("buildPiSessionParams", () => {
     });
     expect(withMode("replace")).not.toHaveProperty("appendSystemPrompt");
   });
+
+  it("maps the fast tier onto Cursor model ids", () => {
+    const params = (model: string, serviceTier: "default" | "fast") =>
+      buildPiSessionParams({
+        threadId: "bb-thread-1",
+        cwd: "/tmp/worktree",
+        instructionMode: "append",
+        options: { model, serviceTier },
+      });
+
+    expect(params("cursor/composer-2.5", "fast").model).toBe(
+      "cursor/composer-2.5-fast",
+    );
+    expect(params("cursor/composer-2.5-fast", "fast").model).toBe(
+      "cursor/composer-2.5-fast",
+    );
+    expect(params("openai/gpt-5.4", "fast").model).toBe("openai/gpt-5.4");
+    expect(params("cursor/composer-2.5", "default").model).toBe(
+      "cursor/composer-2.5",
+    );
+  });
 });

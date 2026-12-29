@@ -38,7 +38,7 @@ import {
   archiveThread,
   createThread,
   pinThread,
-  upsertThreadSearchSegmentBatch,
+  indexThreadEventSearchSegments,
   type UpsertThreadSearchSegmentInput,
 } from "../../src/data/threads.js";
 import type { HistoryFixture } from "../../src/history-fixture.js";
@@ -611,7 +611,7 @@ function insertBulkThreads(
         : [...titleSegments(spec.id, spec), ...messageSegments(spec.id, spec)],
     );
     for (const chunk of chunks(segments, BULK_ROWS)) {
-      upsertThreadSearchSegmentBatch(db, { segments: chunk, updatedAt: now });
+      indexThreadEventSearchSegments(db, { segments: chunk, updatedAt: now });
     }
     for (const spec of specs) {
       if (spec.id === null || spec.pluginMetadata === null) continue;

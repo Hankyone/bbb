@@ -83,6 +83,7 @@ export function RemotePathBrowser({
   disabled = false,
 }: RemotePathBrowserProps) {
   const [currentPath, setCurrentPath] = useState<string | null>(initialPath);
+  const [entryFilter, setEntryFilter] = useState("");
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState("");
   const editInputRef = useRef<HTMLInputElement>(null);
@@ -101,6 +102,15 @@ export function RemotePathBrowser({
   const crumbs = directory ? toBreadcrumb(directory) : [];
 
   const entries = data?.entries ?? NO_ENTRIES;
+  const normalizedFilter = entryFilter.trim().toLowerCase();
+  const visibleEntries =
+    normalizedFilter.length === 0
+      ? entries
+      : entries.filter(
+          (entry) =>
+            entry.kind === "directory" &&
+            entry.name.toLowerCase().includes(normalizedFilter),
+        );
   const roots = data?.roots ?? NO_ROOTS;
   const scrollRef = useRef<HTMLDivElement>(null);
   const getScrollElement = useCallback(() => scrollRef.current, []);
@@ -109,8 +119,8 @@ export function RemotePathBrowser({
     [],
   );
   const getEntryKey = useCallback(
-    (index: number) => entries[index]?.path ?? index,
-    [entries],
+    (index: number) => visibleEntries[index]?.path ?? index,
+    [visibleEntries],
   );
   const {
     virtualItems: entryVirtualItems,
@@ -118,7 +128,7 @@ export function RemotePathBrowser({
     measureElement: measureEntryElement,
     scrollToOffset: scrollEntriesToOffset,
   } = useCompilerSafeVirtualizer({
-    count: entries.length,
+    count: visibleEntries.length,
     getScrollElement,
     estimateSize: estimateEntrySize,
     getItemKey: getEntryKey,
@@ -133,6 +143,7 @@ export function RemotePathBrowser({
   const navigateTo = (path: string) => {
     cancelCreatingFolder();
     scrollEntriesToOffset(0);
+    setEntryFilter("");
     setCurrentPath(path);
   };
 
@@ -255,11 +266,13 @@ export function RemotePathBrowser({
     );
   } else if (entries.length === 0) {
     body = <EmptyState message="This folder is empty." className="px-2 py-3" />;
+  } else if (visibleEntries.length === 0) {
+    body = <EmptyState message="No matching folders." className="px-2 py-3" />;
   } else {
     body = (
       <ul className="relative" style={{ height: entriesTotalSize }}>
         {entryVirtualItems.map((virtualItem) => {
-          const entry = entries[virtualItem.index];
+          const entry = visibleEntries[virtualItem.index];
           if (!entry) return null;
           if (entry.kind === "file") {
             return (
@@ -457,6 +470,22 @@ export function RemotePathBrowser({
           isPlaceholderData && "opacity-60",
         )}
       >
+        {entries.some((entry) => entry.kind === "directory") ? (
+          <div className="relative mb-1 px-2">
+            <Icon
+              name="Search"
+              className="pointer-events-none absolute left-4 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              value={entryFilter}
+              onChange={(event) => setEntryFilter(event.target.value)}
+              placeholder="Filter folders"
+              aria-label="Filter folders"
+              disabled={interactionDisabled}
+              className="h-8 border-0 bg-transparent pl-8 pr-2 text-xs shadow-none focus-visible:ring-0"
+            />
+          </div>
+        ) : null}
         {isCreatingFolder ? (
           <div
             role="group"

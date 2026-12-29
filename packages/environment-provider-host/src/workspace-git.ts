@@ -465,10 +465,18 @@ interface GitRefRecord {
   symref: string;
 }
 
+export interface PorcelainV2Upstream {
+  ref: string;
+  aheadCount: number;
+  behindCount: number;
+  gone: boolean;
+}
+
 interface PorcelainV2Status {
   entries: PorcelainEntry[];
   headOid: string | null;
   headBranch: string | null;
+  upstream: PorcelainV2Upstream | null;
 }
 
 function porcelainV2StatusLetter(letter: string | undefined): string {
@@ -480,6 +488,8 @@ export function parsePorcelainV2StatusZ(output: string): PorcelainV2Status {
   const entries: PorcelainEntry[] = [];
   let headOid: string | null = null;
   let headBranch: string | null = null;
+  let upstreamRef: string | null = null;
+  let aheadBehind: { aheadCount: number; behindCount: number } | null = null;
   for (let index = 0; index < records.length; index += 1) {
     const record = records[index];
     if (!record) continue;
@@ -491,6 +501,22 @@ export function parsePorcelainV2StatusZ(output: string): PorcelainV2Status {
     if (record.startsWith("# branch.head ")) {
       const head = record.slice("# branch.head ".length);
       headBranch = head === "(detached)" ? null : head;
+      continue;
+    }
+    if (record.startsWith("# branch.upstream ")) {
+      upstreamRef = record.slice("# branch.upstream ".length) || null;
+      continue;
+    }
+    if (record.startsWith("# branch.ab ")) {
+      const match = /^\+(\d+) -(\d+)$/.exec(
+        record.slice("# branch.ab ".length),
+      );
+      if (match) {
+        aheadBehind = {
+          aheadCount: Number(match[1]),
+          behindCount: Number(match[2]),
+        };
+      }
       continue;
     }
     if (record.startsWith("#")) continue;
@@ -519,7 +545,16 @@ export function parsePorcelainV2StatusZ(output: string): PorcelainV2Status {
     });
     if (kind === "2") index += 1;
   }
-  return { entries, headOid, headBranch };
+  const upstream: PorcelainV2Upstream | null =
+    upstreamRef === null
+      ? null
+      : {
+          ref: upstreamRef,
+          aheadCount: aheadBehind?.aheadCount ?? 0,
+          behindCount: aheadBehind?.behindCount ?? 0,
+          gone: aheadBehind === null,
+        };
+  return { entries, headOid, headBranch, upstream };
 }
 
 export function resolvePreferredLocalDefaultBranch(

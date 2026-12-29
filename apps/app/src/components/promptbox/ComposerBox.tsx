@@ -109,6 +109,7 @@ import {
   ComposerContributionsContext,
   ComposerMenuEntry,
   ComposerPluginActions,
+  ComposerPluginPlaceholder,
   ComposerRootHostContext,
   NoComposerPluginActions,
   type ComposerRootHost,
@@ -210,6 +211,7 @@ export type ComposerBoxProps = Omit<
   suppressPluginComposerCustomizations?: boolean;
   onComposerLayoutChange?(layout: ComposerView["layout"]): void;
   focusEndKey?: string | number;
+  readOnly?: boolean;
 };
 
 const COMPOSER_SLOT_KIND = "composer";
@@ -439,6 +441,7 @@ function useComposerRendererHostApi({
   typeahead,
   attachments,
   history,
+  readOnly = false,
   ...input
 }: ComposerBoxProps): {
   api: ExperimentalComposerRendererApi & RetiredComposerRendererMembers;
@@ -538,7 +541,7 @@ function useComposerRendererHostApi({
     [draftStore, host, syntheticKey],
   );
   const key = boxHost.textEffectKey;
-  const inputLocked = useComposerInputLock(key);
+  const inputLocked = useComposerInputLock(key) || readOnly;
   const focusComposerShortcut = useAppCommandShortcut("composer.focus");
   const dispatchAppCommandKey = useAppCommandKeyDispatch();
   const openAttachment = useAttachmentOpener();
@@ -697,6 +700,9 @@ function useComposerRendererHostApi({
     sendMenuItems: resolved.sendMenuItems,
     Actions: mountsScopedContributions
       ? ComposerPluginActions
+      : NoComposerPluginActions,
+    Placeholder: mountsScopedContributions
+      ? ComposerPluginPlaceholder
       : NoComposerPluginActions,
     Popup: PluginComposerPopup,
     MenuEntry: ComposerMenuEntry,

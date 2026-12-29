@@ -41,8 +41,21 @@ export const terminalListResponseSchema = z.object({
 });
 export type TerminalListResponse = z.infer<typeof terminalListResponseSchema>;
 
+export const terminalResourceUsageSchema = z.object({
+  terminalId: z.string().min(1),
+  memoryBytes: z.number().int().nonnegative(),
+  processCount: z.number().int().positive(),
+});
+export type TerminalResourceUsage = z.infer<typeof terminalResourceUsageSchema>;
+
+export const terminalUsageResponseSchema = z.object({
+  terminals: z.array(terminalResourceUsageSchema),
+});
+export type TerminalUsageResponse = z.infer<typeof terminalUsageResponseSchema>;
+
 export const terminalListQuerySchema = z
   .object({
+    active: z.literal("true").optional(),
     cwd: z.string().trim().min(1).optional(),
     environmentId: z.string().min(1).optional(),
     hostId: z.string().min(1).optional(),
@@ -51,6 +64,7 @@ export const terminalListQuerySchema = z
   .strict()
   .superRefine((query, context) => {
     const scopeCount = [
+      query.active !== undefined,
       query.threadId !== undefined,
       query.environmentId !== undefined,
       query.hostId !== undefined,
@@ -59,7 +73,7 @@ export const terminalListQuerySchema = z
       context.addIssue({
         code: z.ZodIssueCode.custom,
         message:
-          "Exactly one terminal scope must be provided: threadId, environmentId, or hostId",
+          "Exactly one terminal scope must be provided: active, threadId, environmentId, or hostId",
       });
     }
     if (query.cwd !== undefined && query.hostId === undefined) {

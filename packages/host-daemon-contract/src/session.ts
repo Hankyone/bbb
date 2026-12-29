@@ -20,6 +20,8 @@ import {
   hostMachineFactsSchema,
   idleProviderSessionTimeoutMinutesSchema,
   ENVIRONMENT_CHANGE_KINDS,
+  HOST_PROBLEM_MESSAGE_MAX_LENGTH,
+  hostUnavailableFeatureSchema,
   jsonValueSchema,
   pendingInteractionCreateSchema,
   pendingInteractionStatusSchema,
@@ -166,6 +168,13 @@ export const hostDaemonSessionOpenRequestSchema = z
     openThreadWork: z.array(hostDaemonOpenThreadWorkSchema),
     undeliveredEventThreadIds: z.array(z.string().min(1)).default([]),
     loadedEnvironments: z.array(hostDaemonLoadedEnvironmentSchema).default([]),
+    updateFailure: z
+      .string()
+      .min(1)
+      .max(HOST_PROBLEM_MESSAGE_MAX_LENGTH)
+      .nullable()
+      .default(null),
+    unavailableFeatures: z.array(hostUnavailableFeatureSchema).default([]),
     route: hostDaemonSessionRouteSchema.nullable().default(null),
   })
   .strict();
@@ -494,6 +503,7 @@ const hostDaemonOnlineRpcResponseSuccessSchema = z.discriminatedUnion(
     onlineRpcResponseSuccessSchemaFor("environment.hook.run"),
     onlineRpcResponseSuccessSchemaFor("environment.hook.cancel"),
     onlineRpcResponseSuccessSchemaFor("environment.inspect_cleanup"),
+    onlineRpcResponseSuccessSchemaFor("terminal.resource_usage"),
     onlineRpcResponseSuccessSchemaFor("plugin.host.call"),
     onlineRpcResponseSuccessSchemaFor("plugin.host.cancel"),
     onlineRpcResponseSuccessSchemaFor("plugin.host.dispose"),
@@ -510,6 +520,7 @@ const hostDaemonOnlineRpcResponseSuccessSchema = z.discriminatedUnion(
     onlineRpcResponseSuccessSchemaFor("host.inspect_git_checkout"),
     onlineRpcResponseSuccessSchemaFor("host.read_file"),
     onlineRpcResponseSuccessSchemaFor("host.read_file_chunk"),
+    onlineRpcResponseSuccessSchemaFor("host.grant_local_file"),
     onlineRpcResponseSuccessSchemaFor("host.write_file"),
     onlineRpcResponseSuccessSchemaFor("provider.list_models"),
     onlineRpcResponseSuccessSchemaFor("provider.list_commands"),
@@ -528,10 +539,12 @@ const hostDaemonOnlineRpcResponseSuccessSchema = z.discriminatedUnion(
     commandRpcResponseSuccessSchemaFor("thread.rewind.prepare"),
     commandRpcResponseSuccessSchemaFor("thread.start"),
     commandRpcResponseSuccessSchemaFor("turn.submit"),
+    onlineRpcResponseSuccessSchemaFor("thread.release"),
     commandRpcResponseSuccessSchemaFor("thread.stop"),
     commandRpcResponseSuccessSchemaFor("thread.storage.delete"),
     commandRpcResponseSuccessSchemaFor("thread.goal.clear"),
     commandRpcResponseSuccessSchemaFor("thread.plan.cancel"),
+    commandRpcResponseSuccessSchemaFor("thread.commands.background"),
     commandRpcResponseSuccessSchemaFor("thread.background_task.stop"),
     commandRpcResponseSuccessSchemaFor("thread.rename"),
     commandRpcResponseSuccessSchemaFor("thread.archive"),
@@ -541,6 +554,7 @@ const hostDaemonOnlineRpcResponseSuccessSchema = z.discriminatedUnion(
     commandRpcResponseSuccessSchemaFor("project.clone"),
     commandRpcResponseSuccessSchemaFor("environment.attach.cancel"),
     commandRpcResponseSuccessSchemaFor("workspace.commit"),
+    commandRpcResponseSuccessSchemaFor("workspace.push"),
   ],
 );
 

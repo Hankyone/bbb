@@ -10,7 +10,8 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { tmpdir } from "node:os";
 import Database from "better-sqlite3";
 import { HttpError } from "@get-bb/plugin/server";
@@ -30,9 +31,11 @@ import {
   createAutomation,
   createManualRun,
   decodeAutomationRow,
+  dismissAutomationFailure,
   getAutomation,
   getRunningAutomationRun,
   listAutomationsForProject,
+  listFailingAutomations,
   listDueAutomations,
   listAutomationRuns,
   migrations,
@@ -69,7 +72,7 @@ import {
 } from "./schemas.js";
 
 const BASH_SCRIPT_RUNS_ARE_POSIX_ONLY =
-  "script automations spawn `bash` by name, which Windows does not provide";
+  "these script runs assert POSIX paths, process groups, or POSIX shell output";
 
 function pastedShellArg(value: string): string {
   return process.platform === "win32" ? `'${value}'` : value;
@@ -229,6 +232,8 @@ function createAutomationServiceBb() {
             kind: personal ? ("personal" as const) : ("standard" as const),
             name: personal ? "Personal" : "Test Project",
             gitRemoteUrl: null,
+            priority: 0,
+            hidden: false,
             createdAt: 1,
             updatedAt: 1,
             sources,
@@ -2247,6 +2252,102 @@ describe("automation CLI --script-file", () => {
   });
 });
 
+describe("Windows bash scripts", () => {
+  it("run in Git Bash rather than the WSL bash on PATH", async ({ skip }) => {
+    skip(process.platform !== "win32", "Windows-only interpreter resolution");
+    const gitCmd = execFileSync("where.exe", ["git"], { encoding: "utf8" })
+      .split(/\r?\n/u)
+      .find((line) => /\\cmd\\git\.exe$/iu.test(line.trim()));
+    skip(gitCmd === undefined, "needs Git for Windows' cmd folder on PATH");
+    const pluginDataDir = await mkdtemp(join(tmpdir(), "bb-auto-git-bash-"));
+    const scriptDir = automationScriptDir(pluginDataDir, "auto_git_bash");
+    await mkdir(scriptDir, { recursive: true });
+    await writeFile(
+      join(scriptDir, "script.sh"),
+      'printf "%s\\n" "$OSTYPE"\ncommand -v grep >/dev/null && echo unix-tools\n',
+    );
+    try {
+      vi.stubEnv(
+        "PATH",
+        [
+          join(process.env.SystemRoot ?? "C:\\Windows", "System32"),
+          dirname(gitCmd!.trim()),
+        ].join(delimiter),
+      );
+      const result = await executeStoredScript({
+        pluginDataDir,
+        automationId: "auto_git_bash",
+        runId: "run_git_bash",
+        projectId: "proj_test",
+        scriptFile: "script.sh",
+        interpreter: "bash",
+        timeoutMs: 30_000,
+        serverUrl: "http://127.0.0.1:38886",
+        serverDataDir: pluginDataDir,
+        workingDir: scriptsRoot(pluginDataDir),
+        signal: new AbortController().signal,
+      });
+      expect(result.exitCode).toBe(0);
+      const [ostype, tools] = result.output.trim().split(/\r?\n/u).slice(-2);
+      expect(["msys", "cygwin"]).toContain(ostype);
+      expect(tools).toBe("unix-tools");
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(pluginDataDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Windows script timeouts", () => {
+  it.runIf(process.platform === "win32").each([
+    [
+      "bash",
+      "script.sh",
+      `bash -c 'echo pid $(cat /proc/$$/winpid); sleep 20'; echo late`,
+    ],
+    [
+      "node",
+      "script.mjs",
+      `import { spawn } from "node:child_process";
+const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { stdio: "inherit" });
+console.log("pid " + child.pid);`,
+    ],
+  ] as const)(
+    "ends a %s run at its limit and stops the programs it started",
+    async (interpreter, scriptFile, script) => {
+      const pluginDataDir = await mkdtemp(join(tmpdir(), "bb-auto-win-stop-"));
+      const scriptDir = automationScriptDir(pluginDataDir, "auto_win_stop");
+      await mkdir(scriptDir, { recursive: true });
+      await writeFile(join(scriptDir, scriptFile), script);
+      try {
+        const startedAt = Date.now();
+        const result = await executeStoredScript({
+          pluginDataDir,
+          automationId: "auto_win_stop",
+          runId: "run_win_stop",
+          projectId: "proj_test",
+          scriptFile,
+          interpreter,
+          timeoutMs: 3_000,
+          serverUrl: "http://127.0.0.1:38886",
+          serverDataDir: pluginDataDir,
+          workingDir: scriptsRoot(pluginDataDir),
+          signal: new AbortController().signal,
+        });
+        expect(result.timedOut).toBe(true);
+        expect(Date.now() - startedAt).toBeLessThan(15_000);
+        const pid = Number(/^pid (\d+)/mu.exec(result.output)?.[1]);
+        expect(pid).toBeGreaterThan(0);
+        expect(() => process.kill(pid, 0)).toThrow("ESRCH");
+        expect(result.output).not.toContain("late");
+      } finally {
+        await rm(pluginDataDir, { recursive: true, force: true });
+      }
+    },
+    20_000,
+  );
+});
+
 describe("script process containment", () => {
   it.skipIf(process.platform === "win32").each([0, 7])(
     "terminates an unreferenced worker after the script exits with code %i",
@@ -2536,6 +2637,8 @@ describe("script project context", () => {
             kind: "standard" as const,
             name: "Test Project",
             gitRemoteUrl: null,
+            priority: 0,
+            hidden: false,
             createdAt: 1,
             updatedAt: 1,
             sources: args.sources,
@@ -3251,5 +3354,89 @@ describe("automation CLI agent provider and model defaults", () => {
     } finally {
       await t.cleanup();
     }
+  });
+});
+
+describe("listFailingAutomations", () => {
+  it("lists enabled automations whose latest run failed", () => {
+    const db = createTestDb();
+    const settle = (
+      automationId: string,
+      status: "succeeded" | "failed",
+      now: number,
+    ) => {
+      const { run } = createManualRun(db, {
+        automationId,
+        runMode: "agent",
+        now,
+      });
+      closeAutomationRun(db, { runId: run.id, status, now });
+    };
+    const older = createScheduledAutomation(db, 0, "auto_older");
+    const newer = createScheduledAutomation(db, 0, "auto_newer");
+    const recovered = createScheduledAutomation(db, 0, "auto_recovered");
+    const paused = createScheduledAutomation(db, 0, "auto_paused");
+    settle(older.id, "failed", 1000);
+    settle(newer.id, "failed", 2000);
+    settle(recovered.id, "failed", 1500);
+    settle(recovered.id, "succeeded", 2500);
+    settle(paused.id, "failed", 3000);
+    setAutomationEnabled(db, {
+      projectId: paused.projectId,
+      automationId: paused.id,
+      enabled: false,
+      nextRunAt: null,
+    });
+
+    expect(listFailingAutomations(db).map((a) => a.id)).toEqual([
+      "auto_newer",
+      "auto_older",
+    ]);
+  });
+
+  it("dismisses one failure and shows the next one", () => {
+    const db = createTestDb();
+    const automation = createScheduledAutomation(db, 0, "auto_flaky");
+    const fail = (now: number): string => {
+      const { run } = createManualRun(db, {
+        automationId: automation.id,
+        runMode: "agent",
+        now,
+      });
+      closeAutomationRun(db, {
+        runId: run.id,
+        status: "failed",
+        error: `failed at ${now}`,
+        now,
+      });
+      return run.id;
+    };
+    const dismiss = (runId: string) =>
+      dismissAutomationFailure(db, {
+        projectId: automation.projectId,
+        automationId: automation.id,
+        runId,
+      });
+    const before = getAutomation(db, automation.id);
+    const first = fail(1000);
+
+    expect(dismiss(first)).toBe(true);
+    expect(dismiss(first)).toBe(false);
+    expect(listFailingAutomations(db)).toEqual([]);
+    expect(getAutomation(db, automation.id)).toMatchObject({
+      enabled: before?.enabled,
+      nextRunAt: before?.nextRunAt,
+      lastRunStatus: "failed",
+      lastError: null,
+    });
+    expect(
+      listAutomationRuns(db, { automationId: automation.id, limit: 5 }),
+    ).toMatchObject([{ id: first, status: "failed", error: "failed at 1000" }]);
+
+    const second = fail(2000);
+    expect(dismiss(first)).toBe(false);
+    expect(listFailingAutomations(db)).toMatchObject([
+      { id: automation.id, runId: second },
+    ]);
   });
 });

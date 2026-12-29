@@ -34,6 +34,7 @@ import {
 } from "./ui/segment/ChangedFilesSegment.js";
 import { commitThreadAction } from "./ui/commit/commit-action.js";
 import { useCommitDialogTarget } from "./ui/commit/commit-store.js";
+import { pushThreadAction } from "./ui/push/push-action.js";
 
 const LazyCommitDialogOverlay = lazy(() =>
   import("./ui/commit/CommitDialog.js").then((module) => ({
@@ -60,13 +61,14 @@ export default definePlugin({
   inject: [Environments, Git, Hosts, Navigate, Shell, Threads, ThreadsView],
   provides: [GitDiff],
   apply(ctx) {
-    registerGit(ctx.shell, ctx.threadsView);
+    registerGit(ctx.shell, ctx.threadsView, ctx.environments);
   },
 });
 
 function registerGit(
   shell: Client<typeof Shell, "app">,
   ui: Client<typeof ThreadsView, "app">,
+  environments: Client<typeof Environments, "app">,
 ) {
   shell.command.add({
     id: TOGGLE_DIFF_COMMAND_ID,
@@ -151,6 +153,7 @@ function registerGit(
     card: { row: GitChangesContextCardRow },
   });
   ui.action.add(commitThreadAction);
+  ui.action.add(pushThreadAction(environments));
   shell.appOverlay.add({
     id: "commit-dialog",
     component: CommitDialogOverlay,

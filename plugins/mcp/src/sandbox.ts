@@ -60,12 +60,6 @@ const MAX_MEMORY_PAGES = 32_768;
 const TRANSFER_MARGIN_BYTES = 4 * 1024;
 const CANCELLED_REASON = "The call was cancelled.";
 
-declare const WebAssembly: {
-  Memory: new (descriptor: { initial: number; maximum: number }) => {
-    grow(deltaPages: number): number;
-  };
-};
-
 class SandboxMemory extends WebAssembly.Memory {
   exhausted = false;
 

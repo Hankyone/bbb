@@ -47,7 +47,7 @@ type StopWatching = () => void | Promise<void>;
 
 const STOP_WATCHING: StopWatching = () => undefined;
 const PROVIDER_MAINTENANCE_WORKSPACE_DIR = "provider-maintenance-workspace";
-const PROVIDER_MAINTENANCE_IDLE_TIMEOUT_MS = 60_000;
+const PROVIDER_MAINTENANCE_IDLE_TIMEOUT_MS = 15_000;
 const PROVIDER_PROCESS_EXIT_DETAIL_MAX_LENGTH = 4000;
 
 interface RuntimeSkillConfig {
@@ -298,6 +298,7 @@ export class RuntimeManager {
   private readonly threadControlTails = new Map<string, Promise<void>>();
   private providerMaintenanceSlot: ProviderMaintenanceRuntimeSlot | null = null;
   private readonly pendingMaintenanceShutdowns = new Set<Promise<void>>();
+  private shuttingDown = false;
   private readonly retiredProviderMaintenanceSlots =
     new Set<ProviderMaintenanceRuntimeSlot>();
   private providerMaintenanceIdleTimer: ReturnType<typeof setTimeout> | null =
@@ -585,6 +586,25 @@ export class RuntimeManager {
     return [...this.entries.keys()].map((environmentId) => ({
       environmentId,
     }));
+  }
+
+  async releaseIdleThreadSession(threadId: string): Promise<boolean> {
+    return this.enqueueThreadControl(threadId, async () => {
+      if (
+        [...this.inFlightThreadCommandsByEnvironmentId.values()].some(
+          (commands) => commands.has(threadId),
+        )
+      )
+        return false;
+      for (const entry of this.listThreadOwnerEntries(threadId)) {
+        await entry.runtime.reapIdleProviderSessions({
+          threadIds: [threadId],
+          idleForMs: 0,
+          nowMs: Date.now(),
+        });
+      }
+      return this.listThreadOwnerEntries(threadId).length === 0;
+    });
   }
 
   async reapIdleProviderSessions(
@@ -941,6 +961,9 @@ export class RuntimeManager {
   private currentProviderMaintenanceSlot(args: {
     dataDir: string;
   }): ProviderMaintenanceRuntimeSlot {
+    if (this.shuttingDown) {
+      throw new Error("The host daemon is shutting down");
+    }
     if (this.providerMaintenanceSlot) {
       return this.providerMaintenanceSlot;
     }
@@ -1174,6 +1197,7 @@ export class RuntimeManager {
   }
 
   async shutdownAll(): Promise<void> {
+    this.shuttingDown = true;
     for (const pending of this.pendingEnvironmentProvisions.values()) {
       pending.abortController.abort(
         new WorkspaceError(

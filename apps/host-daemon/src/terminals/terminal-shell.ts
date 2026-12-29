@@ -26,6 +26,10 @@ function shellProgramName(shell: string): string {
   return basename.toLowerCase().replace(/\.exe$/u, "");
 }
 
+function isWindowsBash(shell: string): boolean {
+  return shell.includes("\\") && shellProgramName(shell) === "bash";
+}
+
 export function terminalShellKind(shell: string): TerminalShellKind {
   const programName = shellProgramName(shell);
   if (programName === "pwsh" || programName === "powershell") {
@@ -84,7 +88,7 @@ export function terminalShellArgs(args: {
       case "cmd":
         return [];
       case "posix":
-        return ["-l"];
+        return isWindowsBash(args.shell) ? ["--login", "-i"] : ["-l"];
     }
   }
   const commandText = terminalStartCommandText(kind, args.start);
@@ -109,14 +113,53 @@ export function terminalShellTitle(shell: string): string {
   return basename.replace(/\.exe$/iu, "") || "Terminal";
 }
 
+function searchPathDirectories(env: NodeJS.ProcessEnv): string[] {
+  const searchPath = env.PATH ?? env.Path ?? "";
+  return searchPath
+    .split(path.win32.delimiter)
+    .filter((directory) => directory.length > 0);
+}
+
+async function findGitBash(
+  args: ResolveWindowsTerminalShellArgs,
+): Promise<string | undefined> {
+  const gitRoots: string[] = [];
+  for (const directory of searchPathDirectories(args.env)) {
+    if (await args.fileExists(path.win32.join(directory, "git.exe"))) {
+      const parent = path.win32.dirname(directory);
+      gitRoots.push(parent, path.win32.dirname(parent));
+    }
+  }
+  const localPrograms =
+    args.env.LOCALAPPDATA === undefined
+      ? undefined
+      : path.win32.join(args.env.LOCALAPPDATA, "Programs");
+  for (const base of [
+    args.env.ProgramFiles,
+    args.env.ProgramW6432,
+    localPrograms,
+  ]) {
+    if (base !== undefined && base.length > 0) {
+      gitRoots.push(path.win32.join(base, "Git"));
+    }
+  }
+  for (const root of gitRoots) {
+    const candidate = path.win32.join(root, "bin", "bash.exe");
+    if (await args.fileExists(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
 export async function resolveWindowsTerminalShell(
   args: ResolveWindowsTerminalShellArgs,
 ): Promise<string> {
-  const searchPath = args.env.PATH ?? args.env.Path ?? "";
-  for (const directory of searchPath.split(path.win32.delimiter)) {
-    if (directory.length === 0) {
-      continue;
-    }
+  const gitBash = await findGitBash(args);
+  if (gitBash !== undefined) {
+    return gitBash;
+  }
+  for (const directory of searchPathDirectories(args.env)) {
     const candidate = path.win32.join(directory, "pwsh.exe");
     if (await args.fileExists(candidate)) {
       return candidate;

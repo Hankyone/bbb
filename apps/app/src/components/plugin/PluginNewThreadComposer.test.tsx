@@ -34,6 +34,7 @@ import {
 } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BbHttpError } from "@bb/sdk/browser";
+import { resetPromptHistoryRequestedForTests } from "@/hooks/usePromptHistoryEnabled";
 import { sdk } from "@/lib/sdk";
 import type {
   ExperimentalComposerSelection,
@@ -119,6 +120,7 @@ const mocks = vi.hoisted(() => ({
   unknownReasoning: false,
   promptBoxProps: [] as Array<Record<string, any>>,
   copyAttachments: vi.fn(),
+  hostRankings: vi.fn(),
   uploadAttachment: vi.fn(),
   projectThreads: [] as ThreadListEntry[],
   sidebarNavigationSettled: true,
@@ -227,7 +229,10 @@ vi.mock("@/lib/sdk", () => ({
   sdk: {
     environments: { get: vi.fn() },
     threads: { spawn: vi.fn() },
-    projects: { attachments: { copy: mocks.copyAttachments } },
+    projects: {
+      attachments: { copy: mocks.copyAttachments },
+      hostRankings: mocks.hostRankings,
+    },
     system: {
       experimental_recordTelemetryEvent: vi
         .fn()
@@ -797,6 +802,8 @@ describe("PluginNewThreadComposer seeding", () => {
     mocks.promptBoxProps.length = 0;
     mocks.promptHistoryQueryOptions.length = 0;
     mocks.copyAttachments.mockReset();
+    mocks.hostRankings.mockReset();
+    mocks.hostRankings.mockResolvedValue({ projects: [] });
     mocks.uploadAttachment.mockReset();
     mocks.projectThreads = [];
     mocks.sidebarNavigationSettled = true;
@@ -952,6 +959,56 @@ describe("PluginNewThreadComposer seeding", () => {
       expect(latestPromptBoxProps().modeConfig.environment.value).toBe(
         "provider:git-worktree",
       );
+      expect(
+        latestPromptBoxProps().modeConfig.environment.selectedProviderHostId,
+      ).toBe("host_2");
+    });
+  });
+
+  it("selects the machine a project lives on when it is not the server machine", async () => {
+    mocks.extraProjects = [
+      {
+        ...PROJECT,
+        id: "proj_mac",
+        name: "Mac Project",
+        sources: [
+          {
+            ...PROJECT.sources[1],
+            id: "src_mac",
+            projectId: "proj_mac",
+            isDefault: true,
+          },
+        ],
+      },
+    ];
+    render(newThreadElement("proj_mac"));
+
+    await waitFor(() => {
+      expect(latestPromptBoxProps().modeConfig.environment.value).toBe(
+        "provider:project-checkout",
+      );
+      expect(
+        latestPromptBoxProps().modeConfig.environment.selectedProviderHostId,
+      ).toBe("host_2");
+    });
+  });
+
+  it("starts on the machine with the most current copy, even over a remembered machine that is behind", async () => {
+    mocks.hostRankings.mockResolvedValue({
+      projects: [
+        {
+          projectId: "proj_1",
+          hosts: [
+            { hostId: "host_2", behind: false },
+            { hostId: "host_1", behind: true },
+          ],
+        },
+      ],
+    });
+    window.localStorage.setItem("bb.promptbox.machine-proj_1-1", "host_1");
+    render(newThreadElement("proj_1"));
+
+    await waitFor(() => {
       expect(
         latestPromptBoxProps().modeConfig.environment.selectedProviderHostId,
       ).toBe("host_2");
@@ -2244,7 +2301,7 @@ describe("PluginNewThreadComposer seeding", () => {
     });
   });
 
-  it("enables the project picker and prompt-history query once the sidebar bootstrap settles", () => {
+  it("enables the project picker once the sidebar bootstrap settles and prompt history once Up is pressed", () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -2262,7 +2319,14 @@ describe("PluginNewThreadComposer seeding", () => {
     );
 
     expect(latestPromptBoxProps().project.isLoading).toBe(false);
+    expect(mocks.promptHistoryQueryOptions.at(-1)?.enabled).toBe(false);
+    const editor = document.createElement("div");
+    editor.setAttribute("contenteditable", "true");
+    document.body.append(editor);
+    fireEvent.keyDown(editor, { key: "ArrowUp" });
+    editor.remove();
     expect(mocks.promptHistoryQueryOptions.at(-1)?.enabled).toBe(true);
+    resetPromptHistoryRequestedForTests();
   });
 
   it.each(["proj_other_tab", PERSONAL_PROJECT_ID])(
@@ -3567,6 +3631,8 @@ describe("NewThreadComposer setSelection", () => {
     mocks.promptBoxProps.length = 0;
     mocks.promptHistoryQueryOptions.length = 0;
     mocks.copyAttachments.mockReset();
+    mocks.hostRankings.mockReset();
+    mocks.hostRankings.mockResolvedValue({ projects: [] });
     mocks.uploadAttachment.mockReset();
     mocks.projectThreads = [];
     mocks.sidebarNavigationSettled = true;

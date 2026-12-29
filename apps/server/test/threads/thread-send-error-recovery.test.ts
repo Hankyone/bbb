@@ -47,6 +47,7 @@ describe("errored thread correction", () => {
       const { environment, thread } = seedErroredThread(harness);
 
       await sendThreadMessage(harness.deps, {
+        background: false,
         senderUserId: null,
         originPluginId: null,
         environment,
@@ -85,6 +86,7 @@ describe("errored thread correction", () => {
 
       await expect(
         sendThreadMessage(harness.deps, {
+          background: false,
           senderUserId: null,
           originPluginId: null,
           environment,

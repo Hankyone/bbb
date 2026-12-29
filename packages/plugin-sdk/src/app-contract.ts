@@ -1090,6 +1090,12 @@ export interface ExperimentalBadge {
    * technology.
    */
   label: string;
+  /**
+   * Where the entry opens the panel while this badge shows, such as the one
+   * item the badge is about: a panel path relative to the panel's root, with
+   * unencoded segments. Without it the entry opens the panel's root.
+   */
+  subPath?: string;
 }
 
 export interface PluginNavPanelRegistration {
@@ -4169,6 +4175,13 @@ export interface ExperimentalComposerContributions {
   readonly sendMenuItems: readonly ExperimentalComposerSendMenuContribution[];
   /** Other plugins' inline actions, for the composer's action row. */
   readonly Actions: ComponentType;
+  /**
+   * Another plugin's placeholder content for the empty editor, from
+   * `experimental_placeholder`. Render it inside the editor area and show it
+   * in place of `placeholder` while the draft is empty and it renders
+   * anything; it renders nothing when no plugin supplies one.
+   */
+  readonly Placeholder: ComponentType;
   readonly Popup: ComponentType<ExperimentalComposerPopupProps>;
   readonly MenuEntry: ComponentType<ExperimentalComposerMenuEntryProps>;
 }
@@ -5551,6 +5564,15 @@ export interface ComposerCustomization {
   richText?: ComposerRichTextSpec;
   /** Host-managed popups sharing the mention menu's above/below placement, with a responsive drawer on compact screens. Open by popup id, unique within this plugin. */
   experimental_popups?: readonly ExperimentalComposerPopupRegistration[];
+  /**
+   * Content shown inside the empty editor in place of bb's placeholder text,
+   * such as a summary of the thread so far. `useComposer()` is bound to the
+   * composer; render nothing to keep bb's placeholder. The editor grows to
+   * fit it up to its maximum height. Not shown in the collapsed single-line
+   * layout or sent-message editors. When several plugins supply one, the
+   * first registered wins.
+   */
+  experimental_placeholder?: ComponentType;
 }
 
 /** Content for one composer's popup. The host owns placement, dismissal and focus restoration; the component owns its content and keyboard navigation. */
@@ -6239,6 +6261,7 @@ export interface CheckoutState {
   detached: boolean;
   dirty: boolean;
   currentBranch: string | null;
+  defaultBranch: string | null;
   operation: WorkspaceGitOperation;
 }
 
@@ -7323,6 +7346,11 @@ export interface PluginSdkApp {
   experimental_useSidebarThreads(options?: {
     /** Defaults to active threads only. An empty selection also means active. */
     experimental_lifecycles?: readonly ("active" | "archived")[];
+    /**
+     * Limit archived threads to one project, paged on the server. Omit for
+     * every project. Experimental: see docs/api_to_audit.md.
+     */
+    experimental_archivedProjectId?: string;
     /** Read pinned trees and one page of recent active roots. */
     experimental_paginateActive?: boolean;
     /** Unpinned active roots per page (default 50, max 100); only used when paginating. */

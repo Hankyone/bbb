@@ -401,6 +401,7 @@ async function dispatchRetry(
       originPluginId: null,
       senderUserId: failed.request.senderUserId ?? null,
       startedOnBehalfOf: null,
+      background: failed.request.background ?? false,
       trigger: "user",
     });
     if (outcome.kind === "dispatched") {

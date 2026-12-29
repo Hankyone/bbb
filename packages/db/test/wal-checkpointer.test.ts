@@ -111,7 +111,7 @@ describe("startWalCheckpointer", () => {
     });
   });
 
-  it("leaves a WAL alone until it holds a thousand frames the database lacks", async () => {
+  it("leaves a WAL alone until it holds thousands of frames the database lacks", async () => {
     await withDatabase(async (db, path) => {
       const checkpointer = startWalCheckpointer({
         logger: new CapturingLogger(),
@@ -139,6 +139,31 @@ describe("startWalCheckpointer", () => {
           await new Promise<void>((resolve) => setImmediate(resolve));
         }
         expect(walRestartCount(path)).toBeGreaterThan(restartsBefore);
+      } finally {
+        await checkpointer.stop();
+      }
+    });
+  });
+
+  it("cuts an oversized WAL file back once it is reused", async () => {
+    await withDatabase(async (db, path) => {
+      const checkpointer = startWalCheckpointer({
+        logger: new CapturingLogger(),
+      });
+      try {
+        checkpointer.attach(db.$client);
+        await checkpointer.checkpoint(db.$client);
+        db.$client.pragma("journal_size_limit = 65536");
+        const insert = db.$client.prepare(
+          "INSERT INTO blobs (body) VALUES (randomblob(1000000))",
+        );
+        insert.run();
+        expect(statSync(`${path}-wal`).size).toBeGreaterThan(1_000_000);
+        await checkpointer.checkpoint(db.$client);
+        db.$client.exec("DELETE FROM blobs WHERE id = 0");
+        db.$client.exec("INSERT INTO blobs (body) VALUES (x'00')");
+
+        expect(statSync(`${path}-wal`).size).toBeLessThanOrEqual(65_536);
       } finally {
         await checkpointer.stop();
       }

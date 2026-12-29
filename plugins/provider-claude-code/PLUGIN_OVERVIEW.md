@@ -5,6 +5,10 @@ Start a thread, pick Claude Code, and let it work in your repository from bb. Th
 - Permission modes `accept-edits`, `auto`, and `full`, plus a plan action in the composer.
 - Reasoning levels from Low to Max, plus Ultracode, which turns on multi-agent workflow orchestration.
 - Checkpoint forks, manual compaction, and native questions from the agent.
+- Live output for running shell commands. A message sent while a command runs
+  moves that command to the background so Claude reads it right away, and a
+  running command row has a "Move to background" button. Background commands
+  can open their output in a terminal tab.
 - Claude Code skills and provider-native CLAUDE.md or supported AGENTS.md files
   from your home directory and project.
 - Health, usage, and install status for Claude Code on each host, with an install or update action.

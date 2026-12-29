@@ -369,6 +369,7 @@ interface FixedPanelTabGroupState {
 
 interface FixedSecondaryPanelTabGroupState extends FixedPanelTabGroupState {
   isOpen: boolean;
+  openedForContent?: true;
   previousActiveTabId?: string;
 }
 

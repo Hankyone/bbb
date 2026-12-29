@@ -55,7 +55,13 @@ export function buildTimelineErrorDisplay(
 ): TimelineErrorDisplay {
   const reconnect = reconnectDisplay(message);
   if (reconnect) {
-    return { title: reconnect.progress, detail: reconnect.cause };
+    return {
+      title: reconnect.progress.replace(
+        /^Reconnecting\.\.\./u,
+        "Connection retry",
+      ),
+      detail: reconnect.cause,
+    };
   }
 
   const { title, detail } = resolveErrorTitleDetail(message);

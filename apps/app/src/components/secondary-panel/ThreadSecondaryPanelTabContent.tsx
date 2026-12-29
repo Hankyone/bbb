@@ -1,5 +1,4 @@
 import { useMemo, type ReactNode } from "react";
-import type { UseQueryResult } from "@tanstack/react-query";
 import { useEnvironment } from "@/hooks/queries/environment-queries";
 import { useEnvironmentFilePreview } from "@/hooks/queries/file-preview-queries";
 import {
@@ -23,10 +22,9 @@ import {
 import {
   getEnvironmentFilePreviewSourceRef,
   type EnvironmentFilePreviewSource,
-  type FilePreview,
   type FilePreviewLineRange,
 } from "@bb/client-core";
-import { SecondaryPanelFilePreview } from "./ThreadStorageFilePreview";
+import { LiveFilePreview } from "./ThreadStorageFilePreview";
 import { buildMarkdownFileRouting } from "@/components/ui/markdown-file-routing";
 import { useAppNavigationHost } from "@/lib/app-navigation-host";
 import {
@@ -104,17 +102,6 @@ interface ThreadStorageFilePreviewTabContentProps {
   threadId: string;
 }
 
-function filePreviewQueryProps(query: UseQueryResult<FilePreview>) {
-  return {
-    contentUpdatedAt: query.dataUpdatedAt,
-    error: query.error,
-    filePreview: query.data,
-    isLoading: query.isLoading,
-    isRefreshing: query.isRefetching,
-    onRefresh: () => void query.refetch(),
-  };
-}
-
 export function WorkspaceFilePreviewTabContent({
   activePath,
   copyPath = null,
@@ -164,16 +151,23 @@ export function WorkspaceFilePreviewTabContent({
     threadId,
   ]);
 
+  const liveUrl =
+    environmentId && source?.kind === "working-tree"
+      ? buildEnvironmentFileContentUrl(environmentId, source, activePath)
+      : null;
+
   return (
-    <SecondaryPanelFilePreview
-      {...filePreviewQueryProps(workspaceFilePreviewQuery)}
+    <LiveFilePreview
+      query={workspaceFilePreviewQuery}
+      watchedFile={
+        liveUrl === null || !environmentId
+          ? null
+          : { scope: { kind: "environment", id: environmentId }, url: liveUrl }
+      }
+      isPanelOpen={isPanelOpen}
       activePath={activePath}
       copyPath={copyPath}
-      htmlPreviewUrl={
-        environmentId && source?.kind === "working-tree"
-          ? buildEnvironmentFileContentUrl(environmentId, source, activePath)
-          : null
-      }
+      htmlPreviewUrl={liveUrl}
       lineRange={lineRange}
       markdownLinkRouting={markdownLinkRouting}
       onSelectionAddToChat={onSelectionAddToChat}
@@ -220,15 +214,25 @@ export function ProjectFilePreviewTabContent({
     [activePath, environmentId, hostId, projectId, rootPath, threadId],
   );
 
+  const liveUrl = buildProjectFileContentUrl(projectId, activePath, {
+    environmentId,
+    hostId,
+  });
+
   return (
-    <SecondaryPanelFilePreview
-      {...filePreviewQueryProps(projectFilePreviewQuery)}
+    <LiveFilePreview
+      query={projectFilePreviewQuery}
+      watchedFile={{
+        scope:
+          environmentId === null
+            ? { kind: "project", id: projectId }
+            : { kind: "environment", id: environmentId },
+        url: liveUrl,
+      }}
+      isPanelOpen={isPanelOpen}
       activePath={activePath}
       copyPath={copyPath}
-      htmlPreviewUrl={buildProjectFileContentUrl(projectId, activePath, {
-        environmentId,
-        hostId,
-      })}
+      htmlPreviewUrl={liveUrl}
       lineRange={lineRange}
       markdownLinkRouting={markdownLinkRouting}
       onSelectionAddToChat={onSelectionAddToChat}
@@ -284,12 +288,16 @@ export function HostFilePreviewTabContent({
     });
   }, [activePath, environmentHostId, openLink, threadId, workspaceRootPath]);
 
+  const liveUrl = buildThreadHostFileContentUrl(threadId, activePath);
+
   return (
-    <SecondaryPanelFilePreview
-      {...filePreviewQueryProps(hostFilePreviewQuery)}
+    <LiveFilePreview
+      query={hostFilePreviewQuery}
+      watchedFile={{ scope: { kind: "thread", id: threadId }, url: liveUrl }}
+      isPanelOpen={isPanelOpen}
       activePath={activePath}
       copyPath={copyPath}
-      htmlPreviewUrl={buildThreadHostFileContentUrl(threadId, activePath)}
+      htmlPreviewUrl={liveUrl}
       lineRange={lineRange}
       markdownLinkRouting={markdownLinkRouting}
       onSelectionAddToChat={onSelectionAddToChat}
@@ -375,13 +383,17 @@ function HostScopedFilePreview({
       }),
     [activePath, hostId, openLink],
   );
+  const liveUrl = buildHostFileContentUrl(hostId, activePath);
+
   return (
-    <SecondaryPanelFilePreview
-      {...filePreviewQueryProps(hostFilePreviewQuery)}
+    <LiveFilePreview
+      query={hostFilePreviewQuery}
+      watchedFile={{ scope: { kind: "host", id: hostId }, url: liveUrl }}
+      isPanelOpen={isPanelOpen}
       activePath={activePath}
       copyPath={activePath}
       headerAccessory={headerAccessory}
-      htmlPreviewUrl={hostFilePreviewQuery.data?.url ?? null}
+      htmlPreviewUrl={liveUrl}
       lineRange={lineRange}
       markdownLinkRouting={markdownLinkRouting}
       {...(notFoundMessage === undefined ? {} : { notFoundMessage })}
@@ -432,12 +444,19 @@ export function ThreadStorageFilePreviewTabContent({
     [activePath, openLink, storageHostId, storageRootPath, threadId],
   );
 
+  const liveUrl = buildThreadStorageRawContentUrl(threadId, activePath);
+
   return (
-    <SecondaryPanelFilePreview
-      {...filePreviewQueryProps(threadStorageFilePreviewQuery)}
+    <LiveFilePreview
+      query={threadStorageFilePreviewQuery}
+      watchedFile={{
+        scope: { kind: "thread-storage", id: threadId },
+        url: liveUrl,
+      }}
+      isPanelOpen={isPanelOpen}
       activePath={activePath}
       copyPath={copyPath}
-      htmlPreviewUrl={buildThreadStorageRawContentUrl(threadId, activePath)}
+      htmlPreviewUrl={liveUrl}
       lineRange={lineRange}
       markdownLinkRouting={markdownLinkRouting}
       onSelectionAddToChat={onSelectionAddToChat}
@@ -462,8 +481,10 @@ export function AttachmentFilePreviewTabContent({
   );
 
   return (
-    <SecondaryPanelFilePreview
-      {...filePreviewQueryProps(attachmentPreviewQuery)}
+    <LiveFilePreview
+      query={attachmentPreviewQuery}
+      watchedFile={null}
+      isPanelOpen={isPanelOpen}
       activePath={name}
       copyPath={null}
       lineRange={null}

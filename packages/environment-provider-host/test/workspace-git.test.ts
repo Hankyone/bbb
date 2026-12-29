@@ -79,6 +79,16 @@ async function initConflictRepo() {
   return repoPath;
 }
 
+async function initDefaultBranchRemoteRepo() {
+  const repoPath = await initReadGitBlobRepo();
+  const remotePath = await fs.mkdtemp(path.join(os.tmpdir(), "bb-git-remote-"));
+  tempDirs.push(remotePath);
+  await runGit(["init", "--bare"], { cwd: remotePath });
+  await runGit(["remote", "add", "origin", remotePath], { cwd: repoPath });
+  await runGit(["push", "-u", "origin", "main"], { cwd: repoPath });
+  return { remotePath, repoPath };
+}
+
 async function initSshRemoteRepo() {
   const repoPath = await initReadGitBlobRepo();
   const sshLogPath = path.join(repoPath, "ssh-invocations.log");
@@ -711,12 +721,45 @@ describe("parsePorcelainV2StatusZ", () => {
     ]);
   });
 
+  it("reads the branch upstream's ahead and behind counts and a deleted upstream", async () => {
+    const { repoPath } = await initDefaultBranchRemoteRepo();
+    expect((await readStatus(repoPath)).upstream).toEqual({
+      ref: "origin/main",
+      aheadCount: 0,
+      behindCount: 0,
+      gone: false,
+    });
+
+    await fs.writeFile(path.join(repoPath, "README.md"), "ahead\n", "utf8");
+    await runGit(["commit", "-am", "Ahead"], { cwd: repoPath });
+    expect((await readStatus(repoPath)).upstream).toMatchObject({
+      aheadCount: 1,
+      behindCount: 0,
+      gone: false,
+    });
+
+    await runGit(["switch", "-c", "local-only"], { cwd: repoPath });
+    expect((await readStatus(repoPath)).upstream).toBeNull();
+
+    await runGit(["push", "-u", "origin", "local-only"], { cwd: repoPath });
+    await runGit(["push", "origin", "--delete", "local-only"], {
+      cwd: repoPath,
+    });
+    expect((await readStatus(repoPath)).upstream).toEqual({
+      ref: "origin/local-only",
+      aheadCount: 0,
+      behindCount: 0,
+      gone: true,
+    });
+  });
+
   it("reports an unborn branch without a commit", async () => {
     const repoPath = await initEmptyRepo();
     expect(await readStatus(repoPath)).toEqual({
       entries: [],
       headOid: null,
       headBranch: "main",
+      upstream: null,
     });
   });
 });

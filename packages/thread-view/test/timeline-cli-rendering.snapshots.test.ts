@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { threadScope } from "@bb/domain";
 import {
   createTimelineEventFactory,
   flattenTimelineRows,
@@ -941,6 +942,35 @@ describe("timeline CLI rendering snapshots", () => {
       "── Context cleared ─────────────────────────────────────────"
     `);
     expect(timeline.text).not.toContain("Worked for");
+  });
+
+  it("labels provider warnings so they do not read as assistant replies", () => {
+    const event = createTimelineEventFactory({ threadId: "thread-1" });
+    const timeline = renderIdleTimeline([
+      {
+        ...event.providerWarning({
+          summary:
+            "This session was recorded with model `gpt-6-sol` but is resuming with `gpt-6.1-sol`.",
+        }),
+        scope: threadScope(),
+      },
+      {
+        ...event.providerWarning({
+          category: "deprecation",
+          summary: "Full-history hydration is deprecated.",
+        }),
+        scope: threadScope(),
+      },
+    ]);
+
+    expect(timeline.text).toMatchInlineSnapshot(`
+      "── Warning ─────────────────────────────────────────────────
+        This session was recorded with model \`gpt-6-sol\` but is resuming with \`gpt-6.1-sol\`.
+
+      ── Warning ─────────────────────────────────────────────────
+        Deprecation notice
+        Full-history hydration is deprecated."
+    `);
   });
 
   it("unwraps failed context compaction from a singleton turn summary", () => {
@@ -2614,7 +2644,7 @@ describe("timeline CLI rendering snapshots", () => {
     ]);
     expect(timeline.rows).toHaveLength(2);
     expect(timeline.text).toMatchInlineSnapshot(`
-      "── Reconnecting... 2/3 ─────────────────────────────────────
+      "── Connection retry 2/3 ────────────────────────────────────
 
       ── Error ───────────────────────────────────────────────────
         Provider runtime is unavailable"

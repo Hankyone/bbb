@@ -1748,3 +1748,69 @@ describe("useThreadTimelineController commits", () => {
     expect(view.latest().isCatchingUpTimeline).toBe(true);
   });
 });
+
+it("keeps loaded history visible through successive streaming updates until context is cleared", async () => {
+  const original = makeUserRow("original", 1);
+  const tail = makeUserRow("tail", 20);
+  vi.mocked(sdk.threads.timeline).mockResolvedValueOnce(
+    makeTimelineResponse({
+      rows: [original, tail],
+      maxSeq: 20,
+      timelinePage: { historySnapshot: "before" },
+    }),
+  );
+  const { queryClient, wrapper } = createQueryClientTestHarness();
+  const renderedRows: string[][] = [];
+  const { result } = renderHook(
+    () => {
+      const controller = useThreadTimelineController({ threadId: "thread-1" });
+      renderedRows.push(controller.timelineRows.map((row) => row.id));
+      return controller;
+    },
+    { wrapper },
+  );
+  await waitFor(() =>
+    expect(result.current.timelineRows).toEqual([original, tail]),
+  );
+  renderedRows.length = 0;
+  for (const sequence of [21, 22, 23]) {
+    act(() => {
+      queryClient.setQueryData(
+        threadTimelineQueryKey("thread-1"),
+        makeTimelineResponse({
+          rows: [
+            { ...tail, text: `Streaming ${sequence}`, sourceSeqEnd: sequence },
+          ],
+          maxSeq: sequence,
+          timelinePage: {
+            historySnapshot: `snapshot-${sequence}`,
+            olderRowsSourceSeqEnd: 1,
+            olderCursor: { anchorId: "tail", anchorSeq: 20 },
+          },
+        }),
+      );
+    });
+    await waitFor(() =>
+      expect(result.current.timelineRows[1]).toMatchObject({
+        text: `Streaming ${sequence}`,
+      }),
+    );
+  }
+  expect(renderedRows.every((ids) => ids.includes("original"))).toBe(true);
+  expect(sdk.threads.timeline).toHaveBeenCalledTimes(1);
+  const replacement = makeUserRow("cleared", 30);
+  act(() => {
+    queryClient.setQueryData(
+      threadTimelineQueryKey("thread-1"),
+      makeTimelineResponse({
+        rows: [replacement],
+        maxSeq: 30,
+        contextBoundarySeq: 30,
+        timelinePage: { historySnapshot: "cleared" },
+      }),
+    );
+  });
+  await waitFor(() =>
+    expect(result.current.timelineRows).toEqual([replacement]),
+  );
+});

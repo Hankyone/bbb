@@ -80,6 +80,7 @@ export interface QueuedDispatchMessage {
   payload: QueuedMessagePayload;
   /** Non-null only when core is queueing one of its own system notices. */
   systemNotice: QueuedMessageSystemNotice | null;
+  background: boolean;
   deliveryMode: QueuedMessageDeliveryMode;
   executionInputSources: QueuedThreadMessageRow["executionInputSources"];
   compactFirst: boolean;
@@ -161,6 +162,7 @@ export function recordQueuedMessageWait(
           ...(args.recheckAt === null ? {} : { recheckAt: args.recheckAt }),
           payload: args.message.payload,
           systemNotice: args.message.systemNotice,
+          background: args.message.background,
           deliveryMode: args.message.deliveryMode,
           executionInputSources: args.message.executionInputSources,
           compactFirst: args.message.compactFirst,

@@ -63,6 +63,10 @@ function host(status: Host["status"]): Host {
     lastSeenAt: null,
     route: null,
     lastRejectedProtocolVersion: null,
+    lastUpdateFailure: null,
+    unavailableFeatures: [],
+    platform: null,
+    icon: null,
     createdAt: 1,
     updatedAt: 1,
   };

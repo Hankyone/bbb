@@ -50,7 +50,7 @@ import type {
   BridgeToolCallImage,
   UnansweredInteractionCause,
 } from "@bb/provider-bridge-protocol/bridge-kit";
-import { execPortableFile } from "@bb/process-utils";
+import { execPortableFile, hostToolchain } from "@bb/process-utils";
 import { randomBytes, randomUUID } from "node:crypto";
 import { promises as fs, readFileSync, statSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
@@ -696,7 +696,7 @@ async function buildSessionMcpServers(args: {
     reservedNames: new Set([ACP_BRIDGE_MCP_SERVER_NAME]),
     stdioProxy: ({ name, url, headers }) => ({
       name,
-      command: process.execPath,
+      command: hostToolchain.node(),
       args: resolveBridgeProcessArgsForMcpServer("--mcp-http-proxy"),
       env: [
         ...resolveBridgeProcessEnvForMcpServer(),
@@ -741,7 +741,7 @@ async function buildDynamicToolMcpServer(
   const bridge = await ensureDynamicToolBridge();
   const config = buildAcpMcpServerConfig({
     bridgeArgs: resolveBridgeProcessArgsForMcpServer("--mcp-stdio"),
-    command: process.execPath,
+    command: hostToolchain.node(),
     deferTools: params.deferBridgeTools,
     dynamicTools,
     host: bridge.host,
@@ -4564,6 +4564,7 @@ async function handleRequest(
           threadArchive: false,
           threadRename: false,
           threadGoalClear: false,
+          threadCommandsBackground: false,
           fork: "tip",
           approvalEnforcedBy: "runtime",
           grammarVersions: [THREAD_DELTA_GRAMMAR_V3, THREAD_DELTA_GRAMMAR_V3],

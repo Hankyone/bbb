@@ -244,6 +244,7 @@ export async function createQueuedMessageForThread(
           sendAt: null,
           payload: { kind: "inline" },
           systemNotice: null,
+          background: false,
           deliveryMode: "queue",
         });
         return { currentThread, hasProviderSession, queuedMessage };
@@ -372,6 +373,12 @@ function sendQueuedMessagePayload(
     serviceTier: queuedMessage.serviceTier,
     ...(senderThreadId !== null ? { senderThreadId } : {}),
   };
+}
+
+function isBackgroundQueuedBatch(
+  queuedMessages: readonly ClaimedQueuedMessage[],
+): boolean {
+  return queuedMessages.every((queuedMessage) => queuedMessage.background);
 }
 
 function releaseQueuedMessageClaims(
@@ -537,6 +544,7 @@ async function sendClaimedQueuedMessageForThread(
     originPluginId: lead.originPluginId,
     senderUserId: lead.senderUserId,
     startedOnBehalfOf: storedQueuedThreadMessageRequestedBy(lead),
+    background: isBackgroundQueuedBatch(args.queuedMessages),
     trigger: "auto-dispatch",
   });
   if (

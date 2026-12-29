@@ -64,6 +64,13 @@ function assertNever(value: never): never {
   throw new Error(`Unexpected value: ${String(value)}`);
 }
 
+const CODEX_SKILL_BUDGET_WARNING_PREFIX =
+  "Skill descriptions were shortened to fit the skills context budget.";
+const CODEX_COMPACTION_ADVISORY_PREFIX =
+  "Heads up: Long threads and multiple compactions can cause the model to be less accurate.";
+const CODEX_AUTOMATIC_APPROVAL_RECEIPT_PREFIX =
+  "Automatic approval review approved";
+
 export interface CodexInjectedTool {
   name: string;
   presentation?: DeltaPresentation;
@@ -1075,7 +1082,15 @@ function translateCodexItemShape(
     case "agentMessage":
       return {
         kind: "translated",
-        shape: { type: "agentMessage", text: parsedItem.text },
+        shape: {
+          type: "agentMessage",
+          text: parsedItem.text,
+          ...(parsedItem.phase === "final_answer"
+            ? { phase: "final" as const }
+            : parsedItem.phase === "commentary"
+              ? { phase: "commentary" as const }
+              : {}),
+        },
         presentation: AGENT_MESSAGE_PRESENTATION,
         status: "completed",
         approvalDenied: false,
@@ -1661,14 +1676,6 @@ export function translateCodexEventToDeltas(
             : {}),
         },
       ];
-    case "warning":
-      return [
-        {
-          kind: "provider.warning",
-          category: "general",
-          summary: handledEvent.params.message,
-        },
-      ];
     case "configWarning":
       return [
         {
@@ -1680,6 +1687,40 @@ export function translateCodexEventToDeltas(
             : {}),
         },
       ];
+    case "warning": {
+      if (
+        handledEvent.params.message.startsWith(
+          CODEX_SKILL_BUDGET_WARNING_PREFIX,
+        ) ||
+        handledEvent.params.message.startsWith(CODEX_COMPACTION_ADVISORY_PREFIX)
+      ) {
+        return [];
+      }
+      return [
+        {
+          kind: "provider.warning",
+          category: "general",
+          summary: handledEvent.params.message,
+        },
+      ];
+    }
+    case "guardianWarning":
+      if (
+        handledEvent.params.message.startsWith(
+          CODEX_AUTOMATIC_APPROVAL_RECEIPT_PREFIX,
+        )
+      ) {
+        return [];
+      }
+      return [
+        {
+          kind: "provider.warning",
+          category: "general",
+          summary: handledEvent.params.message,
+        },
+      ];
+    case "item/commandExecution/terminalInteraction":
+      return [];
     case "mcpServer/startupStatus/updated": {
       const { name, status, error, failureReason } = handledEvent.params;
       if (status === "ready") {

@@ -2,7 +2,10 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { setAppSettings, setExperiments, setRequireSignIn } from "@bb/db";
 import { defaultAppSettings } from "@bb/domain";
-import { detectAddresses } from "bb-plugin-bb--local-network/network";
+import {
+  detectAddresses,
+  findPrimaryAddress,
+} from "bb-plugin-bb--local-network/network";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   localNetworkPermission,
@@ -19,7 +22,10 @@ import {
 } from "../../helpers/test-app.js";
 
 const PLUGIN = "bb--local-network";
-const lanAddress = detectAddresses()[0];
+const addresses = detectAddresses();
+const primaryAddress = await findPrimaryAddress();
+const lanAddress =
+  addresses.find((address) => address === primaryAddress) ?? addresses[0];
 
 describe.skipIf(lanAddress === undefined)(
   "local network from the bundled plugin",

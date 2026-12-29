@@ -452,6 +452,226 @@ describe("completed turn summary rendering", () => {
     ).toEqual([["work:command"], ["work:command"]]);
   });
 
+  it("shows a reply the agent was already thinking about before the steer it had not read yet", () => {
+    const event = createTimelineEventFactory({ threadId: "thread-1" });
+    const events: TimelineFixtureEvent[] = [
+      event.turnStarted(),
+      event.reasoningStarted({ itemId: "reasoning-before-steer" }),
+      event.reasoningDelta({
+        itemId: "reasoning-before-steer",
+        delta: "Answering the fee question.",
+      }),
+    ];
+    const steerRequest = event.clientTurnRequested({
+      target: { kind: "steer", expectedTurnId: "turn-1" },
+      text: "Also, who does he work for?",
+    });
+    events.push(
+      steerRequest,
+      event.inputAccepted({
+        clientRequestId: steerRequest.data.requestId,
+      }),
+      event.reasoningCompleted({
+        itemId: "reasoning-before-steer",
+        text: "Answering the fee question.",
+      }),
+      event.assistantCompleted({
+        itemId: "assistant-first-answer",
+        text: "The fee is yearly.",
+      }),
+      event.commandCompleted({
+        itemId: "tool-after-steer",
+        command: "curl linkedin",
+      }),
+      event.assistantCompleted({
+        itemId: "assistant-final",
+        text: "He works for the City.",
+      }),
+      event.turnCompleted(),
+    );
+
+    const timeline = renderCompletedTimeline({ events });
+
+    expect(
+      timeline.rows
+        .filter(
+          (row): row is Extract<TimelineRow, { kind: "conversation" }> =>
+            row.kind === "conversation",
+        )
+        .map((row) => row.text),
+    ).toEqual([
+      "The fee is yearly.",
+      "Also, who does he work for?",
+      "He works for the City.",
+    ]);
+
+    const running = renderTimelineFixture({
+      events: events.slice(0, -3),
+      projectionOptions: {
+        threadStatus: "active",
+        turnMessageDetail: "summary",
+      },
+    });
+    expect(
+      running.rows
+        .filter(
+          (row): row is Extract<TimelineRow, { kind: "conversation" }> =>
+            row.kind === "conversation",
+        )
+        .map((row) => row.text),
+    ).toEqual(["The fee is yearly.", "Also, who does he work for?"]);
+  });
+
+  it("keeps a steer above the reply the agent wrote after reading it", () => {
+    const event = createTimelineEventFactory({ threadId: "thread-1" });
+    const events: TimelineFixtureEvent[] = [
+      event.turnStarted(),
+      event.reasoningCompleted({
+        itemId: "reasoning-first",
+        text: "Planning the instructions.",
+      }),
+      event.assistantDelta({
+        itemId: "assistant-instructions",
+        delta: "Send me any short message.",
+      }),
+    ];
+    const steerRequest = event.clientTurnRequested({
+      target: { kind: "steer", expectedTurnId: "turn-1" },
+      text: "test12",
+    });
+    events.push(
+      steerRequest,
+      event.inputAccepted({
+        clientRequestId: steerRequest.data.requestId,
+      }),
+      event.assistantCompleted({
+        itemId: "assistant-instructions",
+        text: "Send me any short message.",
+        phase: "final",
+      }),
+      event.reasoningCompleted({
+        itemId: "reasoning-second",
+        text: "Writing the long answer.",
+      }),
+      event.assistantCompleted({
+        itemId: "assistant-long-answer",
+        text: "Here's the long answer.",
+        phase: "final",
+      }),
+      event.turnCompleted(),
+    );
+
+    const timeline = renderCompletedTimeline({ events });
+
+    expect(
+      timeline.rows
+        .filter(
+          (row): row is Extract<TimelineRow, { kind: "conversation" }> =>
+            row.kind === "conversation",
+        )
+        .map((row) => row.text),
+    ).toEqual([
+      "Send me any short message.",
+      "test12",
+      "Here's the long answer.",
+    ]);
+  });
+
+  it("always shows replies the provider labeled final, and folds labeled progress notes", () => {
+    const event = createTimelineEventFactory({ threadId: "thread-1" });
+    const events: TimelineFixtureEvent[] = [
+      event.turnStarted(),
+      event.assistantCompleted({
+        itemId: "assistant-note",
+        text: "Checking the pricing page.",
+        phase: "commentary",
+      }),
+      event.commandCompleted({
+        itemId: "tool-before-answer",
+        command: "cat pricing.md",
+      }),
+      event.assistantCompleted({
+        itemId: "assistant-first-answer",
+        text: "The fee is yearly.",
+        phase: "final",
+      }),
+      event.reasoningCompleted({
+        itemId: "reasoning-after-answer",
+        text: "Now the second question.",
+      }),
+      event.commandCompleted({
+        itemId: "tool-after-answer",
+        command: "curl linkedin",
+      }),
+      event.assistantCompleted({
+        itemId: "assistant-final",
+        text: "He works for the City.",
+        phase: "final",
+      }),
+      event.turnCompleted(),
+    ];
+
+    const timeline = renderCompletedTimeline({ events });
+
+    expect(
+      timeline.rows
+        .filter(
+          (row): row is Extract<TimelineRow, { kind: "conversation" }> =>
+            row.kind === "conversation",
+        )
+        .map((row) => row.text),
+    ).toEqual(["The fee is yearly.", "He works for the City."]);
+  });
+
+  it("keeps a reply after an in-turn steer collapsed once the agent has run a tool", () => {
+    const event = createTimelineEventFactory({ threadId: "thread-1" });
+    const events: TimelineFixtureEvent[] = [
+      event.turnStarted(),
+      event.commandStarted({
+        itemId: "tool-before-steer",
+        command: "pnpm test",
+      }),
+    ];
+    const steerRequest = event.clientTurnRequested({
+      target: { kind: "steer", expectedTurnId: "turn-1" },
+      text: "Check the logs too",
+    });
+    events.push(
+      steerRequest,
+      event.inputAccepted({
+        clientRequestId: steerRequest.data.requestId,
+      }),
+      event.commandCompleted({
+        itemId: "tool-before-steer",
+        command: "pnpm test",
+      }),
+      event.assistantCompleted({
+        itemId: "assistant-ack",
+        text: "Checking the logs.",
+      }),
+      event.commandCompleted({
+        itemId: "tool-after-steer",
+        command: "cat app.log",
+      }),
+      event.assistantCompleted({
+        itemId: "assistant-final",
+        text: "Logs are clean.",
+      }),
+      event.turnCompleted(),
+    );
+
+    const timeline = renderCompletedTimeline({ events });
+
+    expect(
+      timeline.rows
+        .filter(
+          (row): row is Extract<TimelineRow, { kind: "conversation" }> =>
+            row.kind === "conversation",
+        )
+        .map((row) => row.text),
+    ).toEqual(["Check the logs too", "Logs are clean."]);
+  });
+
   it("splits completed turn summaries at external human new-turn boundaries", () => {
     const event = createTimelineEventFactory({ threadId: "thread-1" });
     const initialRequest = event.clientTurnRequested({

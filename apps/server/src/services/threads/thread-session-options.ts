@@ -114,6 +114,26 @@ function writeThreadSessionOptionSelections(
   });
 }
 
+export function inheritedThreadSessionOptions(
+  db: DbConnection,
+  args: {
+    parentThreadId: string;
+    optionIds: readonly string[];
+    requested: SessionOptionSelections;
+  },
+): SessionOptionSelections {
+  const state = readThreadSessionOptionState(db, args.parentThreadId);
+  const inherited: SessionOptionSelections = {};
+  for (const optionId of args.optionIds) {
+    if (Object.hasOwn(args.requested, optionId)) continue;
+    const value = Object.hasOwn(state.selections, optionId)
+      ? state.selections[optionId]
+      : state.options.find((option) => option.id === optionId)?.value;
+    if (value !== undefined) inherited[optionId] = value;
+  }
+  return inherited;
+}
+
 export function resolvePendingThreadSessionOptions(
   db: DbConnection,
   threadId: string,

@@ -43,6 +43,86 @@ function renderIdleTimeline(events: ThreadEventRow[]) {
 }
 
 describe("timeline interruption projection", () => {
+  it("keeps compaction pending through a provider retry and completes without copying the retry error", () => {
+    const event = createTimelineEventFactory({ threadId: "thread-1" });
+    const events = [
+      event.turnStarted({ createdAt: 0 }),
+      event.contextCompactionStarted({ createdAt: 1_000 }),
+      event.providerError({
+        message: "Provider error",
+        detail: "Reconnecting... 1/10\nstream disconnected before completion",
+        willRetry: true,
+        createdAt: 2_000,
+      }),
+    ];
+    const projectionOptions = {
+      threadStatus: "active",
+      turnMessageDetail: "full",
+    } as const;
+    const pending = renderTimelineFixture({ events, projectionOptions });
+
+    expect(pending.messages).toContainEqual(
+      expect.objectContaining({
+        kind: "operation",
+        opType: "compaction",
+        status: "pending",
+        title: "Compacting context",
+        detail: undefined,
+        completedAt: null,
+      }),
+    );
+
+    const completed = renderTimelineFixture({
+      events: [
+        ...events,
+        event.contextCompactionCompleted({ createdAt: 70_000 }),
+      ],
+      projectionOptions,
+    });
+    expect(completed.messages).toContainEqual(
+      expect.objectContaining({
+        kind: "operation",
+        opType: "compaction",
+        status: "completed",
+        title: "Context compacted",
+        detail: undefined,
+        startedAt: 1_000,
+        completedAt: 70_000,
+      }),
+    );
+    expect(
+      completed.messages.filter((message) => message.kind === "error"),
+    ).toHaveLength(1);
+  });
+
+  it.each([false, undefined])(
+    "fails compaction for a terminal provider error with willRetry=%s",
+    (willRetry) => {
+      const event = createTimelineEventFactory({ threadId: "thread-1" });
+      const timeline = renderIdleTimeline([
+        event.turnStarted({ createdAt: 0 }),
+        event.contextCompactionStarted({ createdAt: 1_000 }),
+        event.providerError({
+          message: "Provider error",
+          detail: "Compaction request failed",
+          willRetry,
+          createdAt: 2_000,
+        }),
+      ]);
+
+      expect(timeline.messages).toContainEqual(
+        expect.objectContaining({
+          kind: "operation",
+          opType: "compaction",
+          status: "error",
+          title: "Context compaction failed",
+          detail: "Compaction request failed",
+          completedAt: 2_000,
+        }),
+      );
+    },
+  );
+
   it("renders a completed reply after Stop without accepting late deltas", () => {
     const event = createTimelineEventFactory({ threadId: "thread-1" });
     const stoppedEvents = [
@@ -130,6 +210,36 @@ describe("timeline interruption projection", () => {
         completedAt: 3_000,
       }),
     );
+  });
+
+  it("settles post-turn compaction when thread/compacted arrives on a later turn", () => {
+    const event = createTimelineEventFactory({ threadId: "thread-1" });
+    const timeline = renderIdleTimeline([
+      event.turnStarted({ createdAt: 0, turnId: "turn-1" }),
+      event.turnCompleted({ createdAt: 1_000, turnId: "turn-1" }),
+      event.contextCompactionStarted({ createdAt: 2_000, turnId: "turn-1" }),
+      event.turnStarted({ createdAt: 3_000, turnId: "turn-2" }),
+      event.turnCompleted({ createdAt: 3_100, turnId: "turn-2" }),
+      event.threadCompacted({ createdAt: 4_000, turnId: "turn-2" }),
+    ]);
+
+    expect(timeline.messages).toContainEqual(
+      expect.objectContaining({
+        kind: "operation",
+        opType: "compaction",
+        status: "completed",
+        title: "Context compacted",
+        completedAt: 4_000,
+      }),
+    );
+    expect(
+      timeline.messages.filter(
+        (message) =>
+          message.kind === "operation" &&
+          message.opType === "compaction" &&
+          message.status === "pending",
+      ),
+    ).toEqual([]);
   });
 
   it("settles a skipped manual compaction from the provider warning", () => {

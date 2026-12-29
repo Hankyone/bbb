@@ -144,7 +144,7 @@ describe("file content routes", () => {
       expect(html.headers.get("content-security-policy")).toBe(
         "sandbox allow-scripts",
       );
-      expect(html.headers.get("cache-control")).toBe("no-store");
+      expect(html.headers.get("cache-control")).toBe("private, no-cache");
       await expect(html.text()).resolves.toContain("<h1>Preview</h1>");
 
       expect(
@@ -241,6 +241,22 @@ describe("file content routes", () => {
         [0, 0, []],
         [HOST_FILE_CHUNK_MAX_BYTES * 2, 5, []],
       ]);
+
+      const opened = await harness.app.request(`${baseUrl}/clip.mp4`);
+      await opened.arrayBuffer();
+      const playerSeek = (validator: string) =>
+        reads("clip.mp4", {
+          headers: {
+            range: `bytes=${HOST_FILE_CHUNK_MAX_BYTES * 2}-`,
+            "if-range": validator,
+          },
+        });
+      await expect(
+        playerSeek(opened.headers.get("etag") ?? ""),
+      ).resolves.toEqual(seek);
+      await expect(
+        playerSeek(`"file-${"9".repeat(64)}"`),
+      ).resolves.toMatchObject({ status: 200, body: large });
     });
   });
 
@@ -307,7 +323,7 @@ describe("file content routes", () => {
       expect(response.headers.get("content-security-policy")).toBe(
         "sandbox allow-scripts",
       );
-      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("cache-control")).toBe("private, no-cache");
       expect((await response.arrayBuffer()).byteLength).toBe(html.length);
     });
   });
@@ -470,6 +486,20 @@ describe("file content routes", () => {
         headers: { "if-none-match": `"${"a".repeat(64)}"` },
       });
       expect(revalidated.status).toBe(304);
+      expect(revalidated.headers.get("cache-control")).toBe(
+        "private, no-cache",
+      );
+      expect(commands.at(-1)).toMatchObject({
+        type: "host.read_file",
+        ifNoneMatch: { kind: "sha256", values: ["a".repeat(64)] },
+      });
+
+      const commit = await harness.app.request(
+        `/api/v1/environments/${environment.id}/revisions/${"b".repeat(40)}/files/logo.bin`,
+      );
+      expect(commit.headers.get("cache-control")).toBe(
+        "private, max-age=31536000, immutable",
+      );
 
       const optionRef = await harness.app.request(
         `/api/v1/environments/${environment.id}/revisions/--output=x/files/logo.bin`,

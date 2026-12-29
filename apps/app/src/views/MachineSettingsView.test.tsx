@@ -198,6 +198,48 @@ afterEach(() => {
 });
 
 describe("MachineSettingsView", () => {
+  it("saves a chosen machine icon and can return to the automatic logo", async () => {
+    vi.mocked(sdk.system.config).mockResolvedValue(systemConfig());
+    const os: NonNullable<Host["os"]> = {
+      family: "windows",
+      id: null,
+      idLike: [],
+      name: null,
+      version: null,
+    };
+    vi.mocked(sdk.hosts.list).mockResolvedValue([
+      host({ kind: "desktop", os, icon: "shield" }),
+    ]);
+    vi.mocked(sdk.hosts.update).mockImplementation(async ({ icon }) =>
+      host({ kind: "desktop", os, icon: icon ?? null }),
+    );
+    stubSupportingFetches();
+
+    renderView();
+
+    const picker = await screen.findByRole("radiogroup", {
+      name: "Machine icon",
+    });
+    expect(
+      within(picker)
+        .getByRole("radio", { name: "Shield" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(
+      within(picker)
+        .getByRole("radio", { name: "Automatic" })
+        .querySelector('[data-icon="machine:desktop:windows"]'),
+    ).not.toBeNull();
+
+    fireEvent.click(within(picker).getByRole("radio", { name: "Automatic" }));
+    await waitFor(() =>
+      expect(sdk.hosts.update).toHaveBeenCalledWith({
+        hostId: HOST_ID,
+        icon: null,
+      }),
+    );
+  });
+
   it("writes the selected limit to the owner-only route", async () => {
     vi.mocked(sdk.system.config).mockResolvedValue(systemConfig());
     vi.mocked(sdk.hosts.list).mockResolvedValue([host()]);

@@ -45,6 +45,7 @@ const navigationBadgeSchema = z
       .optional(),
     tone: z.enum(["neutral", "warning", "critical"]).optional(),
     label: z.string().trim().min(1),
+    subPath: z.string().min(1).optional(),
   })
   .strict()
   .refine(
@@ -61,7 +62,8 @@ function sameBadge(
     left?.count === right.count &&
     left?.text === right.text &&
     (left?.tone ?? "neutral") === (right.tone ?? "neutral") &&
-    left?.label === right.label
+    left?.label === right.label &&
+    left?.subPath === right.subPath
   );
 }
 
@@ -105,6 +107,7 @@ function navigationBadgeSource(
     const text = parsed.data?.text;
     const tone = parsed.data?.tone;
     const label = parsed.data?.label;
+    const subPath = parsed.data?.subPath;
     useEffect(() => {
       setBadges((badges) =>
         withBadge(
@@ -117,11 +120,12 @@ function navigationBadgeSource(
                 ...(text === undefined ? {} : { text }),
                 ...(tone === undefined ? {} : { tone }),
                 label,
+                ...(subPath === undefined ? {} : { subPath }),
               },
         ),
       );
       return () => setBadges((badges) => withBadge(badges, itemId, null));
-    }, [count, itemId, label, setBadges, text, tone]);
+    }, [count, itemId, label, setBadges, subPath, text, tone]);
     return null;
   }
   navigationBadgeSources.set(useNavigationBadge, NavigationBadgeSource);

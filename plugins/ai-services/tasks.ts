@@ -12,6 +12,7 @@ import {
 
 export const AI_TASK_TIMEOUT_MS: Record<AiTask, number> = {
   "thread-title": 8_000,
+  "thread-retitle": 20_000,
   "commit-message": 8_000,
   voice: 70_000,
 };

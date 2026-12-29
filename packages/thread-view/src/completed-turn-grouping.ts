@@ -189,6 +189,10 @@ function findVisibleResponseMessageIds(
     if (!isAssistantResponseMessage(message)) {
       continue;
     }
+    if (message.kind === "assistant-text" && message.phase === "final") {
+      visibleIds.add(message.id);
+      continue;
+    }
     const nextMessage = nextVisibleTriggerMessage(
       summaryMessages,
       index + 1,
@@ -199,6 +203,11 @@ function findVisibleResponseMessageIds(
       isQuestionOrFormMessage(nextMessage)
     ) {
       visibleIds.add(message.id);
+    }
+  }
+  for (const { reply } of findSteersReadAfterInFlightReplies(summaryMessages)) {
+    if (reply.kind !== "assistant-text" || reply.phase !== "commentary") {
+      visibleIds.add(reply.id);
     }
   }
   return visibleIds;
@@ -323,6 +332,52 @@ function groupCompletedTurnSummaryMessages(
   }
   flushGroupedMessages();
   return applySingleSummaryTurnBounds(turn, items);
+}
+
+function isRootReasoningMessage(
+  message: EventProjectionMessage | undefined,
+): message is EventProjectionMessage {
+  return (
+    message !== undefined &&
+    !message.parentToolCallId &&
+    isReasoningOperationMessage(message)
+  );
+}
+
+function isRootHumanUserMessage(message: EventProjectionMessage): boolean {
+  return (
+    message.kind === "user" &&
+    message.initiator === "user" &&
+    !message.parentToolCallId
+  );
+}
+
+export interface SteerReadAfterInFlightReply {
+  steer: EventProjectionMessage;
+  reply: EventProjectionMessage;
+}
+
+export function findSteersReadAfterInFlightReplies(
+  messages: readonly EventProjectionMessage[],
+): SteerReadAfterInFlightReply[] {
+  const pairs: SteerReadAfterInFlightReply[] = [];
+  for (let index = 1; index < messages.length; index += 1) {
+    const steer = messages[index];
+    const previous = messages[index - 1];
+    if (
+      !steer ||
+      !isRootHumanUserMessage(steer) ||
+      !isRootReasoningMessage(previous) ||
+      previous.sourceSeqEnd <= steer.sourceSeqStart
+    ) {
+      continue;
+    }
+    const reply = messages[index + 1];
+    if (reply && !reply.parentToolCallId && isAssistantResponseMessage(reply)) {
+      pairs.push({ steer, reply });
+    }
+  }
+  return pairs;
 }
 
 export function groupCompletedTurnMessages(

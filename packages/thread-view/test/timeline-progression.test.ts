@@ -4,6 +4,7 @@ import type {
   TimelineCommandWorkRow,
   TimelineConversationRow,
   TimelineFileChangeWorkRow,
+  TimelineImageGenerationWorkRow,
   TimelineRowBase,
 } from "@bb/server-contract";
 import {
@@ -148,6 +149,24 @@ function editRow(path: string): TimelineFileChangeWorkRow {
   };
 }
 
+function imageGenerationRow(
+  id: string,
+  error: string | null = null,
+): TimelineImageGenerationWorkRow {
+  return {
+    ...baseRow(id),
+    kind: "work",
+    workKind: "image-generation",
+    status: error ? "error" : "completed",
+    callId: `${id}-call`,
+    prompt: "A friendly house mascot",
+    path: error ? null : `/tmp/${id}.png`,
+    error,
+    transparentBackground: false,
+    completedAt: 200,
+  };
+}
+
 function expectBundle(row: ThreadTimelineViewRow): TimelineBundleSummaryRow {
   if (row.kind !== "bundle-summary") {
     throw new Error(`expected bundle-summary, got ${row.kind}`);
@@ -276,6 +295,42 @@ describe("timeline progression frames", () => {
     const step = expectStep(lazyTurnRows[1]!);
     expect(buildTimelineWorkSummaryLabel(step)).toBe(
       "Explored 2 files, edited 1 file",
+    );
+  });
+
+  it("keeps two finished generated images as separate visible rows", () => {
+    nextSeq = 1;
+    const rows = buildTimelineViewRows([
+      userRow("Make two avatar options."),
+      readRow("SKILL.md"),
+      imageGenerationRow("house"),
+      imageGenerationRow("key"),
+      assistantRow("Here are two directions."),
+    ]);
+
+    expect(
+      rows.map((row) => (row.kind === "work" ? row.workKind : row.kind)),
+    ).toEqual([
+      "conversation",
+      "command",
+      "image-generation",
+      "image-generation",
+      "conversation",
+    ]);
+  });
+
+  it("still folds failed image generations with the surrounding work", () => {
+    nextSeq = 1;
+    const rows = buildTimelineViewRows([
+      userRow("Make two avatar options."),
+      imageGenerationRow("house", "Image generation failed"),
+      imageGenerationRow("key", "Image generation failed"),
+      assistantRow("Both attempts failed."),
+    ]);
+
+    expect(rows).toHaveLength(3);
+    expect(buildTimelineWorkSummaryLabel(expectStep(rows[1]!))).toBe(
+      "Generated 2 images",
     );
   });
 });

@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState } from "react";
 import type {
   ExperimentalMessageAction,
   ExperimentalMessageActionInvocation,
@@ -57,9 +57,31 @@ export function useMessageActions(
   actions: MessageActions,
 ): readonly ThreadTimelineMessageAction[] {
   const data = useContext(MessageActionDataContext);
+  const [keepUnchanged] = useState(createUnchangedActionKeeper);
   return "target" in actions
-    ? buildMessageActions({ ...actions, data })
+    ? keepUnchanged(buildMessageActions({ ...actions, data }))
     : actions;
+}
+
+function createUnchangedActionKeeper() {
+  let signature: string | null = null;
+  let kept: readonly ThreadTimelineMessageAction[] = [];
+  let latest: ReadonlyMap<string, ThreadTimelineMessageAction> = new Map();
+  return (
+    built: readonly ThreadTimelineMessageAction[],
+  ): readonly ThreadTimelineMessageAction[] => {
+    latest = new Map(built.map((action) => [action.key, action]));
+    const nextSignature = JSON.stringify(built);
+    if (nextSignature !== signature) {
+      signature = nextSignature;
+      kept = built.map((action) => ({
+        ...action,
+        run: (invokedFrom, confirm) =>
+          (latest.get(action.key) ?? action).run(invokedFrom, confirm),
+      }));
+    }
+    return kept;
+  };
 }
 
 export function messageActionComposerHost(

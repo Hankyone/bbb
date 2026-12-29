@@ -126,6 +126,44 @@ describe("favicon rendering", () => {
     unmount();
   });
 
+  it("renders each badge variant once across badge flips", async () => {
+    stubDisplayMode(false);
+    vi.stubGlobal("Image", FakeImage);
+    const context = {
+      drawImage: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      arc: vi.fn(),
+      fill: vi.fn(),
+      fillRect: vi.fn(),
+    };
+    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+      configurable: true,
+      value: () => context,
+    });
+    const toDataURL = vi
+      .spyOn(HTMLCanvasElement.prototype, "toDataURL")
+      .mockReturnValue("data:image/png;base64,badge");
+    const module = await loadFreshModule();
+    module.initializeFavicon();
+
+    const initialProps: { badge: "none" | "unread" } = { badge: "unread" };
+    const { rerender, unmount } = renderHook(
+      ({ badge }: { badge: "none" | "unread" }) =>
+        module.useFaviconBadge(badge),
+      { initialProps },
+    );
+    await waitFor(() => expect(toDataURL).toHaveBeenCalledTimes(2));
+
+    rerender({ badge: "none" });
+    rerender({ badge: "unread" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(toDataURL).toHaveBeenCalledTimes(2);
+    unmount();
+    toDataURL.mockRestore();
+  });
+
   it("skips favicon image work in standalone display mode", async () => {
     stubDisplayMode(true);
     FakeImage.created = 0;

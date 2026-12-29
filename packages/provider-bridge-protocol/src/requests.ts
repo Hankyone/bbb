@@ -25,6 +25,7 @@ export const BRIDGE_REQUEST_METHODS = {
   threadArchive: "thread/archive",
   threadUnarchive: "thread/unarchive",
   threadGoalClear: "thread/goal/clear",
+  threadCommandsBackground: "thread/commands/background",
   threadBackgroundTaskStop: "thread/backgroundTask/stop",
   turnStart: "turn/start",
   turnSteer: "turn/steer",
@@ -112,6 +113,10 @@ export const threadDiscardParamsSchema = threadRefParams;
 export const threadArchiveParamsSchema = threadRefParams;
 export const threadUnarchiveParamsSchema = threadRefParams;
 export const threadGoalClearParamsSchema = threadRefParams;
+export const threadCommandsBackgroundParamsSchema = threadRefParams;
+export const threadCommandsBackgroundResultSchema = z
+  .object({ backgrounded: z.number().int().nonnegative() })
+  .passthrough();
 
 export const threadBackgroundTaskStopParamsSchema = z
   .object({

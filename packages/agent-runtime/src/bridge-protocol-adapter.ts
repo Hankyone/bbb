@@ -479,6 +479,15 @@ export function createBridgeProtocolAdapter(
               providerThreadId: command.providerThreadId,
             },
           });
+        case "thread/commands/background":
+          return gate("threadCommandsBackground", {
+            kind: "request",
+            method: BRIDGE_REQUEST_METHODS.threadCommandsBackground,
+            params: {
+              threadId: command.threadId,
+              providerThreadId: command.providerThreadId,
+            },
+          });
       }
     },
 

@@ -29,7 +29,7 @@ This page lists the names only. Before calling a method whose arguments you do n
 
 ## What a script cannot call
 
-10 of the 288 methods cannot work from a script. Calling one fails with the reason and what to use instead.
+10 of the 301 methods cannot work from a script. Calling one fails with the reason and what to use instead.
 
 - They subscribe to live events: `experimental_desktopBrowsers.subscribe`, `subscribe`.
 - They need a function as an argument: `experimental_access.pairDevice`, `plugins.callService`.
@@ -39,7 +39,7 @@ This page lists the names only. Before calling a method whose arguments you do n
 
 the working copies threads run in, and their git state.
 
-Detail in `references/environments.md`: `archiveThreads`, `commit`, `delete`, `experimental_cleanup`, `experimental_create`, `experimental_repos`, `get`, `list`, `listProviders`, `paths`, `update`
+Detail in `references/environments.md`: `archiveThreads`, `commit`, `delete`, `experimental_cleanup`, `experimental_create`, `experimental_push`, `experimental_repos`, `get`, `list`, `listProviders`, `paths`, `update`
 
 ## experimental_access
 
@@ -63,7 +63,7 @@ Detail in `references/experimental_promptHistory.md`: `list`
 
 this server's own address, sharing and updates.
 
-Detail in `references/experimental_server.md`: `cancelMove`, `checkMove`, ~~`export`~~, `moveStatus`, `retrySweepFailures`, `startMove`, `sweepFailures`
+Detail in `references/experimental_server.md`: `cancelMove`, `checkMove`, `directLinks`, ~~`export`~~, `moveStatus`, `retrySweepFailures`, `startMove`, `sweepFailures`
 
 ## files
 
@@ -81,7 +81,7 @@ Detail in `references/guide.md`: `render`
 
 machines: list them, read their directories, manage them.
 
-Detail in `references/hosts.md`: `cloneDefaultPath`, `createJoinCode`, `delete`, `directory`, `experimental_create`, `experimental_deleteOldServerCopy`, `experimental_discoverRepos`, `experimental_getEnrollmentCommand`, `experimental_listProviders`, `experimental_providerCliInstallJobs.get`, `experimental_providerCliInstallJobs.list`, `experimental_providerCliInstallJobs.wait`, `experimental_reconcile`, `experimental_reconnect`, `experimental_resume`, `experimental_retryCleanup`, `experimental_startProviderCliInstall`, `experimental_suspend`, `get`, `installProviderCli`, `list`, `pathsExist`, `pickFolder`, `providerCliStatus`, `retryUpdate`, `update`
+Detail in `references/hosts.md`: `cloneDefaultPath`, `createJoinCode`, `delete`, `directory`, `experimental_create`, `experimental_deleteOldServerCopy`, `experimental_discoverRepos`, `experimental_getEnrollmentCommand`, `experimental_listProviders`, `experimental_providerCliInstallJobs.get`, `experimental_providerCliInstallJobs.list`, `experimental_providerCliInstallJobs.wait`, `experimental_reconcile`, `experimental_reconnect`, `experimental_resume`, `experimental_retryCleanup`, `experimental_startFixThread`, `experimental_startProviderCliInstall`, `experimental_suspend`, `get`, `installProviderCli`, `list`, `pathsExist`, `pickFolder`, `providerCliStatus`, `retryUpdate`, `update`
 
 ## plugins
 
@@ -93,7 +93,7 @@ Detail in `references/plugins.md`: `applyUpdate`, `callRpc`, ~~`callService`~~, 
 
 projects, their sources, settings and automations.
 
-Detail in `references/projects.md`: `attachments.copy`, ~~`attachments.read`~~, ~~`attachments.upload`~~, `branches`, `commands`, `create`, `defaultExecutionOptions`, `delete`, `deleteMachineEnvironmentVariable`, `fileContent`, `files`, `get`, `list`, `machineEnvironment`, `newThreadExecution`, `paths`, `promptHistory`, `reorder`, `replaceMachineEnvironment`, `setMachineEnvironmentVariable`, `sidebarBootstrap`, `sources.add`, `sources.delete`, `sources.experimental_folders.add`, `sources.experimental_folders.list`, `sources.experimental_folders.remove`, `sources.experimental_folders.update`, `sources.update`, `update`
+Detail in `references/projects.md`: `attachments.copy`, ~~`attachments.read`~~, ~~`attachments.upload`~~, `branches`, `commands`, `create`, `defaultExecutionOptions`, `delete`, `deleteMachineEnvironmentVariable`, `fileContent`, `files`, `get`, `hostRankings`, `list`, `machineEnvironment`, `newThreadExecution`, `paths`, `promptHistory`, `reorder`, `replaceMachineEnvironment`, `setMachineEnvironmentVariable`, `sidebarBootstrap`, `sources.add`, `sources.delete`, `sources.experimental_folders.add`, `sources.experimental_folders.list`, `sources.experimental_folders.remove`, `sources.experimental_folders.update`, `sources.update`, `update`
 
 ## providers
 
@@ -123,13 +123,13 @@ Detail in `references/status.md`: `get`
 
 the server's settings, version and health.
 
-Detail in `references/system.md`: `acknowledgeAppUpdate`, `aiServices`, `applyAppUpdate`, `appUpdate`, `attention`, `cliSkillsStatus`, `config`, `deleteMachineEnvironmentVariable`, `executionOptions`, `experimental_cancelScheduledAppUpdate`, `experimental_cliCommand`, `experimental_installCliCommand`, `experimental_recordTelemetryEvent`, `experimental_removeCliCommand`, `experimental_scheduleAppUpdate`, `experimental_setAppUpdateAuto`, `installCliSkills`, `machineEnvironment`, `mobileAppDownloads`, `mobileAppReleases`, `providerStates`, `quitStatus`, `reloadConfig`, `replaceMachineEnvironment`, `setAiServiceSelection`, `setMachineEnvironmentVariable`, `testAiService`, ~~`transcribeVoice`~~, `uiPreferences.list`, `uiPreferences.reset`, `uiPreferences.set`, `updateExperiments`, `updateGeneralSettings`, `updateKeyboardSettings`, `usageLimits`, `version`
+Detail in `references/system.md`: `acknowledgeAppUpdate`, `aiServices`, `applyAppUpdate`, `appUpdate`, `attention`, `cliSkillsStatus`, `config`, `deleteMachineEnvironmentVariable`, `executionOptions`, `experimental_cancelScheduledAppUpdate`, `experimental_cliCommand`, `experimental_installCliCommand`, `experimental_privateBuildUpdateDraft`, `experimental_recordTelemetryEvent`, `experimental_removeCliCommand`, `experimental_scheduleAppUpdate`, `experimental_setAppUpdateAuto`, `installCliSkills`, `installPrivateBuild`, `machineEnvironment`, `mobileAppDownloads`, `mobileAppReleases`, `privateBuild`, `providerStates`, `quitStatus`, `reloadConfig`, `replaceMachineEnvironment`, `setAiServiceSelection`, `setMachineEnvironmentVariable`, `testAiService`, ~~`transcribeVoice`~~, `uiPreferences.list`, `uiPreferences.reset`, `uiPreferences.set`, `updateExperiments`, `updateGeneralSettings`, `updateKeyboardSettings`, `usageLimits`, `version`
 
 ## terminals
 
 terminal sessions, driven by create, input (base64) and output; for one command the bash tool is simpler.
 
-Detail in `references/terminals.md`: `close`, `create`, `get`, `input`, `list`, `output`, `rename`, `resize`, `restart`
+Detail in `references/terminals.md`: `close`, `create`, `get`, `input`, `list`, `output`, `rename`, `resize`, `restart`, `usage`
 
 ## theme
 
@@ -147,7 +147,7 @@ Detail in `references/threadSections.md`: `create`, `delete`, `list`, `update`
 
 threads: read, start, send to, stop, organise.
 
-Detail in `references/threads.md`: `archive`, `archiveAll`, `cancelPlan`, `childSummary`, `clearContext`, `clearGoal`, `compact`, `context`, `conversationOutline`, `count`, `defaultExecutionOptions`, `delete`, `editMessage`, ~~`experimental_export`~~, `experimental_headState`, ~~`experimental_import`~~, `experimental_listAncestors`, `experimental_listCascade`, `experimental_listDescendants`, `experimental_listPluginMetadata`, `experimental_regenerateTitle`, `fork`, `get`, `getPluginMetadata`, `list`, `listRunning`, `markRead`, `markUnread`, `message`, `open`, `output`, `paneAction`, `pin`, `promptHistory`, `reorderPinned`, `resolveMentions`, `restoreEnvironment`, `retry`, `search`, `send`, `sidebarPage`, `spawn`, `stop`, `storageFiles`, `storageLocation`, `storagePaths`, `timeline`, `timelineTurnSummaryDetails`, `unarchive`, `unpin`, `update`, `updatePluginMetadata`, `wait`
+Detail in `references/threads.md`: `archive`, `archiveAll`, `cancelPlan`, `childSummary`, `clearContext`, `clearGoal`, `compact`, `context`, `conversationOutline`, `count`, `defaultExecutionOptions`, `delete`, `editMessage`, `experimental_backgroundCommands`, ~~`experimental_export`~~, `experimental_headState`, ~~`experimental_import`~~, `experimental_listAncestors`, `experimental_listCascade`, `experimental_listDescendants`, `experimental_listPluginMetadata`, `experimental_moveToProject`, `experimental_regenerateTitle`, `experimental_release`, `fork`, `get`, `getPluginMetadata`, `inputAvailability`, `list`, `listRunning`, `markRead`, `markUnread`, `message`, `open`, `output`, `paneAction`, `pin`, `promptHistory`, `reorderPinned`, `resolveMentions`, `restoreEnvironment`, `retitle`, `retry`, `search`, `send`, `sidebarPage`, `spawn`, `stop`, `storageFiles`, `storageLocation`, `storagePaths`, `timeline`, `timelineTurnSummaryDetails`, `unarchive`, `unpin`, `update`, `updatePluginMetadata`, `wait`
 
 Detail in `references/threads.events.md`: `events.list`, `events.wait`
 

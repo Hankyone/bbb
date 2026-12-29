@@ -1,18 +1,33 @@
 import { Buffer } from "node:buffer";
 import type { Client, System } from "@get-bb/plugin";
 import type {
+  AiCompleteQuality,
   AiServiceDeclaration,
   AiServiceStatus,
 } from "@get-bb/plugin/experimental";
 import type {
   CodexAi,
+  CodexAiCompleteInput,
   CodexAiFailureCode,
   CodexAiTextResult,
 } from "./ai/host-contract.js";
 
-const CODEX_TEXT_MODELS = ["gpt-6-luna", "gpt-5.6-luna"] as const;
+type CodexTextAttempt = Omit<CodexAiCompleteInput, "prompt">;
+
+const CODEX_TEXT_ATTEMPTS: Record<
+  AiCompleteQuality,
+  readonly CodexTextAttempt[]
+> = {
+  fast: [
+    { model: "gpt-6-luna", reasoningEffort: "none", timeoutMs: 5_000 },
+    { model: "gpt-5.6-luna", reasoningEffort: "none", timeoutMs: 5_000 },
+  ],
+  thorough: [
+    { model: "gpt-6-astra", reasoningEffort: "low", timeoutMs: 14_000 },
+    { model: "gpt-5.6-terra", reasoningEffort: "none", timeoutMs: 5_000 },
+  ],
+};
 const CODEX_TRANSCRIPTION_MODEL = "gpt-transcribe";
-const COMPLETE_TIMEOUT_MS = 5_000;
 const TRANSCRIBE_TIMEOUT_MS = 65_000;
 const TRANSCRIBE_MAX_BYTES = 20 * 1024 * 1024;
 const HOST_CALL_GRACE_MS = 1_000;
@@ -20,6 +35,7 @@ const RETRY_WITH_NEXT_MODEL: ReadonlySet<CodexAiFailureCode> = new Set([
   "rate_limited",
   "service_unavailable",
   "invalid_response",
+  "timeout",
 ]);
 
 export function createCodexAiService({
@@ -49,16 +65,16 @@ export function createCodexAiService({
   return {
     id: "codex",
     displayName: "Codex",
-    async complete(prompt, { signal }) {
+    async complete(prompt, { signal, experimental_quality }) {
       const hostId = await requirePrimaryHostId();
       let last: CodexAiTextResult | null = null;
-      for (const model of CODEX_TEXT_MODELS) {
+      for (const attempt of CODEX_TEXT_ATTEMPTS[experimental_quality]) {
         last = await host.complete(
           hostId,
-          { model, prompt, timeoutMs: COMPLETE_TIMEOUT_MS },
+          { ...attempt, prompt },
           {
             signal,
-            timeoutMs: COMPLETE_TIMEOUT_MS + HOST_CALL_GRACE_MS,
+            timeoutMs: attempt.timeoutMs + HOST_CALL_GRACE_MS,
           },
         );
         if (last.ok || !RETRY_WITH_NEXT_MODEL.has(last.code)) break;

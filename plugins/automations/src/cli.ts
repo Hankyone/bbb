@@ -1192,13 +1192,14 @@ export function registerAutomationCli(args: {
       }),
       commands: {
         list: cliCommand({
-          summary: "List automations for a project or a target thread",
+          summary:
+            "List automations for a project or a target thread, or every failed one",
           options: {
             project: {
               type: "string",
               placeholder: "id",
               description:
-                "Project whose automations to list; required unless --target-thread is given",
+                "Project whose automations to list; required unless --target-thread or --failed is given",
             },
             "target-thread": {
               type: "string",
@@ -1206,12 +1207,39 @@ export function registerAutomationCli(args: {
               description:
                 "List automations in any project that re-prompt this thread",
             },
+            failed: {
+              type: "boolean",
+              description:
+                "List automations in any project whose failure still shows on Automations in the sidebar",
+            },
             json: JSON_OPTION,
           },
           constraints: [
-            { kind: "at-most-one", options: ["project", "target-thread"] },
+            {
+              kind: "at-most-one",
+              options: ["project", "target-thread", "failed"],
+            },
           ],
           run: async (input, ctx) => {
+            if (input.options.failed) {
+              const { automations } = service.failing();
+              return {
+                exitCode: 0,
+                stdout: input.options.json
+                  ? jsonOutput(automations)
+                  : automations.length === 0
+                    ? "No failed automations\n"
+                    : table(
+                        ["ID", "Name", "Project", "Failed run"],
+                        automations.map((automation) => [
+                          automation.id,
+                          automation.name,
+                          automation.projectId,
+                          automation.runId,
+                        ]),
+                      ),
+              };
+            }
             const targetThreadId = input.options["target-thread"];
             const result = service.list(
               targetThreadId === undefined
@@ -1346,6 +1374,38 @@ export function registerAutomationCli(args: {
               stdout: input.options.json
                 ? jsonOutput(updated)
                 : `Automation ${updated.id} updated\n${printAutomation(updated)}${printScriptFileSnapshotNote(updated, scriptSource)}`,
+            };
+          },
+        }),
+        dismiss: cliCommand({
+          summary: "Clear an automation's current failure from the sidebar",
+          description:
+            "The failed run stays in the run history, and a later failure shows again.",
+          positionals: [AUTOMATION_ID_POSITIONAL],
+          options: { project: PROJECT_OPTION, json: JSON_OPTION },
+          run: async (input, ctx) => {
+            const target = {
+              projectId: requireProjectId(input.options.project, ctx),
+              automationId: input.positionals.automationId,
+            };
+            const failure = service
+              .failing()
+              .automations.find(
+                (automation) =>
+                  automation.id === target.automationId &&
+                  automation.projectId === target.projectId,
+              );
+            const result =
+              failure === undefined
+                ? { dismissed: false }
+                : service.dismiss({ ...target, runId: failure.runId });
+            return {
+              exitCode: 0,
+              stdout: input.options.json
+                ? jsonOutput(result)
+                : result.dismissed
+                  ? `Failure of ${target.automationId} dismissed\n`
+                  : `Automation ${target.automationId} has no failure to dismiss\n`,
             };
           },
         }),

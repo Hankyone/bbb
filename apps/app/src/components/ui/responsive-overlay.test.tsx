@@ -7,6 +7,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
+import { compile } from "tailwindcss";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POINTER_COARSE_QUERY } from "@bb/shared-ui/hooks/use-pointer-coarse";
@@ -159,6 +160,46 @@ describe("responsive Popover", () => {
     expect(desktop.className).toContain("w-56");
     expect(desktop.style.width).toBe("13rem");
     expect(desktop.style.maxWidth).toBe("13rem");
+  });
+
+  it("keeps the compact sheet clear of every exposed safe-area edge when the caller resets padding", async () => {
+    vi.useFakeTimers();
+    mockPointerCoarse(true);
+    render(
+      <CompactViewportOverrideProvider isCompactViewport>
+        <Popover defaultOpen>
+          <PopoverContent mobileClassName="p-0">
+            <span>Option</span>
+          </PopoverContent>
+        </Popover>
+      </CompactViewportOverrideProvider>,
+    );
+    act(() => {
+      vi.advanceTimersByTime(120);
+    });
+
+    const panel = document.querySelector<HTMLElement>(
+      "[data-persistent-drawer-content]",
+    );
+    if (!(panel instanceof HTMLElement)) {
+      throw new Error("Expected the compact sheet");
+    }
+    const compiler = await compile("@tailwind utilities;");
+    const style = document.createElement("style");
+    style.textContent = compiler
+      .build([...panel.classList])
+      .replaceAll("env(safe-area-inset-left)", "11px")
+      .replaceAll("env(safe-area-inset-right)", "93px")
+      .replaceAll("env(safe-area-inset-bottom)", "21px");
+    document.head.append(style);
+    try {
+      const computed = getComputedStyle(panel);
+      expect(computed.paddingLeft).toBe("11px");
+      expect(computed.paddingRight).toBe("93px");
+      expect(computed.paddingBottom).toBe("var(--bb-safe-area-bottom,21px)");
+    } finally {
+      style.remove();
+    }
   });
 });
 

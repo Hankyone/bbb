@@ -27,10 +27,8 @@ import {
   childOutcomeSystemMessageKind,
   systemMessageKindForTemplate,
 } from "./system-message-kind.js";
-import {
-  getLastThreadErrorMessage,
-  getTurnFinalOutput,
-} from "./thread-data.js";
+import { getLastThreadErrorMessage } from "./thread-data.js";
+import { getTurnFinalOutput } from "./turn-replies.js";
 import { sliceUtf16Head } from "@bb/text-utils";
 
 export type ChildThreadNotificationSource = ParentSystemThreadMentionSource;
@@ -282,7 +280,7 @@ function getChildThreadCompletionOutput(
   if (args.turnStatus !== "completed" || args.turnId === null) {
     return null;
   }
-  return getTurnFinalOutput(deps.db, {
+  return getTurnFinalOutput(deps, {
     threadId: args.childThread.id,
     turnId: args.turnId,
   });
@@ -295,10 +293,7 @@ function getChildThreadFailureReason(
   if (args.turnStatus !== "failed" || args.failureContext !== undefined) {
     return null;
   }
-  const message = getLastThreadErrorMessage(
-    deps.db,
-    args.childThread.id,
-  )?.trim();
+  const message = getLastThreadErrorMessage(deps, args.childThread.id)?.trim();
   if (!message) {
     return null;
   }

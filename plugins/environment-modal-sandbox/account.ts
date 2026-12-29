@@ -56,12 +56,15 @@ export function registerRpcAndCli(
         throw new Error("The current thread has no machine folder");
       hostId = environment.hostId;
     }
-    if (!path.isAbsolute(file) && !context.cwd)
+    const pathApi = /^(?:[A-Za-z]:[\\/]|\\\\)/.test(context.cwd ?? file)
+      ? path.win32
+      : path.posix;
+    if (!pathApi.isAbsolute(file) && !context.cwd)
       throw new Error("A relative --file requires the CLI working directory");
     const files =
       hostId === undefined ? ctx.files.defaultHost() : ctx.files.onHost(hostId);
     const result = await files.read({
-      path: path.resolve(context.cwd ?? "/", file),
+      path: pathApi.resolve(context.cwd ?? "/", file),
       signal: context.signal,
     });
     if (result.contentEncoding !== "utf8")

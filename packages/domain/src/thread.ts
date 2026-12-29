@@ -23,11 +23,13 @@ import { threadOriginKindSchema } from "./thread-origin-kind.js";
 import { threadParentNotificationsSchema } from "./thread-parent-notifications.js";
 import { threadVisibilitySchema } from "./thread-visibility.js";
 import {
+  threadExecutionStateSchema,
   threadRuntimeDisplayStatusSchema,
   threadRuntimeStateSchema,
   threadActivityStateSchema,
 } from "./thread-runtime-state.js";
 export {
+  threadExecutionStateSchema,
   threadRuntimeStateSchema,
   threadActivityStateSchema,
 } from "./thread-runtime-state.js";
@@ -40,6 +42,19 @@ export {
 } from "./thread-failure-kind.js";
 export type { ThreadFailureKind } from "./thread-failure-kind.js";
 export type { ThreadOriginKind } from "./thread-origin-kind.js";
+
+export const threadInputAvailabilitySchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("available") }).strict(),
+  z
+    .object({
+      status: z.enum(["locked", "unavailable"]),
+      message: z.string().min(1),
+    })
+    .strict(),
+]);
+export type ThreadInputAvailability = z.infer<
+  typeof threadInputAvailabilitySchema
+>;
 
 /**
  * The three additions to {@link threadStatusValues} are display-only: they
@@ -56,6 +71,7 @@ export type ThreadRuntimeDisplayStatus = z.infer<
   typeof threadRuntimeDisplayStatusSchema
 >;
 
+export type ThreadExecutionState = z.infer<typeof threadExecutionStateSchema>;
 export type ThreadRuntimeState = z.infer<typeof threadRuntimeStateSchema>;
 
 export type ThreadActivityState = z.infer<typeof threadActivityStateSchema>;

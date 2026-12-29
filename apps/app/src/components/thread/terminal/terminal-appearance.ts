@@ -11,8 +11,8 @@ export const TERMINAL_FONT_FAMILY =
 
 const COLOR_VARIABLES: Readonly<Record<ExperimentalTerminalColor, string>> = {
   background: "--sidebar",
-  foreground: "--foreground",
-  cursor: "--foreground",
+  foreground: "--sidebar-foreground",
+  cursor: "--sidebar-foreground",
   cursorAccent: "--sidebar",
   selectionBackground: "--muted",
   selectionInactiveBackground: "--muted",

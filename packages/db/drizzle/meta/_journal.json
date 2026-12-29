@@ -831,64 +831,22 @@
     {
       "idx": 118,
       "version": "6",
-      "when": 1789175706080,
-      "tag": "0118_brave_marvel_zombies",
+      "when": 1789168183666,
+      "tag": "0118_icy_joseph",
       "breakpoints": true
     },
     {
       "idx": 119,
       "version": "6",
-      "when": 1789226927698,
-      "tag": "0119_provider_model_catalogs",
+      "when": 1789356989375,
+      "tag": "0119_fluffy_rogue",
       "breakpoints": true
     },
     {
       "idx": 120,
       "version": "6",
-      "when": 1789421366079,
-      "tag": "0120_perfect_clint_barton",
-      "breakpoints": true
-    },
-    {
-      "idx": 121,
-      "version": "6",
-      "when": 1789517219955,
-      "tag": "0121_fluffy_major_mapleleaf",
-      "breakpoints": true
-    },
-    {
-      "idx": 122,
-      "version": "6",
-      "when": 1789582058249,
-      "tag": "0122_attachment_accounting",
-      "breakpoints": true
-    },
-    {
-      "idx": 123,
-      "version": "6",
-      "when": 1789583950442,
-      "tag": "0123_cheerful_tomorrow_man",
-      "breakpoints": true
-    },
-    {
-      "idx": 124,
-      "version": "6",
-      "when": 1789586944199,
-      "tag": "0124_thread_pruning",
-      "breakpoints": true
-    },
-    {
-      "idx": 125,
-      "version": "6",
-      "when": 1789588549270,
-      "tag": "0125_silent_guardian",
-      "breakpoints": true
-    },
-    {
-      "idx": 126,
-      "version": "6",
-      "when": 1789607725218,
-      "tag": "0126_overconfident_vin_gonzales",
+      "when": 1789784914636,
+      "tag": "0120_private_upgrade_0433",
       "breakpoints": true
     },
     {
@@ -922,358 +880,435 @@
     {
       "idx": 131,
       "version": "6",
-      "when": 1790230932025,
+      "when": 1790386239597,
       "tag": "0131_environment_retention_indexes",
       "breakpoints": true
     },
     {
       "idx": 132,
       "version": "6",
-      "when": 1790322211064,
+      "when": 1791041423115,
       "tag": "0132_thread_drafts",
       "breakpoints": true
     },
     {
       "idx": 133,
       "version": "6",
-      "when": 1790613729994,
+      "when": 1791041423900,
       "tag": "0133_remove_thread_drafts",
       "breakpoints": true
     },
     {
       "idx": 134,
       "version": "6",
-      "when": 1790738477751,
+      "when": 1791041424687,
       "tag": "0134_preserve_pane_focus_bindings",
       "breakpoints": true
     },
     {
       "idx": 135,
       "version": "6",
-      "when": 1790794077074,
+      "when": 1791041425480,
       "tag": "0135_rename_provider_usage_plugin_id",
       "breakpoints": true
     },
     {
       "idx": 136,
       "version": "6",
-      "when": 1790889888606,
+      "when": 1791041426303,
       "tag": "0136_plugin_enabled_follows_default",
       "breakpoints": true
     },
     {
       "idx": 137,
       "version": "6",
-      "when": 1790900209592,
+      "when": 1791041427118,
       "tag": "0137_stiff_prism",
       "breakpoints": true
     },
     {
       "idx": 138,
       "version": "6",
-      "when": 1791399370294,
-      "tag": "0138_thread_pruning_work",
+      "when": 1791382876718,
+      "tag": "0138_host_platform",
       "breakpoints": true
     },
     {
       "idx": 139,
       "version": "6",
-      "when": 1791402653913,
-      "tag": "0139_idle_lifecycle_indexes",
+      "when": 1791403547599,
+      "tag": "0139_host_icon",
       "breakpoints": true
     },
     {
       "idx": 140,
       "version": "6",
-      "when": 1791411660016,
-      "tag": "0140_stamp_onboarding_existing_installs",
+      "when": 1791647568353,
+      "tag": "0140_thread_pruning_work",
       "breakpoints": true
     },
     {
       "idx": 141,
       "version": "6",
-      "when": 1791414564985,
-      "tag": "0141_moaning_vector",
+      "when": 1791647569470,
+      "tag": "0141_idle_lifecycle_indexes",
       "breakpoints": true
     },
     {
       "idx": 142,
       "version": "6",
-      "when": 1791840325007,
-      "tag": "0142_burly_baron_strucker",
+      "when": 1791647570599,
+      "tag": "0142_stamp_onboarding_existing_installs",
       "breakpoints": true
     },
     {
       "idx": 143,
       "version": "6",
-      "when": 1792010323040,
-      "tag": "0143_queued_message_state",
+      "when": 1791647571662,
+      "tag": "0143_moaning_vector",
       "breakpoints": true
     },
     {
       "idx": 144,
       "version": "6",
-      "when": 1792016697708,
-      "tag": "0144_thread_parent_notifications",
+      "when": 1792006317264,
+      "tag": "0144_queued_message_access_mode",
       "breakpoints": true
     },
     {
       "idx": 145,
       "version": "6",
-      "when": 1792208936004,
-      "tag": "0145_terminal_sessions_status_thread_index",
+      "when": 1792086680759,
+      "tag": "0145_warm_mystique",
       "breakpoints": true
     },
     {
       "idx": 146,
       "version": "6",
-      "when": 1792453324528,
-      "tag": "0146_diff_viewed_files",
+      "when": 1792088903333,
+      "tag": "0146_drop_queued_message_access_mode",
       "breakpoints": true
     },
     {
       "idx": 147,
       "version": "6",
-      "when": 1793141159432,
-      "tag": "0147_git_and_pr_status_plugin_show_settings",
+      "when": 1792088909784,
+      "tag": "0147_burly_baron_strucker",
       "breakpoints": true
     },
     {
       "idx": 148,
       "version": "6",
-      "when": 1793309187609,
-      "tag": "0148_queued_message_delivery_mode",
+      "when": 1792088911155,
+      "tag": "0148_queued_message_state",
       "breakpoints": true
     },
     {
       "idx": 149,
       "version": "6",
-      "when": 1793380935401,
-      "tag": "0149_coalesced_system_notices",
+      "when": 1792779235054,
+      "tag": "0149_queued_message_background",
       "breakpoints": true
     },
     {
       "idx": 150,
       "version": "6",
-      "when": 1793664307128,
-      "tag": "0150_thread_status_changed_at",
+      "when": 1792851397267,
+      "tag": "0150_thread_parent_notifications",
       "breakpoints": true
     },
     {
       "idx": 151,
       "version": "6",
-      "when": 1793738260717,
-      "tag": "0151_hand_diff_viewed_files_to_git_plugin",
+      "when": 1792851398135,
+      "tag": "0151_terminal_sessions_status_thread_index",
       "breakpoints": true
     },
     {
       "idx": 152,
       "version": "6",
-      "when": 1793861269499,
-      "tag": "0152_small_storage_cleanups",
+      "when": 1792851398993,
+      "tag": "0152_diff_viewed_files",
       "breakpoints": true
     },
     {
       "idx": 153,
       "version": "6",
-      "when": 1793986806947,
-      "tag": "0153_sweep_item_failures",
+      "when": 1793209536941,
+      "tag": "0153_git_and_pr_status_plugin_show_settings",
       "breakpoints": true
     },
     {
       "idx": 154,
       "version": "6",
-      "when": 1794003147178,
-      "tag": "0154_thread_purges",
+      "when": 1793329081511,
+      "tag": "0154_project_hidden",
       "breakpoints": true
     },
     {
       "idx": 155,
       "version": "6",
-      "when": 1794262712930,
-      "tag": "0155_declare_project_sources_default_index",
+      "when": 1794139683378,
+      "tag": "0155_queued_message_delivery_mode",
       "breakpoints": true
     },
     {
       "idx": 156,
       "version": "6",
-      "when": 1794340346214,
-      "tag": "0156_plugin_failure_labels",
+      "when": 1794139684257,
+      "tag": "0156_coalesced_system_notices",
       "breakpoints": true
     },
     {
       "idx": 157,
       "version": "6",
-      "when": 1794642257433,
-      "tag": "0157_thread_run_state",
+      "when": 1794139685172,
+      "tag": "0157_thread_status_changed_at",
       "breakpoints": true
     },
     {
       "idx": 158,
       "version": "6",
-      "when": 1795025543077,
-      "tag": "0158_resume_threads_general_setting",
+      "when": 1794139686146,
+      "tag": "0158_hand_diff_viewed_files_to_git_plugin",
       "breakpoints": true
     },
     {
       "idx": 159,
       "version": "6",
-      "when": 1795043705022,
-      "tag": "0159_machine_teardown_recovery",
+      "when": 1794139687276,
+      "tag": "0159_small_storage_cleanups",
       "breakpoints": true
     },
     {
       "idx": 160,
       "version": "6",
-      "when": 1795123635524,
-      "tag": "0160_plugin_marketplace_enabled",
+      "when": 1795032644144,
+      "tag": "0160_sweep_item_failures",
       "breakpoints": true
     },
     {
       "idx": 161,
       "version": "6",
-      "when": 1795126597394,
-      "tag": "0161_environment_holds_and_create_pending",
+      "when": 1795032645000,
+      "tag": "0161_thread_purges",
       "breakpoints": true
     },
     {
       "idx": 162,
       "version": "6",
-      "when": 1795210022396,
-      "tag": "0162_queued_message_recheck_at",
+      "when": 1795032645860,
+      "tag": "0162_declare_project_sources_default_index",
       "breakpoints": true
     },
     {
       "idx": 163,
       "version": "6",
-      "when": 1795216115362,
-      "tag": "0163_fork_history_copy_index",
+      "when": 1795032646738,
+      "tag": "0163_plugin_failure_labels",
       "breakpoints": true
     },
     {
       "idx": 164,
       "version": "6",
-      "when": 1795217414987,
-      "tag": "0164_thread_search_order_index",
+      "when": 1795032647618,
+      "tag": "0164_thread_run_state",
       "breakpoints": true
     },
     {
       "idx": 165,
       "version": "6",
-      "when": 1795218889901,
-      "tag": "0165_environment_path_index",
+      "when": 1795032648488,
+      "tag": "0165_resume_threads_general_setting",
       "breakpoints": true
     },
     {
       "idx": 166,
       "version": "6",
-      "when": 1795320530223,
-      "tag": "0166_project_source_folders",
+      "when": 1796237231705,
+      "tag": "0166_machine_teardown_recovery",
       "breakpoints": true
     },
     {
       "idx": 167,
       "version": "6",
-      "when": 1795470854108,
-      "tag": "0167_server_access_routes",
+      "when": 1796237232584,
+      "tag": "0167_plugin_marketplace_enabled",
       "breakpoints": true
     },
     {
       "idx": 168,
       "version": "6",
-      "when": 1795471503746,
-      "tag": "0168_thread_purge_started",
+      "when": 1796237233504,
+      "tag": "0168_environment_holds_and_create_pending",
       "breakpoints": true
     },
     {
       "idx": 169,
       "version": "6",
-      "when": 1795476630771,
-      "tag": "0169_queued_message_sources_and_compact_first",
+      "when": 1796237234453,
+      "tag": "0169_queued_message_recheck_at",
       "breakpoints": true
     },
     {
       "idx": 170,
       "version": "6",
-      "when": 1795550504233,
-      "tag": "0170_environment_setup_folder_paths",
+      "when": 1796237235327,
+      "tag": "0170_fork_history_copy_index",
       "breakpoints": true
     },
     {
       "idx": 171,
       "version": "6",
-      "when": 1795550504908,
-      "tag": "0171_environment_additional_path_entries",
+      "when": 1796237236202,
+      "tag": "0171_thread_search_order_index",
       "breakpoints": true
     },
     {
       "idx": 172,
       "version": "6",
-      "when": 1795565649440,
-      "tag": "0172_thread_failure_kind",
+      "when": 1796237237066,
+      "tag": "0172_environment_path_index",
       "breakpoints": true
     },
     {
       "idx": 173,
       "version": "6",
-      "when": 1796163942393,
-      "tag": "0173_access_credentials",
+      "when": 1796237237938,
+      "tag": "0173_project_source_folders",
       "breakpoints": true
     },
     {
       "idx": 174,
       "version": "6",
-      "when": 1796418755125,
-      "tag": "0174_host_owner_thread",
+      "when": 1796237238818,
+      "tag": "0174_server_access_routes",
       "breakpoints": true
     },
     {
       "idx": 175,
       "version": "6",
-      "when": 1796430744417,
-      "tag": "0175_plugin_source_installs",
+      "when": 1796237239696,
+      "tag": "0175_thread_purge_started",
       "breakpoints": true
     },
     {
       "idx": 176,
       "version": "6",
-      "when": 1796490493748,
-      "tag": "0176_thread_environment_links",
+      "when": 1796237240575,
+      "tag": "0176_queued_message_sources_and_compact_first",
       "breakpoints": true
     },
     {
       "idx": 177,
       "version": "6",
-      "when": 1796504274670,
-      "tag": "0177_host_machine_kind",
+      "when": 1796237241453,
+      "tag": "0177_environment_setup_folder_paths",
       "breakpoints": true
     },
     {
       "idx": 178,
       "version": "6",
-      "when": 1796504666894,
-      "tag": "0178_host_machine_overrides",
+      "when": 1796237242328,
+      "tag": "0178_environment_additional_path_entries",
       "breakpoints": true
     },
     {
       "idx": 179,
       "version": "6",
-      "when": 1796793724467,
-      "tag": "0179_users",
+      "when": 1796237244092,
+      "tag": "0179_thread_failure_kind",
       "breakpoints": true
     },
     {
       "idx": 180,
       "version": "6",
-      "when": 1796793725040,
-      "tag": "0180_users_required",
+      "when": 1797004109825,
+      "tag": "0180_access_credentials",
       "breakpoints": true
     },
     {
       "idx": 181,
       "version": "6",
-      "when": 1798403885903,
-      "tag": "0181_thread_timelines",
+      "when": 1797004110609,
+      "tag": "0181_host_owner_thread",
+      "breakpoints": true
+    },
+    {
+      "idx": 182,
+      "version": "6",
+      "when": 1797004111364,
+      "tag": "0182_plugin_source_installs",
+      "breakpoints": true
+    },
+    {
+      "idx": 183,
+      "version": "6",
+      "when": 1797004112078,
+      "tag": "0183_thread_environment_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 184,
+      "version": "6",
+      "when": 1797004112804,
+      "tag": "0184_host_machine_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "6",
+      "when": 1797004113573,
+      "tag": "0185_host_machine_overrides",
+      "breakpoints": true
+    },
+    {
+      "idx": 186,
+      "version": "6",
+      "when": 1797004114320,
+      "tag": "0186_users",
+      "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "6",
+      "when": 1797004115065,
+      "tag": "0187_users_required",
+      "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "6",
+      "when": 1797996130367,
+      "tag": "0188_trim_dispatched_startup_context",
+      "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "6",
+      "when": 1797996630400,
+      "tag": "0189_contentless_thread_search",
+      "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "6",
+      "when": 1797999843171,
+      "tag": "0190_archived_thread_compaction",
+      "breakpoints": true
+    },
+    {
+      "idx": 191,
+      "version": "6",
+      "when": 1798002662905,
+      "tag": "0191_partial_item_kind_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 192,
+      "version": "6",
+      "when": 1798491697638,
+      "tag": "0192_thread_timelines",
       "breakpoints": true
     }
   ]

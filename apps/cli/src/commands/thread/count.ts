@@ -26,6 +26,7 @@ interface ThreadCountCommandOptions {
   project?: string;
   provider?: string;
   status?: string;
+  unread?: boolean;
 }
 
 const GROUP_COLUMN_HEADS: Record<ThreadCountGroupBy, string> = {
@@ -54,6 +55,7 @@ export function registerCountCommand(
       "--parent <id|none>",
       `Count children of this thread, or '${THREAD_COUNT_ROOT_PARENT}' for threads with no parent`,
     )
+    .option("--unread", "Count only unread threads")
     .option("--by <dimension>", "Group the count by host, provider, or project")
     .option("--include-archived", "Count archived threads too")
     .option("--include-hidden", "Count hidden threads too")
@@ -68,6 +70,7 @@ export function registerCountCommand(
           ...(opts.project ? { projectId: opts.project } : {}),
           ...(opts.parent ? { parentThreadId: opts.parent } : {}),
           ...(groupBy ? { groupBy } : {}),
+          ...(opts.unread ? { unread: true } : {}),
           ...(opts.includeArchived ? { includeArchived: true } : {}),
           ...(opts.includeHidden ? { includeHidden: true } : {}),
         });

@@ -84,6 +84,7 @@
       "key": "required",
       "channel": "required",
       "text": "optional",
+      "phase": "optional",
       "providerTurnId": "optional",
       "noTurnFallback": "optional"
     },
@@ -100,6 +101,7 @@
       "message": "required",
       "detail": "optional",
       "willRetry": "optional",
+      "retry": "optional",
       "category": "optional",
       "errorInfo": "optional",
       "settlesTurn": "optional",
@@ -186,7 +188,8 @@
   "itemShapes": {
     "agentMessage": {
       "type": "required",
-      "text": "required"
+      "text": "required",
+      "phase": "optional"
     },
     "backgroundTask": {
       "type": "required",
@@ -306,6 +309,7 @@
     "threadArchive": "default",
     "threadRename": "default",
     "threadGoalClear": "default",
+    "threadCommandsBackground": "default",
     "fork": "default",
     "approvalEnforcedBy": "default",
     "grammarVersions": "default",
@@ -331,6 +335,7 @@
     "skills/configure",
     "thread/archive",
     "thread/backgroundTask/stop",
+    "thread/commands/background",
     "thread/discard",
     "thread/fork",
     "thread/goal/clear",

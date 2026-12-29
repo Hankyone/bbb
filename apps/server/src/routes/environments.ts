@@ -15,7 +15,11 @@ import {
   listEnvironments,
   updateEnvironmentMetadata,
 } from "@bb/db";
-import { environmentStatusValues, type EnvironmentStatus } from "@bb/domain";
+import {
+  environmentStatusValues,
+  resolveEnvironmentMergeBaseBranch,
+  type EnvironmentStatus,
+} from "@bb/domain";
 import {
   publicApiRoutes,
   typedRoutes,
@@ -26,9 +30,11 @@ import type { AppDeps } from "../types.js";
 import { COMMAND_TIMEOUT_MS } from "../constants.js";
 import {
   readCommitInputs,
+  readWorkspaceStatus,
   refreshGitState,
   type GitPluginRpc,
 } from "../services/environments/git-plugin-reads.js";
+import { resolveWorkspacePushTarget } from "bb-plugin-bb--git/push-target";
 import { ApiError } from "../errors.js";
 import { getRequestSource, getRequestUser } from "../request-context.js";
 import {
@@ -64,6 +70,21 @@ async function mapNoChangesTo409<TResult>(
   } catch (error) {
     if (error instanceof ApiError && error.body.code === "no_changes") {
       throw new ApiError(409, "no_changes", conflictMessage);
+    }
+    throw error;
+  }
+}
+
+const WORKSPACE_PUSH_COMMAND_TIMEOUT_MS = 75_000;
+
+async function mapPushFailureTo409<TResult>(
+  run: () => Promise<TResult>,
+): Promise<TResult> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof ApiError && error.body.code === "git_push_failed") {
+      throw new ApiError(409, "push_failed", error.body.message);
     }
     throw error;
   }
@@ -250,7 +271,7 @@ export function registerEnvironmentRoutes(
     );
   });
 
-  post(routes.actions, async (context) => {
+  post(routes.actions, async (context, payload) => {
     const environment = requireReadyEnvironment(
       deps.db,
       context.req.param("id"),
@@ -260,54 +281,91 @@ export function registerEnvironmentRoutes(
     const { workspaceContext } = target;
 
     await ensureHostSessionReadyForWork(deps, { hostId: target.hostId });
-    const { status: workspaceStatus, diff: workspaceDiff } =
-      await readCommitInputs(
-        plugins,
-        { id: getRequestUser(context) },
-        {
+    const user = { id: getRequestUser(context) };
+    switch (payload.action) {
+      case "commit": {
+        const { status: workspaceStatus, diff: workspaceDiff } =
+          await readCommitInputs(plugins, user, {
+            environmentId: environment.id,
+            workspacePath: environment.path,
+            maxDiffBytes: AI_MAX_DIFF_BYTES,
+            maxFileListBytes: AI_MAX_FILE_LIST_BYTES,
+          });
+        if (!workspaceStatus.workingTree.hasUncommittedChanges) {
+          throw new ApiError(
+            409,
+            "no_changes",
+            "No uncommitted changes to commit",
+          );
+        }
+
+        const aiMessage = await generateCommitMessage(deps, {
+          diffDescription: "uncommitted changes",
+          shortstat: workspaceDiff.shortstat,
+          files: workspaceDiff.files,
+          patch: workspaceDiff.diff,
+        });
+        const commitMessage = aiMessage ?? COMMIT_FALLBACK_MESSAGE;
+
+        const result = await mapNoChangesTo409(
+          "No uncommitted changes to commit",
+          () =>
+            runLiveCommandAndWait(deps, {
+              hostId: target.hostId,
+              timeoutMs: COMMAND_TIMEOUT_MS,
+              command: {
+                type: "workspace.commit",
+                environmentId: target.environmentId,
+                workspaceContext,
+                message: commitMessage,
+              },
+            }),
+        );
+        await refreshGitState(plugins, user, target.environmentId);
+        return context.json({
+          ok: true,
+          action: "commit",
+          message: `Created commit ${result.commitSha}`,
+          commitSha: result.commitSha,
+          commitSubject: result.commitSubject,
+        });
+      }
+      case "push": {
+        const workspaceStatus = await readWorkspaceStatus(plugins, user, {
           environmentId: environment.id,
           workspacePath: environment.path,
-          maxDiffBytes: AI_MAX_DIFF_BYTES,
-          maxFileListBytes: AI_MAX_FILE_LIST_BYTES,
-        },
-      );
-    if (!workspaceStatus.workingTree.hasUncommittedChanges) {
-      throw new ApiError(409, "no_changes", "No uncommitted changes to commit");
+          mergeBaseBranch: resolveEnvironmentMergeBaseBranch(environment),
+        });
+        const pushTarget = resolveWorkspacePushTarget(workspaceStatus);
+        if (!pushTarget) {
+          throw new ApiError(409, "no_changes", "No unpushed commits");
+        }
+        const result = await mapPushFailureTo409(() =>
+          runLiveCommandAndWait(deps, {
+            hostId: target.hostId,
+            timeoutMs: WORKSPACE_PUSH_COMMAND_TIMEOUT_MS,
+            command: {
+              type: "workspace.push",
+              environmentId: target.environmentId,
+              workspaceContext,
+              setUpstreamRemote:
+                pushTarget.kind === "publish" ? pushTarget.remote : null,
+            },
+          }),
+        );
+        await refreshGitState(plugins, user, target.environmentId);
+        return context.json({
+          ok: true,
+          action: "push",
+          message: `Pushed to ${result.upstreamRef}`,
+          upstreamRef: result.upstreamRef,
+          pushedCommitCount: pushTarget.aheadCount,
+        });
+      }
+      default: {
+        const _exhaustive: never = payload;
+        throw new Error(`Unhandled environment action: ${_exhaustive}`);
+      }
     }
-
-    const aiMessage = await generateCommitMessage(deps, {
-      diffDescription: "uncommitted changes",
-      shortstat: workspaceDiff.shortstat,
-      files: workspaceDiff.files,
-      patch: workspaceDiff.diff,
-    });
-    const commitMessage = aiMessage ?? COMMIT_FALLBACK_MESSAGE;
-
-    const result = await mapNoChangesTo409(
-      "No uncommitted changes to commit",
-      () =>
-        runLiveCommandAndWait(deps, {
-          hostId: target.hostId,
-          timeoutMs: COMMAND_TIMEOUT_MS,
-          command: {
-            type: "workspace.commit",
-            environmentId: target.environmentId,
-            workspaceContext,
-            message: commitMessage,
-          },
-        }),
-    );
-    await refreshGitState(
-      plugins,
-      { id: getRequestUser(context) },
-      target.environmentId,
-    );
-    return context.json({
-      ok: true,
-      action: "commit",
-      message: `Created commit ${result.commitSha}`,
-      commitSha: result.commitSha,
-      commitSubject: result.commitSubject,
-    });
   });
 }

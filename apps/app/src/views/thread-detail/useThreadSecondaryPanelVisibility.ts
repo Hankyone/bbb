@@ -39,8 +39,9 @@ interface UseThreadSecondaryPanelDrawerVisibilityArgs {
 
 interface ThreadSecondaryPanelDrawerVisibility {
   closeDrawer: () => void;
+  closeContentDrawer: () => void;
   isDrawerVisible: boolean;
-  openDrawer: () => void;
+  openDrawer: (forContent?: boolean) => void;
   toggleDrawer: () => void;
 }
 
@@ -64,9 +65,10 @@ export function useThreadSecondaryPanelDrawerVisibility({
   isCompactViewport,
   threadId,
 }: UseThreadSecondaryPanelDrawerVisibilityArgs): ThreadSecondaryPanelDrawerVisibility {
-  const [openDrawerThreadId, setOpenDrawerThreadId] = useState<string | null>(
-    null,
-  );
+  const [openDrawerState, setOpenDrawerState] = useState<{
+    threadId: string;
+    openedForContent: boolean;
+  } | null>(null);
 
   const [drawerResetInputs, setDrawerResetInputs] = useState({
     isCompactViewport,
@@ -78,34 +80,53 @@ export function useThreadSecondaryPanelDrawerVisibility({
   ) {
     setDrawerResetInputs({ isCompactViewport, threadId });
     if (drawerResetInputs.threadId !== threadId || !isCompactViewport) {
-      setOpenDrawerThreadId(null);
+      setOpenDrawerState(null);
     }
   }
 
-  const openDrawerForCurrentThread = useCallback(() => {
-    if (!hasThreadId(threadId)) {
-      return;
-    }
-    setOpenDrawerThreadId(threadId);
-  }, [threadId]);
+  const openDrawerForCurrentThread = useCallback(
+    (forContent: boolean) => {
+      if (!hasThreadId(threadId)) {
+        return;
+      }
+      setOpenDrawerState((current) => {
+        if (current?.threadId === threadId && forContent) return current;
+        return { threadId, openedForContent: forContent };
+      });
+    },
+    [threadId],
+  );
 
   const closeDrawerForCurrentThread = useCallback(() => {
-    setOpenDrawerThreadId((currentThreadId) =>
-      currentThreadId === threadId ? null : currentThreadId,
+    setOpenDrawerState((current) =>
+      current?.threadId === threadId ? null : current,
     );
   }, [threadId]);
 
-  const openDrawer = useCallback(() => {
-    if (!isCompactViewport) {
-      return;
-    }
-    openDrawerForCurrentThread();
-  }, [isCompactViewport, openDrawerForCurrentThread]);
+  const closeContentDrawer = useCallback(() => {
+    setOpenDrawerState((current) =>
+      current !== null &&
+      current.threadId === threadId &&
+      current.openedForContent
+        ? null
+        : current,
+    );
+  }, [threadId]);
+
+  const openDrawer = useCallback(
+    (forContent = true) => {
+      if (!isCompactViewport) {
+        return;
+      }
+      openDrawerForCurrentThread(forContent);
+    },
+    [isCompactViewport, openDrawerForCurrentThread],
+  );
 
   const isDrawerVisible =
     isCompactViewport &&
     hasThreadId(threadId) &&
-    openDrawerThreadId === threadId;
+    openDrawerState?.threadId === threadId;
 
   const toggleDrawer = useCallback(() => {
     if (!isCompactViewport) {
@@ -115,7 +136,7 @@ export function useThreadSecondaryPanelDrawerVisibility({
       closeDrawerForCurrentThread();
       return;
     }
-    openDrawerForCurrentThread();
+    openDrawerForCurrentThread(false);
   }, [
     closeDrawerForCurrentThread,
     isCompactViewport,
@@ -126,11 +147,18 @@ export function useThreadSecondaryPanelDrawerVisibility({
   return useMemo(
     () => ({
       closeDrawer: closeDrawerForCurrentThread,
+      closeContentDrawer,
       isDrawerVisible,
       openDrawer,
       toggleDrawer,
     }),
-    [closeDrawerForCurrentThread, isDrawerVisible, openDrawer, toggleDrawer],
+    [
+      closeDrawerForCurrentThread,
+      closeContentDrawer,
+      isDrawerVisible,
+      openDrawer,
+      toggleDrawer,
+    ],
   );
 }
 
@@ -155,7 +183,7 @@ export function useThreadSecondaryPanelVisibility({
   const openPanel = useCallback<ThreadSecondaryPanelOpenHandler>(
     (panel) => {
       openPersistedPanel(panel);
-      openCompactDrawer();
+      openCompactDrawer(false);
     },
     [openCompactDrawer, openPersistedPanel],
   );

@@ -18,7 +18,7 @@ export function createRawFileHeaders(file: RawFileMetadata): Headers {
   if (!isHtmlMimeType(file.mimeType)) {
     return headers;
   }
-  headers.set("cache-control", "no-store");
+  headers.set("cache-control", "private, no-cache");
   headers.set("content-type", HTML_PREVIEW_CONTENT_TYPE);
   return headers;
 }

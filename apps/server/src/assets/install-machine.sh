@@ -1085,6 +1085,11 @@ if [ "$platform" = darwin ]; then
   escaped_bb_app_npm_prefix=$(xml_escape "$bb_app_npm_prefix")
   escaped_server=$(xml_escape "$server_url")
   escaped_data_dir=$(xml_escape "$data_dir")
+  machine_launcher="$data_dir/machine-launcher/bb.app/Contents/MacOS/bb"
+  launcher_argument=""
+  if [ -x "$machine_launcher" ]; then
+    launcher_argument="<string>$(xml_escape "$machine_launcher")</string>"
+  fi
   for existing_service_file in "$service_dir"/app.getbb.host-daemon.*.plist; do
     [ -e "$existing_service_file" ] || continue
     [ "$existing_service_file" != "$service_file" ] || continue
@@ -1120,6 +1125,7 @@ if [ "$platform" = darwin ]; then
   <key>Label</key><string>$service_label</string>
   <key>ProgramArguments</key>
   <array>
+    $launcher_argument
     <string>$escaped_node_bin</string>
     <string>$escaped_bb_app</string>
     <string>host-daemon</string>

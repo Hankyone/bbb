@@ -771,16 +771,18 @@ describe("ThreadRow", () => {
     expect(renderedIndicators()).toEqual(["workflow"]);
   });
 
-  it("shows background agent work before background command work", () => {
+  it("shows a finished turn as done while a leftover background command runs", () => {
     renderThreadRow({
       thread: createThread({
-        activity: activity({ backgroundAgents: 1, backgroundCommands: 1 }),
-        lastReadAt: 1,
-        latestAttentionAt: 1,
+        status: "idle",
+        latestAttentionAt: 20,
+        lastReadAt: 10,
+        activity: activity({ backgroundCommands: 1 }),
       }),
     });
 
-    expect(renderedIndicators()).toEqual(["background-agent"]);
+    expect(renderedIndicators()).toEqual(["unread-success"]);
+    expect(document.querySelector('[data-icon="Terminal"]')).toBeNull();
   });
 
   it("shows the unread dot over background work but not over a workflow", () => {
@@ -803,7 +805,6 @@ describe("ThreadRow", () => {
   it.each([
     { flag: "workflows" as const, indicator: "workflow" },
     { flag: "backgroundAgents" as const, indicator: "background-agent" },
-    { flag: "backgroundCommands" as const, indicator: "background-command" },
     { flag: "planMode" as const, indicator: "plan-mode" },
   ])(
     "shows the $indicator indicator for collapsed parent rows with hidden child activity",

@@ -9,6 +9,10 @@ import {
   installSocketTypeOfServiceGuard,
   writeSafeProcessDiagnosticReport,
 } from "@bb/process-utils";
+import {
+  HOST_DAEMON_PREFLIGHT_FLAG,
+  readHostDependencyNames,
+} from "./preflight.js";
 import { PersistedHostAuthRejectedError } from "./persisted-auth-rejection.js";
 import { hasMachineSuspensionMarker } from "./suspension-marker.js";
 
@@ -75,12 +79,33 @@ async function runHostDaemonEntrypoint(): Promise<void> {
   await daemon.waitUntilStopped();
 }
 
+async function runHostDaemonPreflight(): Promise<void> {
+  await import("./start-host-daemon.js");
+  for (const name of await readHostDependencyNames(
+    join(entrypointDir, "..", "..", "package.json"),
+  )) {
+    await import(name);
+  }
+}
+
 const entrypointPath = process.argv[1];
 const isMainModule =
   typeof entrypointPath === "string" &&
   fileURLToPath(import.meta.url) === entrypointPath;
 
-if (isMainModule) {
+if (isMainModule && process.argv.includes(HOST_DAEMON_PREFLIGHT_FLAG)) {
+  void runHostDaemonPreflight().then(
+    () =>
+      process.stdout.write("bb host daemon preflight passed\n", () =>
+        process.exit(0),
+      ),
+    (error: unknown) => {
+      const message =
+        error instanceof Error ? (error.stack ?? error.message) : String(error);
+      process.stderr.write(`${message}\n`, () => process.exit(1));
+    },
+  );
+} else if (isMainModule) {
   const diagnosticsLogsDir = resolveDiagnosticsLogsDir();
   installSafeProcessDiagnostics({
     logsDir: diagnosticsLogsDir,

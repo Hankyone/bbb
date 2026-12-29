@@ -4774,5 +4774,43 @@
     "availability": "not-applicable",
     "note": "Core analytics event attribution belongs to bb, not a plugin-facing event publisher. The existing SDK transport remains unchanged.",
     "entries": ["method bb.sdk.system.experimental_recordTelemetryEvent"]
+  },
+  {
+    "area": "Private build additions",
+    "disposition": "review",
+    "availability": "unmapped",
+    "entries": [
+      "member .#PluginBoundThreadsArea.experimental_backgroundCommands",
+      "member .#PluginBoundThreadsArea.experimental_moveToProject",
+      "member .#PluginBoundThreadsArea.experimental_release",
+      "member .#PluginBoundThreadsArea.inputAvailability",
+      "member .#PluginBoundThreadsArea.retitle",
+      "member .#PluginProviderDeclaration.experimental_getThreadInputAvailability",
+      "member ./app#PluginBoundThreadsArea.experimental_backgroundCommands",
+      "member ./app#PluginBoundThreadsArea.experimental_moveToProject",
+      "member ./app#PluginBoundThreadsArea.experimental_release",
+      "member ./app#PluginBoundThreadsArea.inputAvailability",
+      "member ./app#PluginBoundThreadsArea.retitle",
+      "method bb.sdk.environments.experimental_push",
+      "method bb.sdk.experimental_server.directLinks",
+      "method bb.sdk.hosts.experimental_startFixThread",
+      "method bb.sdk.projects.hostRankings",
+      "method bb.sdk.system.experimental_privateBuildUpdateDraft",
+      "method bb.sdk.system.installPrivateBuild",
+      "method bb.sdk.system.privateBuild",
+      "method bb.sdk.terminals.usage",
+      "method bb.sdk.threads.experimental_backgroundCommands",
+      "method bb.sdk.threads.experimental_moveToProject",
+      "method bb.sdk.threads.experimental_release",
+      "method bb.sdk.threads.inputAvailability",
+      "method bb.sdk.threads.retitle",
+      "type .#ExperimentalHostStartFixThreadArgs",
+      "type .#ExperimentalHostStartFixThreadResult",
+      "type .#ExperimentalSystemPrivateBuildUpdateDraftArgs",
+      "type .#ExperimentalSystemPrivateBuildUpdateDraftResult",
+      "type .#PluginAiCompleteQuality",
+      "value ./process#experimental_findGitBashProcessGroup",
+      "value ./process#experimental_stopGitBashProcessGroup"
+    ]
   }
 ]

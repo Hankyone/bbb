@@ -22,6 +22,52 @@ describe("bb thread show command output", () => {
   const register: CommandRegistrar = (program) =>
     registerThreadCommands(program, () => "http://server");
 
+  it("prints provider retry activity without changing the overall thread status", async () => {
+    const thread = fixtures.makeThreadResponse({
+      id: "retry-thread",
+      projectId: "project",
+      providerId: "pi",
+      status: "active",
+      runtime: {
+        displayStatus: "active",
+        execution: {
+          phase: "retrying",
+          startedAt: 1,
+          detail: null,
+          attempt: 2,
+          maxAttempts: 8,
+          retryAt: null,
+          compactionStartedAt: null,
+        },
+        failure: null,
+      },
+    });
+    stubServerApi({
+      "v1.threads.:id.$get": vi.fn(async () => thread),
+      "v1.threads.:id.head-state.$get": fixtures.makeEmptyHeadStateGetMock(),
+      "v1.threads.:id.default-execution-options.$get":
+        fixtures.makeDefaultExecutionOptionsGetMock(),
+    });
+    await runCommand(["thread", "show", "retry-thread"], register);
+    expect(collectLogLines(vi.mocked(console.log))).toContain(
+      "  Activity: Retrying automatically · attempt 2/8",
+    );
+  });
+
+  it("reports session locks through the same SDK endpoint as the composer", async () => {
+    const state = { status: "locked", message: "Open in another app" };
+    const get = vi.fn(async () => state);
+    stubServerApi({ "v1.threads.:id.input-availability.$get": get });
+    await runCommand(
+      ["thread", "input-availability", "thread-locked-1", "--json"],
+      register,
+    );
+    expect(get).toHaveBeenCalledWith({ param: { id: "thread-locked-1" } });
+    expect(
+      JSON.parse(collectLogLines(vi.mocked(console.log)).join("\n")),
+    ).toEqual(state);
+  });
+
   function stubPullRequestRpc(
     environmentId: string,
     row: EnvironmentPullRequest,

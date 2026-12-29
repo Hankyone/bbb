@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   resolveWindowsTerminalShell,
   terminalShellArgs,
+  terminalShellTitle,
   terminalStartCommandText,
 } from "./terminal-shell.js";
 
 const POWERSHELL_7 = "C:\\Program Files\\PowerShell\\7\\pwsh.exe";
+const GIT_BASH = "C:\\Program Files\\Git\\bin\\bash.exe";
 const WINDOWS_POWERSHELL =
   "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 
@@ -71,7 +73,60 @@ describe("terminal shell policy", () => {
     ).toEqual(["-lc", "echo 'a b'"]);
   });
 
-  it("prefers PowerShell 7 on PATH, then Windows PowerShell, then ComSpec", async () => {
+  it("titles a terminal after the shell program", () => {
+    expect(terminalShellTitle("/bin/zsh")).toBe("zsh");
+    expect(terminalShellTitle(POWERSHELL_7)).toBe("pwsh");
+    expect(terminalShellTitle("")).toBe("Terminal");
+  });
+
+  it("starts Git Bash on Windows as a login shell, like its own window", () => {
+    const start = { mode: "shell" } as const;
+    expect(terminalShellArgs({ shell: GIT_BASH, start })).toEqual([
+      "--login",
+      "-i",
+    ]);
+    expect(terminalShellArgs({ shell: "/bin/bash", start })).toEqual(["-l"]);
+  });
+
+  it("prefers Git Bash, found beside git on PATH or in its install folder", async () => {
+    const existing = (paths: string[]) => async (filePath: string) =>
+      paths.includes(filePath);
+    const pwshOnPath = {
+      Path: "C:\\Windows\\System32;C:\\Program Files\\PowerShell\\7",
+      SystemRoot: "C:\\Windows",
+    };
+
+    for (const gitDirectory of [
+      "D:\\Git\\cmd",
+      "D:\\Git\\bin",
+      "D:\\Git\\mingw64\\bin",
+    ]) {
+      expect(
+        await resolveWindowsTerminalShell({
+          env: { ...pwshOnPath, Path: `${pwshOnPath.Path};${gitDirectory}` },
+          fileExists: existing([
+            `${gitDirectory}\\git.exe`,
+            "D:\\Git\\bin\\bash.exe",
+            POWERSHELL_7,
+          ]),
+        }),
+      ).toBe("D:\\Git\\bin\\bash.exe");
+    }
+    expect(
+      await resolveWindowsTerminalShell({
+        env: { ...pwshOnPath, ProgramFiles: "C:\\Program Files" },
+        fileExists: existing([GIT_BASH, POWERSHELL_7]),
+      }),
+    ).toBe(GIT_BASH);
+    expect(
+      await resolveWindowsTerminalShell({
+        env: pwshOnPath,
+        fileExists: existing(["C:\\Windows\\System32\\bash.exe", POWERSHELL_7]),
+      }),
+    ).toBe(POWERSHELL_7);
+  });
+
+  it("without Git Bash, prefers PowerShell 7 on PATH, then Windows PowerShell, then ComSpec", async () => {
     const env = {
       Path: "C:\\tools;C:\\Program Files\\PowerShell\\7",
       SystemRoot: "C:\\Windows",

@@ -5,12 +5,9 @@ import { keepPluginScopeAttributes } from "./plugin-scope-attributes";
 const CSS_MARKER = "data-bb-plugin-css";
 const CSS_PRELOAD_MARKER = "data-bb-plugin-css-preload";
 const CSS_PREFETCH_MARKER = "data-bb-plugin-css-prefetch";
-const CSS_RELEASE_GRACE_MS = 1_500;
 
 interface PluginCssRecord {
   consumers: number;
-  cleanupEpoch: number;
-  cleanupTimer: ReturnType<typeof setTimeout> | null;
   loadedUrl: string | null;
   pendingStylesheet: HTMLLinkElement | null;
   preload: HTMLLinkElement | null;
@@ -26,8 +23,6 @@ function recordFor(pluginId: string): PluginCssRecord {
   if (existing !== undefined) return existing;
   const created: PluginCssRecord = {
     consumers: 0,
-    cleanupEpoch: 0,
-    cleanupTimer: null,
     loadedUrl: null,
     pendingStylesheet: null,
     preload: null,
@@ -76,14 +71,12 @@ function startPreload(
   pluginId: string,
   record: PluginCssRecord,
   url: string,
-  speculative = false,
 ): void {
   if (record.loadedUrl === url || linkUrl(record.preload) === url) return;
   removeLink(record.preload);
   const link = document.createElement("link");
   link.rel = "preload";
   link.as = "style";
-  if (speculative) link.fetchPriority = "low";
   link.href = url;
   link.setAttribute(CSS_PRELOAD_MARKER, pluginId);
   record.preload = link;
@@ -156,30 +149,12 @@ function deactivateStylesheet(record: PluginCssRecord): void {
   record.stylesheet = null;
 }
 
-function cancelDeferredDeactivate(record: PluginCssRecord): void {
-  record.cleanupEpoch += 1;
-  if (record.cleanupTimer !== null) {
-    clearTimeout(record.cleanupTimer);
-    record.cleanupTimer = null;
-  }
-}
-
-function deactivateAfterFinalRelease(
-  pluginId: string,
-  record: PluginCssRecord,
-): void {
-  cancelDeferredDeactivate(record);
-  const cleanupEpoch = record.cleanupEpoch;
-  record.cleanupTimer = setTimeout(() => {
-    record.cleanupTimer = null;
-    if (record.cleanupEpoch !== cleanupEpoch || record.consumers > 0) return;
-    deactivateStylesheet(record);
-    if (record.url === null) {
-      recordsByPluginId.delete(pluginId);
-      return;
-    }
-    startPreload(pluginId, record, record.url, true);
-  }, CSS_RELEASE_GRACE_MS);
+function isActive(record: PluginCssRecord): boolean {
+  return (
+    record.consumers > 0 ||
+    record.stylesheet !== null ||
+    record.pendingStylesheet !== null
+  );
 }
 
 function hostTailwindUrl(url: string): string {
@@ -204,7 +179,6 @@ export function applyPluginCss(
 ): Promise<void> {
   const record = recordFor(pluginId);
   if (url === null) {
-    cancelDeferredDeactivate(record);
     record.url = null;
     record.loadedUrl = null;
     removeLink(record.preload);
@@ -217,18 +191,17 @@ export function applyPluginCss(
 
   url = hostTailwindUrl(url);
   if (record.url === url) {
-    if (record.consumers > 0) activateStylesheet(pluginId, record, url);
+    if (isActive(record)) activateStylesheet(pluginId, record, url);
     else startPreload(pluginId, record, url);
     return whenStylesheetSettled(record, url);
   }
 
-  cancelDeferredDeactivate(record);
   record.url = url;
   record.loadedUrl = linkUrl(record.stylesheet) === url ? url : null;
   removeLink(record.preload);
   record.preload = null;
   settle(record, (waiting) => waiting !== url);
-  if (record.consumers > 0) {
+  if (isActive(record)) {
     activateStylesheet(pluginId, record, url);
   } else {
     deactivateStylesheet(record);
@@ -239,7 +212,6 @@ export function applyPluginCss(
 
 export function retainPluginCss(pluginId: string): () => void {
   const record = recordFor(pluginId);
-  cancelDeferredDeactivate(record);
   record.consumers += 1;
   if (record.url !== null) activateStylesheet(pluginId, record, record.url);
   let released = false;
@@ -247,9 +219,6 @@ export function retainPluginCss(pluginId: string): () => void {
     if (released) return;
     released = true;
     record.consumers = Math.max(0, record.consumers - 1);
-    if (record.consumers === 0) {
-      deactivateAfterFinalRelease(pluginId, record);
-    }
   };
 }
 
@@ -262,7 +231,6 @@ export function usePluginCss(pluginId: string | null): void {
 
 export function resetPluginCssForTest(): void {
   for (const record of recordsByPluginId.values()) {
-    cancelDeferredDeactivate(record);
     removeLink(record.preload);
     deactivateStylesheet(record);
     settle(record, () => true);

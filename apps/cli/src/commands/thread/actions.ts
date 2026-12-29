@@ -99,6 +99,7 @@ interface ThreadTellCommandOptions extends PromptAttachmentOptions {
   mode?: string;
   plan?: boolean;
   sendAt?: string;
+  background?: boolean;
   compactFirst?: boolean;
 }
 
@@ -138,6 +139,7 @@ interface PostThreadMessageArgs {
   plan?: boolean;
   attachments: PromptAttachmentOptions;
   sendAt?: number;
+  background: boolean;
   compactFirst: boolean;
 }
 
@@ -408,6 +410,31 @@ export function registerActionsCommands(
   }
 
   parent
+    .command("retitle [id]")
+    .description(
+      "Rename a thread with an emoji and a name from its latest messages",
+    )
+    .option("--self", "Target the current thread (from BB_THREAD_ID)")
+    .option("--json", "Print machine-readable JSON output")
+    .action(
+      action(async (id: string | undefined, opts: ThreadPinCommandOptions) => {
+        const threadId = requireThreadIdOrSelf(id, opts);
+        const sdk = createCliBbSdk(getUrl());
+        let thread;
+        try {
+          thread = await sdk.threads.retitle({ threadId });
+        } catch (err: unknown) {
+          throw prependErrorContext(
+            `Failed to retitle thread ${threadId}`,
+            err,
+          );
+        }
+        if (outputJson(opts, thread)) return;
+        console.log(`Thread ${thread.id} retitled: ${thread.title}`);
+      }),
+    );
+
+  parent
     .command("regenerate-title [id]")
     .description(
       "Replace a thread's title with one generated from its task and latest messages",
@@ -559,6 +586,10 @@ export function registerActionsCommands(
     )
     .option("--send-at <when>", SEND_AT_HELP)
     .option(
+      "--background",
+      "Send as background work: the thread timeline folds consecutive background turns into one collapsed row",
+    )
+    .option(
       "--compact-first",
       "Compact the idle thread's context first, then send this message when compaction finishes",
     )
@@ -592,6 +623,7 @@ export function registerActionsCommands(
           ...(opts.sendAt === undefined
             ? {}
             : { sendAt: parseSendAt(opts.sendAt) }),
+          background: opts.background === true,
           compactFirst: opts.compactFirst === true,
         });
         if (outputJson(opts, { threadId: id, ...response })) return;
@@ -637,6 +669,50 @@ export function registerActionsCommands(
           console.log(describeThreadRetryOutcome(threadId, response));
         },
       ),
+    );
+
+  parent
+    .command("background [id]")
+    .description(
+      "Move the thread's running shell commands to the background so the agent reads new messages",
+    )
+    .option("--self", "Target the current thread (from BB_THREAD_ID)")
+    .option("--json", "Print machine-readable JSON output")
+    .action(
+      action(async (id: string | undefined, opts: ThreadActionOptions) => {
+        const threadId = requireThreadIdOrSelf(id, opts);
+        const result = await createCliBbSdk(
+          getUrl(),
+        ).threads.experimental_backgroundCommands({ threadId });
+        if (outputJson(opts, { threadId, ...result })) return;
+        console.log(
+          result.backgrounded === 0
+            ? `Thread ${threadId} has no running command to move`
+            : `Moved ${result.backgrounded} command${result.backgrounded === 1 ? "" : "s"} in ${threadId} to the background`,
+        );
+      }),
+    );
+
+  parent
+    .command("release [id]")
+    .description(
+      "Release an idle session without interrupting active or background work",
+    )
+    .option("--self", "Target the current thread (from BB_THREAD_ID)")
+    .option("--json", "Print machine-readable JSON output")
+    .action(
+      action(async (id: string | undefined, opts: ThreadActionOptions) => {
+        const threadId = requireThreadIdOrSelf(id, opts);
+        const result = await createCliBbSdk(
+          getUrl(),
+        ).threads.experimental_release({ threadId });
+        if (outputJson(opts, { threadId, ...result })) return;
+        console.log(
+          result.released
+            ? `Session for ${threadId} released`
+            : `Thread ${threadId} is busy; session kept`,
+        );
+      }),
     );
 
   parent
@@ -741,6 +817,7 @@ async function postThreadMessage(
       ...(args.serviceTier ? { serviceTier: args.serviceTier } : {}),
       ...(args.senderThreadId ? { senderThreadId: args.senderThreadId } : {}),
       ...(args.sendAt === undefined ? {} : { sendAt: args.sendAt }),
+      ...(args.background ? { background: true } : {}),
       ...(args.compactFirst ? { compactFirst: true } : {}),
     });
   } catch (error: unknown) {

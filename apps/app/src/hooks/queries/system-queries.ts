@@ -15,6 +15,7 @@ import type {
 import { SYSTEM_EXECUTION_OPTIONS_QUERY_KEY } from "@/hooks/queries/query-keys";
 import { permissionModeValues } from "@bb/domain";
 import type {
+  PrivateBuildStatusResponse,
   SystemExecutionOptionsResponse,
   SystemProviderCatalogEntry,
   SystemProvidersQuery,
@@ -48,6 +49,7 @@ import {
   hostProviderCliStatusQueryKey,
   systemConfigQueryKey,
   systemExecutionOptionsQueryKey,
+  systemPrivateBuildQueryKey,
   systemProvidersQueryKey,
   systemProviderCatalogQueryKey,
   systemProviderStatesQueryKey,
@@ -301,9 +303,11 @@ async function requestOfferedProviderExecutionOptions({
   projectId,
   selectedModel,
   signal,
+  passive,
   authErrorProviderId,
 }: Omit<SystemExecutionOptionsQueryArgs, "writeLastKnown"> & {
   signal: AbortSignal;
+  passive: boolean;
   authErrorProviderId: string | undefined;
 }): Promise<{
   response: SystemExecutionOptionsResponse;
@@ -321,6 +325,7 @@ async function requestOfferedProviderExecutionOptions({
         authErrorProviderId === undefined ||
         (requestedProviderId !== null &&
           requestedProviderId !== authErrorProviderId),
+      passive,
       signal,
     });
   const response = await request(providerId);
@@ -367,6 +372,7 @@ function systemExecutionOptionsQueryOptions({
           providerId,
           projectId,
           signal,
+          passive: writeLastKnown,
           selectedModel,
           authErrorProviderId:
             cachedError?.code === "auth_required"
@@ -451,6 +457,19 @@ export function prefetchSystemExecutionOptions(
       writeLastKnown: false,
     }),
   );
+}
+
+export function refreshSystemExecutionOptions(args: {
+  routing: ExecutionOptionsRouting;
+  providerId: string;
+}): void {
+  void sdk.system
+    .executionOptions({
+      ...args.routing,
+      providerId: args.providerId,
+      preferCached: true,
+    })
+    .catch(() => undefined);
 }
 
 export function liveSystemExecutionOptionsQueryOptions(
@@ -563,6 +582,15 @@ export function useSystemVersion(options?: QueryOptions) {
     queryFn: ({ signal }) => sdk.system.version({ signal }),
     enabled: options?.enabled ?? true,
     ...SERVER_SESSION_QUERY_POLICY,
+  });
+}
+
+export function usePrivateBuildStatus(options?: QueryOptions) {
+  return useQuery<PrivateBuildStatusResponse>({
+    queryKey: systemPrivateBuildQueryKey(),
+    queryFn: ({ signal }) => sdk.system.privateBuild({ signal }),
+    enabled: options?.enabled ?? true,
+    refetchInterval: 15_000,
   });
 }
 

@@ -228,7 +228,8 @@ export interface PluginStorage {
  * that keeps a record per run handles every way that work can end in one
  * exhaustive `switch`. Experimental: see docs/api_to_audit.md.
  *
- * - `completed`: the thread went idle; `lastAssistantText` as on `thread.idle`.
+ * - `completed`: the thread went idle; `lastAssistantText` and `silent` as on
+ *   `thread.idle`.
  * - `failed`: the thread landed in `error`; `error` as on `thread.failed`.
  * - `cancelled`: a queued message was removed before it dispatched; `entry`
  *   is that message, so `entry.originPluginId` says whose it was.
@@ -239,6 +240,7 @@ export type PluginThreadSettledEvent =
       outcome: "completed";
       thread: ThreadResponse;
       lastAssistantText: string | null;
+      silent?: true;
     }
   | { outcome: "failed"; thread: ThreadResponse; error: string | null }
   | { outcome: "cancelled"; thread: ThreadResponse; entry: ThreadQueuedMessage }
@@ -353,8 +355,14 @@ export interface PluginThreadEventPayloads {
   /** Fired when a thread transitions into `active`. */
   "thread.active": { thread: ThreadResponse };
   /** Fired when a thread transitions into `idle`. `lastAssistantText` is
-   * assembled the same way GET /threads/:id/output is. */
-  "thread.idle": { thread: ThreadResponse; lastAssistantText: string | null };
+   * assembled the same way GET /threads/:id/output is. `silent` is present
+   * when the turn took only plugin or background messages and the agent
+   * answered `::silent`: the thread is not marked unread, so do not notify. */
+  "thread.idle": {
+    thread: ThreadResponse;
+    lastAssistantText: string | null;
+    silent?: true;
+  };
   /** Fired when a thread transitions into `error`. `error` is the latest
    * system/error event message, when one exists. */
   "thread.failed": { thread: ThreadResponse; error: string | null };
@@ -1642,6 +1650,10 @@ export interface PluginProviderCapabilities {
   /** The provider stores a thread name of its own, so BB forwards renames to
    * it. */
   supportsThreadRename: boolean;
+  /** The provider can move a running shell command to the background so the
+   * agent continues and reads queued messages. Gates the command row
+   * background affordance. Defaults to false. */
+  supportsCommandBackground?: boolean;
   /** Permission modes the provider can actually run in. Non-empty, no
    * duplicates. */
   permissionModes: readonly PluginProviderPermissionMode[];
@@ -1809,6 +1821,12 @@ export type PluginProviderNativeRoots = ProviderNativeRootsInputLike;
  * unavailable.
  */
 export interface PluginProviderDeclaration {
+  /** Check session ownership without resuming it. Omit for providers without exclusive sessions. */
+  experimental_getThreadInputAvailability?: (context: {
+    threadId: string;
+    providerThreadId: string;
+    hostId: string;
+  }) => Promise<import("@bb/domain").ThreadInputAvailability>;
   /** Stable provider id: 2–64 characters of lowercase letters, digits, and
    * "-", starting with a letter or digit. Existing ids must never change —
    * threads persist them. */
@@ -2392,7 +2410,17 @@ export interface PluginAiCompleteOptions {
    * and commit messages) or the request was cancelled. Pass it to `fetch`.
    */
   readonly signal: AbortSignal;
+  /**
+   * `"fast"` for thread titles and commit messages. `"thorough"` when bb
+   * waits up to 20 seconds for a better answer from more context, such as
+   * renaming a long thread from its conversation. A service may pick a larger
+   * model for `"thorough"`, or answer both the same way.
+   */
+  readonly experimental_quality: PluginAiCompleteQuality;
 }
+
+/** See {@link PluginAiCompleteOptions.experimental_quality}. */
+export type PluginAiCompleteQuality = "fast" | "thorough";
 
 /** Options for one `transcribe` call. */
 export interface PluginAiTranscribeOptions {
@@ -2478,6 +2506,19 @@ export interface PluginSharedPortTunnelIdentity {
   baseDomain: string;
 }
 
+/** The git state of one project checkout on one machine, as last inspected. */
+export interface InternalDoNotUsePluginCheckoutState {
+  hostId: string;
+  /** The checkout folder, exactly as the project source on that machine names it. */
+  path: string;
+  /** Commits on the checked-out branch that its upstream lacks. */
+  ahead: number;
+  /** Upstream commits the checked-out branch lacks. */
+  behind: number;
+  /** Changed, staged, and untracked files. */
+  dirty: number;
+}
+
 export interface PluginHosts {
   /** Create the owning plugin's typed client for its singular `bb.host` entry. */
   experimental_client<
@@ -2507,6 +2548,19 @@ export interface PluginHosts {
    * here: it is owned by the daemon's trusted enrollment.
    */
   declareSharedPorts(hostId: string, ports: readonly number[]): void;
+
+  /**
+   * Internal to the private project board plugin. Do not use: it is not part
+   * of the plugin API and may change or disappear in any release.
+   *
+   * Replace every checkout state this plugin reported before. The server
+   * ranks the machines that hold each project with them, so the New thread
+   * composer starts on the machine with the most current copy. Cleared when
+   * the plugin is disabled.
+   */
+  internal_DO_NOT_USE_setCheckoutStates(
+    states: readonly InternalDoNotUsePluginCheckoutState[],
+  ): void;
 }
 
 // ---------------------------------------------------------------------------

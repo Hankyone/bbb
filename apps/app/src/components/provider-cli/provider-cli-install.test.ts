@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { QueryObserver, type QueryClient } from "@tanstack/react-query";
 import type { ProviderCliInstallEvent } from "@bb/host-daemon-contract";
 import type { HostProviderCliInstallJob } from "@bb/server-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -360,6 +360,34 @@ describe("provider CLI install store", () => {
     ).toBe(false);
   });
 
+  it.each(["event", "rejection"])(
+    "refreshes stale update status after a failed %s",
+    async (failureKind) => {
+      const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries");
+      startProviderCliInstall({
+        hostId: "host_1",
+        issue: issueForProvider("codex"),
+      });
+
+      const message = "Codex update is no longer available on this host.";
+      if (failureKind === "event") {
+        completeInstall(installAt(0), {
+          type: "error",
+          provider: "codex",
+          message,
+        });
+      } else {
+        installAt(0).reject(new Error(message));
+      }
+      await settle();
+
+      expect(invalidateQueries).toHaveBeenCalledWith({
+        queryKey: hostProviderCliStatusQueryKey("host_1"),
+      });
+      expect(getProviderCliInstallSnapshot().runningJobKey).toBeNull();
+    },
+  );
+
   it("summarizes a dropped connection but keeps a server rejection's reason", async () => {
     const codex = issueForProvider("codex");
     const claude = issueForProvider("claude-code");
@@ -430,6 +458,47 @@ describe("provider CLI install store", () => {
       "Codex update failed",
       expect.objectContaining({ description: "Machine is offline" }),
     );
+  });
+
+  it("stays running until the refreshed provider status arrives", async () => {
+    const statusKey = hostProviderCliStatusQueryKey("host_1");
+    let resolveStatus: (value: object) => void = () => {};
+    const observer = new QueryObserver(queryClient, {
+      queryKey: statusKey,
+      queryFn: () =>
+        new Promise<object>((resolve) => {
+          resolveStatus = resolve;
+        }),
+      initialData: {},
+      staleTime: Infinity,
+    });
+    const unsubscribe = observer.subscribe(() => {});
+
+    startProviderCliInstall({
+      hostId: "host_1",
+      issue: issueForProvider("codex"),
+    });
+    await settle();
+    completeInstall(installAt(0), {
+      type: "completed",
+      provider: "codex",
+      exitCode: 0,
+      signal: null,
+      success: true,
+    });
+    await vi.waitFor(() =>
+      expect(queryClient.getQueryState(statusKey)?.fetchStatus).toBe(
+        "fetching",
+      ),
+    );
+    await settle();
+    expect(getProviderCliInstallSnapshot().runningJobKey).toBe("host_1:codex");
+
+    resolveStatus({});
+    await vi.waitFor(() =>
+      expect(getProviderCliInstallSnapshot().runningJobKey).toBeNull(),
+    );
+    unsubscribe();
   });
 
   it("follows a running server job it did not start, once", async () => {

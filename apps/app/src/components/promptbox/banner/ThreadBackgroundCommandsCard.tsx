@@ -25,6 +25,10 @@ import {
   useDisclosureFocusHandoff,
   AnimatedDisclosureBody,
 } from "@bb/shared-ui/prompt-stack-disclosure";
+import {
+  useCommandOutputTerminal,
+  type OpenCommandOutput,
+} from "./useCommandOutputTerminal";
 
 const BODY_ID = "thread-background-commands-card-body";
 const TOGGLE_ID = "thread-background-commands-card-toggle";
@@ -269,11 +273,65 @@ function BackgroundActivityTrailing({
   );
 }
 
+function ShowOutputButton({
+  onOpenOutput,
+  row,
+}: {
+  onOpenOutput: OpenCommandOutput | null;
+  row: TimelineWorkflowWorkRow;
+}) {
+  if (
+    onOpenOutput === null ||
+    row.outputFile === null ||
+    isBackgroundAgentTaskType(row.taskType)
+  ) {
+    return null;
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => onOpenOutput(row)}
+      className="flex shrink-0 cursor-pointer items-center gap-1 rounded px-1 text-muted-foreground hover:text-foreground focus-visible:text-foreground"
+      aria-label={`Show output of ${row.description} in a terminal`}
+    >
+      <Icon name="Terminal" className="size-3.5" aria-hidden="true" />
+      <span>Output</span>
+    </button>
+  );
+}
+
 interface ThreadBackgroundCommandsCardProps {
   commands: TimelineWorkflowWorkRow[];
   isExpanded: boolean;
+  onOpenOutput?: OpenCommandOutput | null;
   onToggle: () => void;
   onStop: (row: TimelineWorkflowWorkRow) => void;
+}
+
+interface ThreadBackgroundCommandsCardWithOutputProps extends Omit<
+  ThreadBackgroundCommandsCardProps,
+  "onOpenOutput"
+> {
+  thread: { id: string; environmentId: string | null };
+}
+
+export function ThreadBackgroundCommandsCardWithOutput(
+  props: ThreadBackgroundCommandsCardWithOutputProps,
+) {
+  if (props.commands.length === 0) {
+    return null;
+  }
+  return <CardWithOutputTerminal {...props} />;
+}
+
+function CardWithOutputTerminal({
+  thread,
+  ...props
+}: ThreadBackgroundCommandsCardWithOutputProps) {
+  const onOpenOutput = useCommandOutputTerminal(thread);
+  return (
+    <ThreadBackgroundCommandsCard {...props} onOpenOutput={onOpenOutput} />
+  );
 }
 
 function readIsCompactCard(width: number): boolean | null {
@@ -283,6 +341,7 @@ function readIsCompactCard(width: number): boolean | null {
 export function ThreadBackgroundCommandsCard({
   commands,
   isExpanded,
+  onOpenOutput = null,
   onToggle,
   onStop,
 }: ThreadBackgroundCommandsCardProps) {
@@ -295,6 +354,7 @@ export function ThreadBackgroundCommandsCard({
       commands={commands}
       newest={newest}
       isExpanded={isExpanded}
+      onOpenOutput={onOpenOutput}
       onToggle={onToggle}
       onStop={onStop}
     />
@@ -305,6 +365,7 @@ function BackgroundCommandsCard({
   commands,
   newest,
   isExpanded,
+  onOpenOutput = null,
   onToggle,
   onStop,
 }: ThreadBackgroundCommandsCardProps & { newest: TimelineWorkflowWorkRow }) {
@@ -422,6 +483,7 @@ function BackgroundCommandsCard({
             />
             <BackgroundActivitySummary row={newest} />
             <BackgroundActivityTrailing row={newest} onStop={onStop} />
+            <ShowOutputButton onOpenOutput={onOpenOutput} row={newest} />
           </div>
         )}
       </div>
@@ -474,6 +536,7 @@ function BackgroundCommandsCard({
                     {isExpanded ? (
                       <BackgroundActivityTrailing row={row} onStop={onStop} />
                     ) : null}
+                    <ShowOutputButton onOpenOutput={onOpenOutput} row={row} />
                   </div>
                   {isExpanded ? <BackgroundScriptDetails row={row} /> : null}
                 </div>

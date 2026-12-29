@@ -1784,7 +1784,7 @@ describe("PluginPanelView routes", () => {
     return <div>board panel body</div>;
   }
 
-  it("releases the plugin stylesheet when navigation unmounts the panel route", async () => {
+  it("keeps the plugin stylesheet attached when navigation unmounts the panel route", async () => {
     vi.useFakeTimers();
     setPluginSlotRegistrations(
       "demo",
@@ -1830,17 +1830,13 @@ describe("PluginPanelView routes", () => {
     ).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Leave panel" }));
-    await act(async () => {});
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
     expect(screen.getByText("home")).toBeDefined();
     expect(
       document.head.querySelector('link[data-bb-plugin-css="demo"]'),
     ).not.toBeNull();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_500);
-    });
-    expect(
-      document.head.querySelector('link[data-bb-plugin-css="demo"]'),
-    ).toBeNull();
   });
 
   it("stays quiet for an unknown panel until plugin frontends have booted", () => {
@@ -1937,16 +1933,12 @@ describe("plugin panel shared title bar and full-bleed body", () => {
     expect(screen.queryByTestId("plugin-panel-body")).toBeNull();
 
     view.unmount();
-    await act(async () => {});
-    expect(
-      document.head.querySelector('link[data-bb-plugin-css="demo"]'),
-    ).not.toBeNull();
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_500);
+      await vi.advanceTimersByTimeAsync(60_000);
     });
     expect(
       document.head.querySelector('link[data-bb-plugin-css="demo"]'),
-    ).toBeNull();
+    ).not.toBeNull();
   });
 
   it("keys the right-panel toggle target to its owning pane", () => {

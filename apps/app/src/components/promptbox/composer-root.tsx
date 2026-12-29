@@ -16,6 +16,12 @@ import {
   PluginComposerPlusMenuEntry,
 } from "@/components/plugin/PluginComposerActions";
 import { PluginComposerCommands } from "@/components/plugin/PluginComposerCommands";
+import { PluginSlotMount } from "@/components/plugin/PluginSlotMount";
+import { useResolvedComposerPlaceholder } from "@/components/plugin/composer-slot-hooks";
+import {
+  composerScopeIdentity,
+  useOptionalPluginComposerStaticView,
+} from "@/components/plugin/plugin-composer-host";
 import {
   APP_COMPOSER_SELECTOR,
   isActiveComposerShell,
@@ -72,6 +78,23 @@ export function ComposerPluginActions() {
 
 export function NoComposerPluginActions() {
   return null;
+}
+
+export function ComposerPluginPlaceholder() {
+  const view = useOptionalPluginComposerStaticView();
+  const placeholder = useResolvedComposerPlaceholder(view?.scope.kind ?? null);
+  if (placeholder === null || view === undefined) return null;
+  return (
+    <PluginSlotMount
+      key={`${placeholder.key}/${composerScopeIdentity(view.scope)}`}
+      pluginId={placeholder.pluginId}
+      slotKind="composerPlaceholder"
+      slotId={`${placeholder.customizationId}/placeholder`}
+      crashFallback={<></>}
+    >
+      <placeholder.component />
+    </PluginSlotMount>
+  );
 }
 
 export function ComposerMenuEntry({

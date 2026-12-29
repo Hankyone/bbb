@@ -67,6 +67,7 @@ function toLifecycleErrorOperation(
     case "load_git_status":
     case "load_thread_storage":
     case "open_terminal":
+    case "push":
     case "queue_message":
     case "reorder_queued_message":
     case "resolve_interaction":

@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  browserProfileSessionSource,
   createAccountCookieSource,
   createCredentialCookieSource,
   createLocalServerCookieSource,
   installConnectDesktopSession,
+  shareConnectSessionCookies,
   type DesktopCookieStore,
 } from "../src/connect-desktop-session.js";
 
@@ -245,6 +247,43 @@ describe("installConnectDesktopSession", () => {
     });
   });
 
+  it("installs on the cookie's own domain when no server URL is given", async () => {
+    const secureStore = createCookieStore();
+    const secureSet = vi.spyOn(secureStore, "set");
+    await expect(
+      installConnectDesktopSession({
+        cookieStores: [secureStore],
+        mintCookie: successfulSource(),
+        remoteServerUrl: null,
+      }),
+    ).resolves.toEqual({ expiresAt: 1_800_000, ok: true });
+    expect(secureSet).toHaveBeenCalledWith(
+      expect.objectContaining({
+        domain: ".getbb.app",
+        secure: true,
+        url: "https://getbb.app",
+      }),
+    );
+
+    const devStore = createCookieStore();
+    const devSet = vi.spyOn(devStore, "set");
+    await installConnectDesktopSession({
+      cookieStores: [devStore],
+      mintCookie: async () => ({
+        cookie: {
+          ...COOKIE,
+          domain: ".getbb.localhost",
+          name: "bb-connect.desktop_session",
+        },
+        ok: true,
+      }),
+      remoteServerUrl: null,
+    });
+    expect(devSet).toHaveBeenCalledWith(
+      expect.objectContaining({ secure: false, url: "http://getbb.localhost" }),
+    );
+  });
+
   it("fails when Electron rejects or does not retain the cookie", async () => {
     await expect(
       installConnectDesktopSession({
@@ -363,5 +402,101 @@ describe("createCredentialCookieSource", () => {
         fetchImpl: async () => new Response("no", { status: 403 }),
       })(),
     ).resolves.toMatchObject({ code: "unauthorized", ok: false });
+  });
+});
+
+describe("shareConnectSessionCookies", () => {
+  it("copies the app's account session cookie into the browser profile unchanged", async () => {
+    const from = {
+      get: vi.fn(async () => [
+        {
+          domain: ".getbb.app",
+          expirationDate: 1_900_000_000,
+          httpOnly: true,
+          name: "__Secure-bb-connect.desktop_session",
+          path: "/",
+          secure: true,
+          value: "app-session",
+        },
+        {
+          domain: ".getbb.app",
+          expirationDate: 1_900_000_100,
+          httpOnly: true,
+          name: "__Secure-better-auth.session_token",
+          path: "/",
+          secure: true,
+          value: "account-session",
+        },
+        {
+          domain: "example.getbb.app",
+          expirationDate: 1_900_000_000,
+          name: "unrelated",
+          value: "x",
+        },
+        { name: "__Secure-bb-connect.desktop_session", value: "no-domain" },
+      ]),
+    };
+    const to = createCookieStore();
+    const set = vi.spyOn(to, "set");
+
+    await expect(
+      shareConnectSessionCookies({
+        from,
+        remoteServerUrl: "https://example.getbb.app",
+        to,
+      }),
+    ).resolves.toBe(1);
+
+    expect(from.get).toHaveBeenCalledWith({
+      url: "https://example.getbb.app",
+    });
+    expect(set.mock.calls.map(([details]) => details)).toEqual([
+      {
+        domain: ".getbb.app",
+        expirationDate: 1_900_000_100,
+        httpOnly: true,
+        name: "__Secure-better-auth.session_token",
+        path: "/",
+        sameSite: "lax",
+        secure: true,
+        url: "https://getbb.app",
+        value: "account-session",
+      },
+    ]);
+  });
+});
+
+describe("browserProfileSessionSource", () => {
+  it("mints from the custom server the app is pointed at, even without a runtime", () => {
+    expect(
+      browserProfileSessionSource({
+        runtimeServerUrl: null,
+        target: { kind: "custom", url: "http://127.0.0.1:38886" },
+      }),
+    ).toEqual({ kind: "mint", serverUrl: "http://127.0.0.1:38886" });
+  });
+
+  it("shares the app's session for Connect servers and mints from the built-in runtime", () => {
+    expect(
+      browserProfileSessionSource({
+        runtimeServerUrl: "http://127.0.0.1:38886",
+        target: {
+          kind: "connect",
+          server: { url: "https://me.getbb.app" },
+        },
+      }),
+    ).toEqual({ kind: "share", serverUrl: "https://me.getbb.app" });
+    expect(
+      browserProfileSessionSource({
+        runtimeServerUrl: "http://127.0.0.1:38886",
+        target: { kind: "builtin" },
+      }),
+    ).toEqual({ kind: "mint", serverUrl: "http://127.0.0.1:38886" });
+    expect(
+      browserProfileSessionSource({
+        runtimeServerUrl: null,
+        target: { kind: "builtin" },
+      }),
+    ).toBeNull();
   });
 });

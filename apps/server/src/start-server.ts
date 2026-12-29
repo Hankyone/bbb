@@ -82,6 +82,7 @@ import { startDaemonLivenessChecks } from "./ws/daemon-protocol.js";
 import { WatchInterestCoordinator } from "./ws/watch-interests.js";
 import { notifyThreadsOfWorkEnvironmentChanges } from "./services/threads/thread-work-environment-changes.js";
 import { HostSharedPortCoordinator } from "./ws/host-shared-ports.js";
+import { CheckoutStateRegistry } from "./services/projects/project-host-ranking.js";
 import { disconnectImportedDaemonSessions } from "./internal/session-owner-side-effects.js";
 import {
   applyServerImportAtBoot,
@@ -210,6 +211,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
   const watchInterests = new WatchInterestCoordinator({ db, hub });
   notifyThreadsOfWorkEnvironmentChanges({ db, hub });
   const sharedPorts = new HostSharedPortCoordinator({ db, hub });
+  const checkoutStates = new CheckoutStateRegistry();
   const lifecycleDedupers = createLifecycleDedupers();
   const appUrl = toOptionalString(serverConfig.BB_APP_URL);
 
@@ -333,6 +335,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
   setPluginToolCallRegistry(pluginToolCalls);
 
   const appVersion = createAppVersionService({
+    releaseTag: serverConfig.BB_RELEASE_TAG ?? null,
     installKind: serverConfig.BB_APP_INSTALL_KIND ?? null,
     sourceCommit: serverConfig.BB_APP_SOURCE_COMMIT ?? null,
     config: runtimeConfig,
@@ -426,6 +429,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
   const {
     app,
     closeWebSockets,
+    directLinks,
     injectWebSocket,
     pluginCatalogService,
     pluginService,
@@ -460,6 +464,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
       terminalShells,
       watchInterests,
       sharedPorts,
+      checkoutStates,
       walCheckpointer,
     },
     {
@@ -677,6 +682,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     shutdownPromise = (async () => {
       hub.stopClientChangeNotifications();
       serverMove.dispose();
+      directLinks.stop();
       appUpdate.dispose();
       providerModelCatalogPrewarm?.stop();
       providerCliStatusPrewarm?.stop();

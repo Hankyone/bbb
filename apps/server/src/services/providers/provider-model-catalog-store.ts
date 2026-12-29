@@ -42,7 +42,7 @@ export const PROVIDER_MODEL_CATALOG_MEMORY_ENTRY_LIMIT = 256;
 const FRESH_MS = 60_000;
 const FAILURE_TTL_MS = 30_000;
 const FAILURE_DETAIL_MAX_LENGTH = 300;
-const PREWARM_MIN_AGE_MS = 4 * 60 * 60_000;
+const UNATTENDED_FRESH_MS = 4 * 60 * 60_000;
 const WORKSPACE_ROW_RETENTION_MS = 7 * 24 * 60 * 60_000;
 
 type ProviderModelCatalogFailureCode = Exclude<
@@ -51,7 +51,7 @@ type ProviderModelCatalogFailureCode = Exclude<
 >;
 
 export type ProviderModelCatalogAccess =
-  | { kind: "picker"; selectedModel?: string }
+  | { kind: "picker"; passive?: boolean; selectedModel?: string }
   | {
       kind: "validation";
       requiredModel: string | null;
@@ -90,6 +90,10 @@ export interface ProviderModelCatalogStore {
       model: string;
     },
   ): AvailableModel | null;
+  getLastKnownCatalog(
+    deps: Pick<WorkSessionDeps, "db" | "providerRegistry">,
+    args: { hostId: string; providerId: string; cwd: string | null },
+  ): { models: AvailableModel[]; selectedOnlyModels: AvailableModel[] } | null;
   read(
     deps: WorkSessionDeps,
     args: {
@@ -103,7 +107,15 @@ export interface ProviderModelCatalogStore {
     deps: WorkSessionDeps,
     args: { hostId: string; provider: ProviderInfo },
   ): Promise<void>;
-  clearFailure(hostId: string, providerId: string): void;
+  markProviderStale(
+    deps: WorkSessionDeps,
+    args: { hostId: string; providerId: string },
+  ): void;
+  noteAccount(
+    deps: WorkSessionDeps,
+    args: { source: string; hostId: string; providerId: string },
+    account: string | null,
+  ): void;
   markAllStale(): void;
   markHostStale(hostId: string): void;
   forgetHost(deps: WorkSessionDeps, hostId: string): void;
@@ -327,7 +339,11 @@ function evaluate(
   const { failure, servable } = currentState(entry, fingerprint);
   const active = failure !== null && now - failure.failedAt < FAILURE_TTL_MS;
   if (servable !== null) {
-    const stale = !refreshed && !active && now - servable.fetchedAt >= FRESH_MS;
+    const freshMs =
+      access.kind === "picker" && access.passive
+        ? UNATTENDED_FRESH_MS
+        : FRESH_MS;
+    const stale = !refreshed && !active && now - servable.fetchedAt >= freshMs;
     if (
       stale &&
       access.kind === "validation" &&
@@ -387,6 +403,7 @@ export function createProviderModelCatalogStore(options: {
 }): ProviderModelCatalogStore {
   const entries = new Map<string, CatalogEntry>();
   const pendingPushByHost = new Map<string, ReturnType<typeof setTimeout>>();
+  const accounts = new Map<string, string>();
 
   function loadStoredGood(
     deps: Pick<WorkSessionDeps, "db">,
@@ -453,6 +470,21 @@ export function createProviderModelCatalogStore(options: {
     }, options.pushCoalesceMs);
     timer.unref?.();
     pendingPushByHost.set(hostId, timer);
+  }
+
+  function markProviderStale(
+    deps: WorkSessionDeps,
+    args: { hostId: string; providerId: string },
+  ): void {
+    for (const entry of entries.values()) {
+      if (
+        entry.key.hostId === args.hostId &&
+        entry.key.providerId === args.providerId
+      ) {
+        markEntryStale(entry);
+        schedulePush(deps, args.hostId);
+      }
+    }
   }
 
   function persistGood(
@@ -757,6 +789,28 @@ export function createProviderModelCatalogStore(options: {
       return null;
     },
 
+    getLastKnownCatalog(deps, args) {
+      const provider = deps.providerRegistry.get(args.providerId)?.info;
+      if (provider === undefined) return null;
+      const scopeKey =
+        args.cwd !== null &&
+        providerModelCatalogDependsOnWorkspace(
+          provider.capabilities.modelCatalogScope,
+        )
+          ? args.cwd
+          : "";
+      const key = {
+        hostId: args.hostId,
+        providerId: args.providerId,
+        scopeKey,
+      };
+      const good =
+        entries.get(entryMapKey(key))?.good ?? loadStoredGood(deps, key);
+      return good === null
+        ? null
+        : { models: good.models, selectedOnlyModels: good.selectedOnlyModels };
+    },
+
     async remember(deps, args) {
       const launch = await resolveCatalogLaunch({
         hostId: args.hostId,
@@ -868,21 +922,21 @@ export function createProviderModelCatalogStore(options: {
         good?.fetchedAt ?? Number.NEGATIVE_INFINITY,
         failure?.failedAt ?? Number.NEGATIVE_INFINITY,
       );
-      if (options.now() - lastAttemptAt < PREWARM_MIN_AGE_MS) {
+      if (options.now() - lastAttemptAt < UNATTENDED_FRESH_MS) {
         return;
       }
       await startRefresh(deps, entry, launch);
     },
 
-    clearFailure(hostId, providerId) {
-      for (const entry of entries.values()) {
-        if (
-          entry.key.hostId === hostId &&
-          entry.key.providerId === providerId
-        ) {
-          entry.failure = null;
-          entry.unavailableDetail = null;
-        }
+    markProviderStale,
+
+    noteAccount(deps, { source, hostId, providerId }, account) {
+      if (account === null) return;
+      const key = JSON.stringify([source, hostId, providerId]);
+      const previous = accounts.get(key);
+      accounts.set(key, account);
+      if (previous !== undefined && previous !== account) {
+        markProviderStale(deps, { hostId, providerId });
       }
     },
 

@@ -5,6 +5,7 @@ import {
   listActiveBackgroundTaskCountsByThreadIds,
   listLatestClosedSessionsForHosts,
   listLatestThreadStateEventRowsByThreadIds,
+  listThreadExecutionEventRows,
   listWorkEnvironmentIdsByThreadIds,
   type DbConnection,
   type HostDaemonSessionRow,
@@ -20,11 +21,13 @@ import type {
   ThreadListEntry,
   ThreadQueuedWork,
   ThreadRuntimeState,
+  ThreadExecutionState,
   ThreadStatus,
   ThreadWithRuntime,
 } from "@bb/domain";
 import {
   extractThreadTimelineActivePlanTurn,
+  extractThreadExecutionState,
   type ThreadEventWithMeta,
 } from "@bb/thread-view";
 import type { ThreadResponse } from "@bb/server-contract";
@@ -60,6 +63,7 @@ interface ThreadPromptBannerDeps extends ThreadRuntimeDisplayDeps {
 }
 
 interface ResolveThreadRuntimeStateArgs {
+  threadId?: string;
   environmentHostId: string | null;
   failure: ThreadFailureKind | null;
   now?: number;
@@ -67,6 +71,7 @@ interface ResolveThreadRuntimeStateArgs {
 }
 
 interface ResolveThreadRuntimeStateFromLatestSessionArgs {
+  execution?: ThreadExecutionState;
   environmentHostId: string | null;
   failure: ThreadFailureKind | null;
   hostConnected: boolean;
@@ -90,6 +95,7 @@ interface ToThreadListEntryResponsesArgs {
 }
 
 interface ToThreadListEntryResponseFromLatestSessionArgs {
+  execution?: ThreadExecutionState;
   activity: ThreadActivityState;
   hostConnected: boolean;
   latestClosedSession: HostDaemonSessionRow | null;
@@ -128,6 +134,49 @@ const EMPTY_THREAD_ACTIVITY: ThreadActivityState = {
   activePlanModeCount: 0,
   activeWorkflowCount: 0,
 };
+
+function executionEvent(row: StoredEventRow): ThreadEventWithMeta[] {
+  try {
+    return [toThreadEventWithMeta(row)];
+  } catch {
+    return [];
+  }
+}
+
+function executionStates(
+  deps: ThreadRuntimeDisplayDeps,
+  threads: readonly Pick<Thread, "id" | "status">[],
+): Map<string, ThreadExecutionState> {
+  const rows = listThreadExecutionEventRows(
+    deps.db,
+    threads
+      .filter((thread) => thread.status === "active")
+      .map((thread) => thread.id),
+  );
+  const grouped = new Map<string, ThreadEventWithMeta[]>();
+  for (const row of rows) {
+    const events = grouped.get(row.threadId) ?? [];
+    events.push(...executionEvent(row));
+    grouped.set(row.threadId, events);
+  }
+  const result = new Map<string, ThreadExecutionState>();
+  for (const [threadId, events] of grouped) {
+    const state = extractThreadExecutionState(events);
+    if (state) result.set(threadId, state);
+  }
+  return result;
+}
+
+export function resolveThreadExecutionState(
+  db: DbConnection,
+  threadId: string,
+): ThreadExecutionState | null {
+  return (
+    extractThreadExecutionState(
+      listThreadExecutionEventRows(db, [threadId]).flatMap(executionEvent),
+    ) ?? null
+  );
+}
 
 function threadStatusRuntimeState(
   status: ThreadStatus,
@@ -204,6 +253,11 @@ export function resolveThreadRuntimeState(
   );
   return resolveThreadRuntimeStateFromLatestSession({
     environmentHostId: args.environmentHostId,
+    execution: args.threadId
+      ? executionStates(deps, [{ id: args.threadId, status: args.status }]).get(
+          args.threadId,
+        )
+      : undefined,
     failure: args.failure,
     hostConnected,
     latestClosedSession: getLatestClosedSessionForHost(deps, {
@@ -231,7 +285,10 @@ function resolveThreadRuntimeStateFromLatestSession(
     args.hostConnected ||
     isHostDisconnectHidden(args.latestClosedSession, args.now ?? Date.now())
   ) {
-    return threadStatusRuntimeState("active", args.failure);
+    return {
+      ...threadStatusRuntimeState("active", args.failure),
+      ...(args.execution ? { execution: args.execution } : {}),
+    };
   }
   return { displayStatus: "waiting-for-host", failure: args.failure };
 }
@@ -268,6 +325,7 @@ export function buildThreadStatusChangeMetadata(
       buildThreadActivityStateByThreadId(deps, [thread]).get(thread.id) ??
       EMPTY_THREAD_ACTIVITY,
     runtime: resolveThreadRuntimeState(deps, {
+      threadId: thread.id,
       environmentHostId: resolveThreadEnvironmentHostId(deps, thread),
       failure: thread.failureKind,
       status: thread.status,
@@ -283,6 +341,7 @@ export function buildThreadStatusChangeMetadataByThreadId(
   if (args.threads.length === 0) {
     return new Map();
   }
+  const executionByThreadId = executionStates(deps, args.threads);
   const activityByThreadId = buildThreadActivityStateByThreadId(
     deps,
     args.threads,
@@ -301,6 +360,7 @@ export function buildThreadStatusChangeMetadataByThreadId(
       toThreadStatusChangeMetadata({
         activity: activityByThreadId.get(thread.id) ?? EMPTY_THREAD_ACTIVITY,
         runtime: resolveThreadRuntimeStateFromLatestSession({
+          execution: executionByThreadId.get(thread.id),
           environmentHostId: args.environmentHostId,
           failure: thread.failureKind,
           hostConnected,
@@ -337,6 +397,7 @@ function toThreadResponseWithHost(
   return {
     ...thread,
     runtime: resolveThreadRuntimeState(deps, {
+      threadId: thread.id,
       environmentHostId: args.environmentHostId,
       failure: getThreadFailureKind(deps.db, thread.id),
       now: args.now,
@@ -544,6 +605,7 @@ export function toThreadListEntryResponses(
   deps: ThreadPromptBannerDeps,
   args: ToThreadListEntryResponsesArgs,
 ): ThreadListEntry[] {
+  const executionByThreadId = executionStates(deps, args.threads);
   const activityByThreadId = buildThreadActivityStateByThreadId(
     deps,
     args.threads,
@@ -577,6 +639,7 @@ export function toThreadListEntryResponses(
   );
   return args.threads.map((thread) => {
     const entry = toThreadListEntryResponseFromLatestSession({
+      execution: executionByThreadId.get(thread.id),
       activity: activityByThreadId.get(thread.id) ?? EMPTY_THREAD_ACTIVITY,
       queuedWork: queuedWorkByThreadId.get(thread.id) ?? "none",
       workEnvironmentIds: workEnvironmentIdsByThreadId.get(thread.id) ?? [],
@@ -625,6 +688,7 @@ function toThreadListEntryResponseFromLatestSession(
     hasPendingInteraction: args.thread.hasPendingInteraction,
     workEnvironmentIds: args.workEnvironmentIds,
     runtime: resolveThreadRuntimeStateFromLatestSession({
+      execution: args.execution,
       environmentHostId: args.thread.environmentHostId,
       failure: args.thread.failureKind,
       hostConnected: args.hostConnected,

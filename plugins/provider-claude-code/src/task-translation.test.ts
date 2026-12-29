@@ -772,6 +772,86 @@ describe("claude-code background task translation", () => {
     });
   });
 
+  it("lists open foreground commands and reports the output file once one moves to the background", () => {
+    const harness = createClaudeDeltaHarness();
+    const context = { threadId: "bb-thread-1" };
+    const outputFile =
+      "C:\\Users\\me\\AppData\\Local\\Temp\\claude\\abc\\sess\\tasks\\bslow.output";
+
+    harness.translate(
+      spawningToolUseMessage({
+        toolUseId: "toolu_bash_slow",
+        toolName: "Bash",
+        input: { command: "pnpm build" },
+      }),
+      context,
+    );
+    harness.translate(
+      {
+        type: "system",
+        subtype: "task_started",
+        task_id: "bslow",
+        tool_use_id: "toolu_bash_slow",
+        description: "Build",
+        task_type: "local_bash",
+        is_backgrounded: false,
+        uuid: "u-1",
+        session_id: "s-1",
+      },
+      context,
+    );
+    expect(
+      harness.translator.listRunningForegroundCommands("bb-thread-1"),
+    ).toEqual([{ taskId: "bslow", toolUseId: "toolu_bash_slow" }]);
+
+    harness.translate(
+      {
+        type: "system",
+        subtype: "task_updated",
+        task_id: "bslow",
+        patch: { is_backgrounded: true },
+        uuid: "u-2",
+        session_id: "s-1",
+      },
+      context,
+    );
+    expect(
+      harness.translator.listRunningForegroundCommands("bb-thread-1"),
+    ).toEqual([]);
+
+    const resultEvents = collectTaskEvents(
+      harness.translate(
+        {
+          type: "user",
+          message: {
+            role: "user",
+            content: [
+              {
+                type: "tool_result",
+                tool_use_id: "toolu_bash_slow",
+                content: `Command was manually backgrounded by user with ID: bslow. Output is being written to: ${outputFile}`,
+                is_error: false,
+              },
+            ],
+          },
+          session_id: "s-1",
+        },
+        context,
+      ),
+    );
+    expect(resultEvents.map((event) => event.type)).toEqual([
+      "item/backgroundTask/progress",
+    ]);
+    expect(backgroundTaskItem(resultEvents[0]!)).toMatchObject({
+      id: harness.itemId("task:bslow", "bb-thread-1"),
+      taskStatus: "running",
+      outputFile,
+    });
+    expect(
+      harness.translator.isCommandOpen("bb-thread-1", "toolu_bash_slow"),
+    ).toBe(false);
+  });
+
   it("ignores tasks spawned by an unforwarded child (workflow agent)", () => {
     const harness = createClaudeDeltaHarness();
     const context = { threadId: "bb-thread-1" };

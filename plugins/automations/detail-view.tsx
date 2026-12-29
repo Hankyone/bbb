@@ -70,6 +70,7 @@ interface AutomationDetailViewProps {
   automation: AutomationDetailResponse;
   projectLabel: string;
   runsState: AutomationRunsViewState;
+  failedRunId: string | null;
   actionPending: boolean;
   editing: boolean;
   onToggle: (enabled: boolean) => void;
@@ -77,6 +78,7 @@ interface AutomationDetailViewProps {
   onCancelEdit: () => void;
   onUpdateAgent: (update: AgentExecutionUpdate) => Promise<void>;
   onRunNow: () => void;
+  onDismissFailure: (runId: string) => void;
   onDelete: () => void;
   onOpenThread: (threadId: string) => void;
   footer?: ReactNode;
@@ -395,9 +397,15 @@ const AUTOMATION_RUN_STATUS_VISUALS: Record<
 export function RunRow({
   run,
   onOpenThread,
+  failure,
 }: {
   run: AutomationRunResponse;
   onOpenThread: (threadId: string) => void;
+  failure?: {
+    ref: (element: HTMLDivElement | null) => void;
+    pending: boolean;
+    onDismiss: () => void;
+  };
 }) {
   const duration = formatRunDuration(run);
   const silent = isSilentRun(run);
@@ -470,7 +478,7 @@ export function RunRow({
     </RowTag>
   );
   return (
-    <div className="overflow-hidden rounded-sm">
+    <div ref={failure?.ref} className="overflow-hidden rounded-sm">
       {line}
       {showOutput ? (
         <pre
@@ -486,6 +494,19 @@ export function RunRow({
               : (run.output ?? ""))}
         </pre>
       ) : null}
+      {failure === undefined ? null : (
+        <div className="mx-2 mb-2 flex justify-end">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={failure.pending}
+            onClick={failure.onDismiss}
+          >
+            Dismiss
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -743,6 +764,7 @@ export function AutomationDetailView({
   automation,
   projectLabel,
   runsState,
+  failedRunId,
   actionPending,
   editing,
   onToggle,
@@ -750,6 +772,7 @@ export function AutomationDetailView({
   onCancelEdit,
   onUpdateAgent,
   onRunNow,
+  onDismissFailure,
   onDelete,
   onOpenThread,
   footer,
@@ -776,6 +799,12 @@ export function AutomationDetailView({
   const projectContextLabel = projectLabel;
   const personalProject = automation.projectId === PERSONAL_PROJECT_ID;
   const errorMessage = automationErrorMessage(automation);
+  const shownFailedRunId = useRef<string | null>(null);
+  const showFailedRun = (element: HTMLDivElement | null): void => {
+    if (element === null || shownFailedRunId.current === failedRunId) return;
+    shownFailedRunId.current = failedRunId;
+    element.scrollIntoView({ block: "nearest" });
+  };
 
   return (
     <ResourceDetailPage
@@ -857,6 +886,11 @@ export function AutomationDetailView({
               : undefined
           }
           onRunNow={onRunNow}
+          onDismissFailure={
+            failedRunId === null
+              ? undefined
+              : () => onDismissFailure(failedRunId)
+          }
           onDelete={onDelete}
         />
       }
@@ -952,7 +986,20 @@ export function AutomationDetailView({
             <div>
               <ResourceDetailCollection className="divide-border/60">
                 {runsState.runs.map((run) => (
-                  <RunRow key={run.id} run={run} onOpenThread={onOpenThread} />
+                  <RunRow
+                    key={run.id}
+                    run={run}
+                    onOpenThread={onOpenThread}
+                    failure={
+                      run.id === failedRunId
+                        ? {
+                            ref: showFailedRun,
+                            pending: actionPending,
+                            onDismiss: () => onDismissFailure(run.id),
+                          }
+                        : undefined
+                    }
+                  />
                 ))}
               </ResourceDetailCollection>
               {runsState.nextCursor !== null ? (

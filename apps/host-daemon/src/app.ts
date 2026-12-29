@@ -15,6 +15,7 @@ import {
 } from "./interactive-request-registry.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { startHostDaemonHealthMonitor } from "./host-daemon-health-monitor.js";
+import { startLeftoverTestBrowserCloser } from "./leftover-test-browsers.js";
 import { startLocalApiServer, type LocalApiServer } from "./local-api.js";
 import type { HostDaemonLocalApiConfig } from "./local-api-config.js";
 import type { HostDaemonLogger } from "./logger.js";
@@ -76,6 +77,7 @@ import {
   defaultServerMoveServiceOptions,
   ServerMoveService,
 } from "./server-move/service.js";
+import type { HostUnavailableFeature } from "@bb/domain";
 
 interface SessionState {
   value: string | null;
@@ -83,7 +85,7 @@ interface SessionState {
 
 const INTERACTIVE_INTERRUPT_RETRY_DELAY_MS = 1_000;
 const INTERACTIVE_INTERRUPT_MAX_RETRY_DELAY_MS = 60_000;
-const IDLE_PROVIDER_SESSION_REAP_INTERVAL_MS = 5 * 60 * 1000;
+const IDLE_PROVIDER_SESSION_REAP_INTERVAL_MS = 60_000;
 const RUNTIME_SHELL_ENV_REFRESH_TTL_MS = 10_000;
 const ENDED_INTERACTIVE_REQUEST_REASON =
   "The question was closed while the host was disconnected";
@@ -152,6 +154,7 @@ interface CreateHostDaemonAppOptions {
   appUrl?: string;
   devAppPort?: number;
   logger: HostDaemonLogger;
+  unavailableFeatures?: HostUnavailableFeature[];
   autoUpdate?: boolean;
   supervised?: boolean;
   releaseLock: () => Promise<void>;
@@ -827,6 +830,9 @@ export async function createHostDaemonApp(
       };
     },
   });
+  const leftoverTestBrowserCloser = startLeftoverTestBrowserCloser({
+    logger: options.logger,
+  });
   const terminalManager = new TerminalManager({
     logger: options.logger,
     runtimeManager,
@@ -897,6 +903,8 @@ export async function createHostDaemonApp(
   const router = new CommandRouter({
     emitEnvironmentHookProgress: (message) => sendServerMessage(message),
     desktopBrowserBroker,
+    readTerminalResourceUsage: (terminalIds) =>
+      terminalManager.readResourceUsage(terminalIds),
     dataDir: options.dataDir,
     fetchProjectAttachment: (args) =>
       runSessionRequest({
@@ -967,6 +975,7 @@ export async function createHostDaemonApp(
       logger: options.logger,
       downloadTarget: () => routes.guardedDownloadTarget(),
     }),
+    unavailableFeatures: options.unavailableFeatures ?? [],
     onSelfUpdateInstalled: () => requestDaemonRestart(),
     onMachineShutdown: () => requestMachineShutdown(),
     onInteractiveRequestsEnded: ({ reason, requests }) =>
@@ -1106,6 +1115,7 @@ export async function createHostDaemonApp(
     shutdownRuntimes: async () => {
       await desktopBrowserBroker.close();
       idleProviderSessionReaper.stop();
+      leftoverTestBrowserCloser.stop();
       eventLoopStallMonitor.stop();
       hostDaemonHealthMonitor.stop();
       await pluginHostManager.shutdown();

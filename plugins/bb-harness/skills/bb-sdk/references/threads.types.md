@@ -75,6 +75,7 @@
   projectId?: string;
   providerId?: string;
   status?: "active" | "error" | "idle" | "pending" | "starting" | "stopping";
+  unread?: boolean;
 }
 ```
 
@@ -354,6 +355,7 @@
   parentThreadId?: string;
   projectId?: string;
   sectionId?: string;
+  sort?: "recent";
   sourceThreadId?: string;
   threadIds?: string[];
   unsectioned?: boolean;
@@ -368,6 +370,15 @@
   before?: number;
   seq: number;
   threadId: string;
+}
+```
+
+### ThreadMoveToProjectArgs
+
+```ts
+{
+  projectId: string;
+  threadIds: string[];
 }
 ```
 
@@ -615,6 +626,7 @@
 
 ```ts
 {
+  background?: boolean;
   compactFirst?: true;
   executionInputSources?: {
     model?: "client-preference" | "explicit";

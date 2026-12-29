@@ -1,3 +1,4 @@
+import { assertThreadInputAvailable } from "./thread-input-availability.js";
 import { emitThreadWrite } from "../plugins/plugin-thread-writes.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -13,6 +14,7 @@ import {
   hasClaimedQueuedThreadMessages,
   hasRootStoredTurnStarted,
   listStoredTurnCompletedRowsByTurnIds,
+  listStoredRetryClientTurnRequestIds,
   listStoredTurnInputAcceptedRowsByClientRequestIds,
   classifyStoredProviderThreadClaim,
   wouldRemoveSharedProviderSessionClaim,
@@ -214,9 +216,14 @@ function resolveEditableTurnCandidate(
     conflict("Grouped messages cannot be edited yet");
   }
 
+  const retryRequestIds = listStoredRetryClientTurnRequestIds(db, {
+    afterSequence: requestRow.sequence,
+    originalRequestId: request.requestId,
+    threadId: thread.id,
+  });
   const acceptedRows = listStoredTurnInputAcceptedRowsByClientRequestIds(db, {
     afterSequence: requestRow.sequence,
-    clientRequestIds: [request.requestId],
+    clientRequestIds: [request.requestId, ...retryRequestIds],
     threadId: thread.id,
   });
   const accepted = acceptedRows.length === 1 ? acceptedRows[0] : undefined;
@@ -441,6 +448,7 @@ export async function editThreadMessage(
       requestSequence: committed.requestSequence,
     };
   }
+  await assertThreadInputAvailable(deps, args.thread);
   if (
     deps.pendingInteractions.hasTurnBoundPendingThreadInteraction(
       args.thread.id,
@@ -666,6 +674,7 @@ export async function editThreadMessage(
       senderUserId: args.senderUserId,
       startedOnBehalfOf: null,
       trigger: "user",
+      background: false,
     });
     deps.hub.notifyThread(
       editableThread.id,

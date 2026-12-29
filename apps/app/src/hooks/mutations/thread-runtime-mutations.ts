@@ -506,3 +506,10 @@ export function useCancelThreadPlan() {
   const queryClient = useQueryClient();
   return useMutation(cancelThreadPlanMutationOptions(queryClient));
 }
+
+export function useBackgroundThreadCommands() {
+  return useMutation({
+    mutationFn: (threadId: string) =>
+      sdk.threads.experimental_backgroundCommands({ threadId }),
+  });
+}

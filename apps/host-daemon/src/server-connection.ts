@@ -93,6 +93,7 @@ interface RecoverableMessage {
 }
 
 interface PendingSocketPayload {
+  answersRequestId: string | null;
   attachment: Uint8Array | null;
   bytes: number;
   json: string;
@@ -215,6 +216,8 @@ export class ServerConnection {
 
     const encoded = encodeHostDaemonDaemonWsMessage(parsed);
     const payload: PendingSocketPayload = {
+      answersRequestId:
+        parsed.type === "host-rpc.response" ? parsed.requestId : null,
       attachment: encoded.attachment,
       bytes: encoded.json.length + (encoded.attachment?.byteLength ?? 0),
       json: encoded.json,
@@ -416,6 +419,9 @@ export class ServerConnection {
         undeliveredEventThreadIds:
           this.options.getUndeliveredEventThreadIds?.() ?? [],
         loadedEnvironments: this.options.getLoadedEnvironments?.() ?? [],
+        updateFailure:
+          (await this.options.protocolSelfUpdater?.readUpdateFailure()) ?? null,
+        unavailableFeatures: this.options.unavailableFeatures ?? [],
       });
       this.reportedRoute = route;
       this.options.routes.learn(session.serverRoutes);
@@ -945,6 +951,10 @@ export class ServerConnection {
     }
 
     if (message.data.type === "host-rpc.cancel") {
+      const { requestId } = message.data;
+      this.sendQueue.dropFromStreams(
+        (payload) => payload.answersRequestId === requestId,
+      );
       this.options.onHostRpcCancel?.(message.data);
       return;
     }

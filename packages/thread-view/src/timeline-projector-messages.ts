@@ -23,6 +23,7 @@ import {
 import type {
   BuildEventProjectionMessagesOptions,
   EventProjectionMessage,
+  EventProjectionTurnRequest,
   EventProjectionUserMessage,
 } from "./event-projection-types.js";
 import type { ThreadEventWithMeta } from "./group-event-projection-turns.js";
@@ -92,6 +93,12 @@ export class TimelineProjectorMessages {
   >();
   private readonly acceptedRootClientTurnIds = new Set<string>();
   private readonly rejectedClientRequestIds = new Set<string>();
+  private readonly retryStatusByOriginalRequestId = new Map<
+    string,
+    EventProjectionTurnRequest["status"]
+  >();
+  private readonly originalRequestIdByRetryId = new Map<string, string>();
+  private readonly latestRetryIdByOriginalRequestId = new Map<string, string>();
   private readonly startedTurnIds = new Set<string>();
   private readonly turnIdsStartedWithParent = new Set<string>();
   private readonly lookups = {
@@ -99,6 +106,7 @@ export class TimelineProjectorMessages {
     acceptedRootClientTurnIds: this.acceptedRootClientTurnIds,
     clientRequestById: this.clientRequestById,
     rejectedClientRequestIds: this.rejectedClientRequestIds,
+    retryStatusByOriginalRequestId: this.retryStatusByOriginalRequestId,
     selectedStartedTurnIds: this.startedTurnIds,
   };
 
@@ -154,12 +162,24 @@ export class TimelineProjectorMessages {
     this.recordSteerEvent(entry);
     switch (event.type) {
       case "client/turn/requested":
+        if (event.retryOfRequestId !== undefined) {
+          this.originalRequestIdByRetryId.set(
+            event.requestId,
+            event.retryOfRequestId,
+          );
+          this.latestRetryIdByOriginalRequestId.set(
+            event.retryOfRequestId,
+            event.requestId,
+          );
+        }
+        this.refreshRetryStatus(event.requestId);
         this.foldRequestEvent(event.requestId, entry);
         return;
       case "client/turn/rejected":
         if (!this.acceptedClientRequestById.has(event.requestId)) {
           this.rejectedClientRequestIds.add(event.requestId);
         }
+        this.refreshRetryStatus(event.requestId);
         this.foldRequestEvent(event.requestId, entry);
         return;
       case "turn/input/accepted": {
@@ -169,6 +189,7 @@ export class TimelineProjectorMessages {
           this.acceptedClientRequestById.set(requestId, { meta, turnId });
         }
         this.rejectedClientRequestIds.delete(requestId);
+        this.refreshRetryStatus(requestId);
         this.foldRequestEvent(requestId, entry);
         return;
       }
@@ -296,6 +317,26 @@ export class TimelineProjectorMessages {
     if (isRestart && parents.get(turnId) !== previousParent) {
       for (const source of this.sources) this.dirty.add(source);
     }
+  }
+
+  private refreshRetryStatus(requestId: string): void {
+    const originalId = this.originalRequestIdByRetryId.get(requestId);
+    if (
+      originalId === undefined ||
+      this.latestRetryIdByOriginalRequestId.get(originalId) !== requestId
+    ) {
+      return;
+    }
+    this.retryStatusByOriginalRequestId.set(
+      originalId,
+      this.acceptedClientRequestById.has(requestId)
+        ? "accepted"
+        : this.rejectedClientRequestIds.has(requestId)
+          ? "rejected"
+          : "pending",
+    );
+    const original = this.requestEventsById.get(originalId);
+    if (original !== undefined) this.dirty.add(original.source);
   }
 
   private foldRequestEvent(id: string, entry: ThreadEventWithMeta): void {

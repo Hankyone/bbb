@@ -292,6 +292,9 @@ function createFakeRuntime(): AgentRuntime {
     async clearThreadGoal() {
       return { cleared: true };
     },
+    async backgroundThreadCommands() {
+      return { backgrounded: 0 };
+    },
     async stopBackgroundTask() {
       return { stopped: true };
     },
@@ -1025,7 +1028,7 @@ describe("createHostDaemonApp", () => {
       setIntervalFn,
     });
 
-    expect(setIntervalFn).toHaveBeenCalledWith(expect.any(Function), 300_000);
+    expect(setIntervalFn).toHaveBeenCalledWith(expect.any(Function), 60_000);
     expect(timer.unref).toHaveBeenCalledTimes(1);
 
     triggerTick();

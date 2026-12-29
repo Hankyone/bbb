@@ -8,16 +8,14 @@ import type { HostDaemonContributedEnvEntry } from "@bb/host-daemon-contract";
 import {
   deprioritizeAgentWorkload,
   execPortableFile,
+  findGitBashProcessGroup,
   isProcessGroupAlive,
   killProcessGroup,
   spawnPortableOutputProcess,
+  stopGitBashProcessGroup,
   supportsProcessGroups,
   type ProcessStopResult,
 } from "@bb/process-utils";
-import {
-  findGitBashProcessGroup,
-  stopGitBashProcessGroup,
-} from "./git-bash-process-group.js";
 import fs from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import path from "node:path";

@@ -29,6 +29,7 @@ const MARKDOWN_MIME_TYPES = new Set(["text/markdown", "text/x-markdown"]);
 const CSV_FILE_EXTENSIONS = [".csv"];
 const CSV_MIME_TYPES = new Set(["application/csv", "text/csv"]);
 const HTML_FILE_EXTENSIONS = [".html", ".htm"];
+const PDF_MIME_TYPE = "application/pdf";
 const NULL_CHARACTER = "\u0000";
 
 export const FILE_PREVIEW_SAMPLE_BYTES = 64 * 1024;
@@ -36,11 +37,13 @@ export const FILE_PREVIEW_TEXT_MAX_BYTES = 25 * 1024 * 1024;
 export const FILE_PREVIEW_HTML_MAX_BYTES = 5 * 1024 * 1024;
 
 interface BuildFilePreviewArgs extends FilePreviewTarget {
+  version?: string;
   contentBytes: Uint8Array;
   mimeType: string;
 }
 
 interface BuildFilePreviewFromSampleArgs extends FilePreviewTarget {
+  version?: string;
   mimeType: string;
   sampleBytes: Uint8Array;
   sizeBytes: number;
@@ -131,6 +134,7 @@ export function buildFilePreview(args: BuildFilePreviewArgs): FilePreview {
     name: args.name,
     path: args.path,
     url: args.url,
+    version: args.version,
   };
 
   if (args.mimeType.startsWith("image/")) {
@@ -138,6 +142,10 @@ export function buildFilePreview(args: BuildFilePreviewArgs): FilePreview {
       kind: "image",
       ...base,
     };
+  }
+
+  if (args.mimeType === PDF_MIME_TYPE) {
+    return { kind: "pdf", ...base };
   }
 
   if (isKnownTextMimeType(args.mimeType)) {
@@ -189,6 +197,7 @@ export function buildFilePreviewFromSample(
     name: args.name,
     path: args.path,
     url: args.url,
+    version: args.version,
   };
   const unsupported = (reason: UnsupportedFilePreviewReason): FilePreview => ({
     kind: "unsupported",
@@ -199,6 +208,10 @@ export function buildFilePreviewFromSample(
 
   if (args.mimeType.startsWith("image/")) {
     return { kind: "image", ...base };
+  }
+
+  if (args.mimeType === PDF_MIME_TYPE) {
+    return { kind: "pdf", ...base };
   }
 
   const isText = isKnownTextMimeType(args.mimeType)

@@ -164,9 +164,9 @@ describe("bb cloud preference", () => {
     await expect(
       host.harness.behavior.callRpc("overview", null),
     ).resolves.toMatchObject({ enabled: true, status: { ready: true } });
-    await expect(complete("Write a title", { signal })).resolves.toBe(
-      "Fix the flaky login test",
-    );
+    await expect(
+      complete("Write a title", { signal, experimental_quality: "fast" }),
+    ).resolves.toBe("Fix the flaky login test");
   });
 
   it("preserves a saved opt-out and sends nothing while off", async () => {
@@ -178,9 +178,9 @@ describe("bb cloud preference", () => {
       ready: false,
       message: BB_CLOUD_OFF_MESSAGE,
     });
-    await expect(complete("Write a title", { signal })).rejects.toThrow(
-      BB_CLOUD_OFF_MESSAGE,
-    );
+    await expect(
+      complete("Write a title", { signal, experimental_quality: "fast" }),
+    ).rejects.toThrow(BB_CLOUD_OFF_MESSAGE);
     expect(fetchCalls).toEqual([]);
   });
 
@@ -226,7 +226,10 @@ describe("bb cloud preference", () => {
     });
     const fetchesAfterOff = fetchCalls.length;
     await expect(
-      service.complete?.("Write a title", { signal }),
+      service.complete?.("Write a title", {
+        signal,
+        experimental_quality: "fast",
+      }),
     ).rejects.toThrow(BB_CLOUD_OFF_MESSAGE);
     expect(fetchCalls).toHaveLength(fetchesAfterOff);
     let offService!: AiServiceDeclaration;
@@ -238,7 +241,10 @@ describe("bb cloud preference", () => {
       message: BB_CLOUD_OFF_MESSAGE,
     });
     await expect(
-      offService.complete?.("Write a title", { signal }),
+      offService.complete?.("Write a title", {
+        signal,
+        experimental_quality: "fast",
+      }),
     ).rejects.toThrow(BB_CLOUD_OFF_MESSAGE);
     expect(fetchCalls).toHaveLength(fetchesAfterOff);
   });
@@ -275,7 +281,10 @@ describe("bb cloud AI service", () => {
       fetch: () => COMPLETED,
     });
     const release = holdNextStatus();
-    const pending = complete("Write a title", { signal });
+    const pending = complete("Write a title", {
+      signal,
+      experimental_quality: "fast",
+    });
     await host.harness.behavior.callRpc("setEnabled", { enabled: false });
     release();
 
@@ -285,9 +294,9 @@ describe("bb cloud AI service", () => {
 
   it("sends the prompt through bb-account's fetch with a 7 second timeout", async () => {
     const { complete, fetchCalls } = await setup({ fetch: () => COMPLETED });
-    await expect(complete("Write a title", { signal })).resolves.toBe(
-      "Fix the flaky login test",
-    );
+    await expect(
+      complete("Write a title", { signal, experimental_quality: "fast" }),
+    ).resolves.toBe("Fix the flaky login test");
     expect(fetchCalls).toEqual([
       {
         target: "api",
@@ -324,9 +333,9 @@ describe("bb cloud AI service", () => {
       ready: false,
       message: "Sign in to your bb account",
     });
-    await expect(complete("Write a title", { signal })).rejects.toThrow(
-      "Sign in to your bb account",
-    );
+    await expect(
+      complete("Write a title", { signal, experimental_quality: "fast" }),
+    ).rejects.toThrow("Sign in to your bb account");
     expect(fetchCalls).toEqual([]);
   });
 
@@ -334,16 +343,16 @@ describe("bb cloud AI service", () => {
     const { complete, status, fetchCalls } = await setup({
       fetch: () => EXHAUSTED,
     });
-    await expect(complete("Write a title", { signal })).rejects.toThrow(
-      "Today's bb cloud limit is used up",
-    );
+    await expect(
+      complete("Write a title", { signal, experimental_quality: "fast" }),
+    ).rejects.toThrow("Today's bb cloud limit is used up");
     await expect(status()).resolves.toEqual({
       ready: false,
       message: "Daily limit reached; resets 00:00 UTC",
     });
-    await expect(complete("Write a title", { signal })).rejects.toThrow(
-      "Daily limit reached; resets 00:00 UTC",
-    );
+    await expect(
+      complete("Write a title", { signal, experimental_quality: "fast" }),
+    ).rejects.toThrow("Daily limit reached; resets 00:00 UTC");
     expect(fetchCalls).toHaveLength(1);
   });
 
@@ -352,16 +361,16 @@ describe("bb cloud AI service", () => {
     const { complete, status, account, fetchCalls } = await setup({
       fetch: () => reply,
     });
-    await expect(complete("Write a title", { signal })).rejects.toThrow(
-      "Today's bb cloud limit is used up",
-    );
+    await expect(
+      complete("Write a title", { signal, experimental_quality: "fast" }),
+    ).rejects.toThrow("Today's bb cloud limit is used up");
 
     account.current = signedIn("user_2");
     await expect(status()).resolves.toEqual({ ready: true });
     reply = COMPLETED;
-    await expect(complete("Write a title", { signal })).resolves.toBe(
-      "Fix the flaky login test",
-    );
+    await expect(
+      complete("Write a title", { signal, experimental_quality: "fast" }),
+    ).resolves.toBe("Fix the flaky login test");
     expect(fetchCalls).toHaveLength(2);
 
     account.current = signedIn("user_1", "https://staging.getbb.app");
@@ -381,9 +390,9 @@ describe("bb cloud AI service", () => {
         return EXHAUSTED;
       },
     });
-    await expect(complete("Write a title", { signal })).rejects.toThrow(
-      "Today's bb cloud limit is used up",
-    );
+    await expect(
+      complete("Write a title", { signal, experimental_quality: "fast" }),
+    ).rejects.toThrow("Today's bb cloud limit is used up");
     await expect(status()).resolves.toEqual({ ready: true });
     account.current = SIGNED_IN;
     await expect(status()).resolves.toEqual({ ready: true });
@@ -393,18 +402,18 @@ describe("bb cloud AI service", () => {
     const { complete } = await setup({
       fetch: () => ({ status: 401, body: null }),
     });
-    await expect(complete("Write a title", { signal })).rejects.toThrow(
-      "Sign in to your bb account",
-    );
+    await expect(
+      complete("Write a title", { signal, experimental_quality: "fast" }),
+    ).rejects.toThrow("Sign in to your bb account");
   });
 
   it("rejects a malformed gateway reply", async () => {
     const { complete } = await setup({
       fetch: () => ({ status: 200, body: { nope: true } }),
     });
-    await expect(complete("Write a title", { signal })).rejects.toThrow(
-      "bb cloud returned an invalid reply",
-    );
+    await expect(
+      complete("Write a title", { signal, experimental_quality: "fast" }),
+    ).rejects.toThrow("bb cloud returned an invalid reply");
   });
 });
 

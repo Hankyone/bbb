@@ -1,11 +1,15 @@
+import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
+import type { ProviderInstallationStatus } from "@get-bb/plugin-sdk/provider-bridge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetChatGptCloudflareCookiesForTests } from "../ai/chatgpt-fetch.js";
 import {
   __testing,
   getCodexProviderHealth,
+  getCodexProviderInstallationRun,
   getCodexProviderInstallationStatus,
   getCodexProviderUsage,
 } from "./provider-maintenance.js";
@@ -39,12 +43,12 @@ async function writeFakeCli(args: {
   );
 }
 
-function installationStatus() {
+function installationStatus(): ProviderInstallationStatus {
   return {
     executableName: "codex",
     executablePath: "/usr/local/bin/codex",
     installed: true,
-    installSource: "npmGlobal" as const,
+    installSource: "external",
     currentVersion: "1.0.0",
     latestVersion: "1.1.0",
     minimumSupportedVersion: "0.136.0",
@@ -189,6 +193,166 @@ describe("Codex provider maintenance", () => {
       message: "Codex install is no longer available on this host.",
     });
   });
+
+  it("updates an old npm installation without relying on codex update", () => {
+    expect(
+      __testing.buildProviderInstallationRun(
+        {
+          ...installationStatus(),
+          installSource: "npmGlobal",
+          currentVersion: "0.65.0",
+          versionUnsupported: true,
+        },
+        "update",
+      ),
+    ).toEqual({
+      available: true,
+      command: {
+        command: process.platform === "win32" ? "npm.cmd" : "npm",
+        args: ["install", "-g", "@openai/codex@latest"],
+        displayCommand: `${process.platform === "win32" ? "npm.cmd" : "npm"} install -g @openai/codex@latest`,
+      },
+      verification: { kind: "version_at_least", version: "1.1.0" },
+    });
+  });
+
+  it.each(["1.1.0", "1.2.0-beta.1"])(
+    "verifies an already current %s installation without reinstalling or downgrading",
+    (currentVersion) => {
+      expect(
+        __testing.buildProviderInstallationRun(
+          {
+            ...installationStatus(),
+            currentVersion,
+            needsUpdate: false,
+            installAction: null,
+          },
+          "update",
+        ),
+      ).toEqual({
+        available: true,
+        command: {
+          command: "codex",
+          args: ["--version"],
+          displayCommand: "codex --version",
+        },
+        verification: { kind: "version_at_least", version: currentVersion },
+      });
+    },
+  );
+
+  it("does not treat an unknown latest version as already up to date", () => {
+    expect(
+      __testing.buildProviderInstallationRun(
+        {
+          ...installationStatus(),
+          latestVersion: null,
+          needsUpdate: false,
+          installAction: null,
+        },
+        "update",
+      ),
+    ).toMatchObject({ available: false });
+  });
+});
+
+describe("Codex installation lifecycle", () => {
+  it.skipIf(process.platform === "win32")(
+    "upgrades an old npm CLI, accepts a repeated update, and discovers the next release",
+    async () => {
+      const prefix = await fs.mkdtemp(
+        path.join(os.tmpdir(), "bb-codex-update-"),
+      );
+      const binDir = path.join(prefix, "bin");
+      const installedVersionPath = path.join(prefix, "installed-version");
+      const latestVersionPath = path.join(prefix, "latest-version");
+      const runCommand = promisify(execFile);
+      try {
+        await fs.mkdir(binDir);
+        await fs.writeFile(installedVersionPath, "0.65.0");
+        await fs.writeFile(latestVersionPath, "0.155.0");
+        await fs.writeFile(
+          path.join(binDir, "codex"),
+          `#!${process.execPath}
+const fs = require("node:fs");
+if (process.argv[2] !== "--version") process.exit(1);
+console.log("codex-cli " + fs.readFileSync(${JSON.stringify(installedVersionPath)}, "utf8"));
+`,
+          { mode: 0o755 },
+        );
+        await fs.writeFile(
+          path.join(binDir, "npm"),
+          `#!${process.execPath}
+const fs = require("node:fs");
+const installed = ${JSON.stringify(installedVersionPath)};
+const latest = ${JSON.stringify(latestVersionPath)};
+switch (process.argv[2]) {
+  case "prefix": console.log(${JSON.stringify(prefix)}); break;
+  case "list": console.log(JSON.stringify({ dependencies: { "@openai/codex": { version: fs.readFileSync(installed, "utf8") } } })); break;
+  case "view": console.log(fs.readFileSync(latest, "utf8")); break;
+  case "install": fs.copyFileSync(latest, installed); break;
+  default: process.exit(1);
+}
+`,
+          { mode: 0o755 },
+        );
+        vi.stubEnv(
+          "PATH",
+          `${binDir}${path.delimiter}${process.env.PATH ?? ""}`,
+        );
+
+        const originalStatus = await getCodexProviderInstallationStatus(
+          process.env,
+          undefined,
+          true,
+        );
+        expect(originalStatus).toMatchObject({
+          currentVersion: "0.65.0",
+          installSource: "npmGlobal",
+          versionUnsupported: true,
+          installAction: { command: "npm install -g @openai/codex@latest" },
+        });
+
+        for (const version of ["0.155.0", "0.156.0"]) {
+          await fs.writeFile(latestVersionPath, version);
+          const update = await getCodexProviderInstallationRun(
+            process.env,
+            "update",
+          );
+          if (!update.available) throw new Error(update.message);
+          expect(update.command.command).toBe("npm");
+          await runCommand(update.command.command, update.command.args);
+          expect(
+            await getCodexProviderInstallationStatus(
+              process.env,
+              undefined,
+              true,
+            ),
+          ).toMatchObject({
+            currentVersion: version,
+            needsUpdate: false,
+            versionUnsupported: false,
+            installAction: null,
+          });
+
+          const repeated = await getCodexProviderInstallationRun(
+            process.env,
+            "update",
+          );
+          if (!repeated.available) throw new Error(repeated.message);
+          expect(repeated.command.args).toEqual(["--version"]);
+          const result = await runCommand(
+            repeated.command.command,
+            repeated.command.args,
+          );
+          expect(result.stdout.trim()).toBe(`codex-cli ${version}`);
+        }
+      } finally {
+        vi.unstubAllEnvs();
+        await fs.rm(prefix, { force: true, recursive: true });
+      }
+    },
+  );
 });
 
 describe("Codex credential health and usage", () => {

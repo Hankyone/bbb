@@ -863,6 +863,49 @@ describe("MarkdownPreview thread mentions", () => {
     expect(pill.querySelector("a")).toBeNull();
   });
 
+  it.each([
+    ["thread:thr_dcwivn5n8w", ""],
+    ["@thread:thr_dcwivn5n8w", ""],
+    ["bb://thread/thr_dcwivn5n8w", ""],
+    ["thread:thr_dcwivn5n8w#msg=42", "42"],
+  ])("opens a Markdown link to %s as that thread", (url, messageSeq) => {
+    renderMarkdown(
+      <MarkdownPreview
+        content={`| Work |\n| --- |\n| [Billing](${url}) |`}
+        threadMentions={{ mentions: [], preserveSoftBreaks: true }}
+      />,
+      [
+        threadResponse({
+          id: "thr_dcwivn5n8w",
+          projectId: "proj_target",
+          title: "Link target",
+          titleFallback: "Link target",
+        }),
+      ],
+    );
+
+    const pill = screen.getByRole("link", { name: /^Link target/u });
+    const href = pill.getAttribute("href") ?? "";
+    expect(
+      href.startsWith("/projects/proj_target/threads/thr_dcwivn5n8w"),
+    ).toBe(true);
+    expect(href.includes("42")).toBe(messageSeq === "42");
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+  });
+
+  it("leaves a link that is not exactly a thread target alone", () => {
+    renderMarkdown(
+      <MarkdownPreview
+        content="[Docs](https://example.com/thread:thr_dcwivn5n8w)"
+        threadMentions={{ mentions: [], preserveSoftBreaks: true }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("link", { name: "Docs" }).getAttribute("href"),
+    ).toBe("https://example.com/thread:thr_dcwivn5n8w");
+  });
+
   it("lifts a raw id out of a mixed authored Markdown link label", () => {
     renderMarkdown(
       <MarkdownPreview

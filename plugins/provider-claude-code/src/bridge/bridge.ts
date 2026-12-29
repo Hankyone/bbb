@@ -2,6 +2,8 @@
 
 import { selectedSkillMentions } from "@get-bb/plugin/provider-bridge";
 import { ClaudeContextUsageCollector } from "./context-usage.js";
+import { CommandOutputStream } from "./command-output-stream.js";
+import { notifyPoolCompaction } from "./pool-compaction.js";
 import { readIsolatedClaudeContextUsage } from "./context-usage-probe.js";
 
 import {
@@ -279,6 +281,7 @@ interface ClaudeSessionRestart {
 
 interface ThreadSession {
   commandListGeneration: number;
+  commandOutput: CommandOutputStream;
   contextUsageCollector: ClaudeContextUsageCollector;
   session: SdkSession;
   attachment: ThreadAttachment;
@@ -1261,6 +1264,20 @@ function createThreadSession(attachment: ThreadAttachment): ThreadSession {
   );
   const threadSession: ThreadSession = {
     commandListGeneration: 0,
+    commandOutput: new CommandOutputStream({
+      listCommands: () =>
+        threadSession.closing || threadSession.streamEnded
+          ? []
+          : translator.listRunningForegroundCommands(
+              attachment.threadIdRef.current,
+            ),
+      isCommandOpen: (toolUseId) =>
+        !threadSession.closing &&
+        translator.isCommandOpen(attachment.threadIdRef.current, toolUseId),
+      readTaskOutput: (taskId) => session.readTaskOutput(taskId),
+      sendDeltas: (deltas) =>
+        sendThreadDeltas(attachment.threadIdRef.current, deltas),
+    }),
     contextUsageCollector: new ClaudeContextUsageCollector(),
     session,
     attachment,
@@ -1382,6 +1399,7 @@ function trackSdkAssistantPermissionEscalation(
 
 function buildSessionTrackingHooks(
   threadIdRef: ThreadIdRef,
+  env: NodeJS.ProcessEnv,
 ): NonNullable<SdkSessionOptions["hooks"]> {
   const trackPermissionRequest: HookCallback = async (input, toolUseId) => {
     if (
@@ -1511,6 +1529,20 @@ function buildSessionTrackingHooks(
   };
 
   return {
+    PostCompact: [
+      {
+        hooks: [
+          async (input, _toolUseId, { signal }) => {
+            if (
+              input.hook_event_name === "PostCompact" &&
+              input.agent_id === undefined
+            )
+              await notifyPoolCompaction(env, input.session_id, signal);
+            return {};
+          },
+        ],
+      },
+    ],
     PermissionDenied: [{ hooks: [clearToolUse] }],
     PermissionRequest: [{ hooks: [trackPermissionRequest] }],
     PostToolUse: [{ hooks: [clearToolUse] }],
@@ -1541,7 +1573,7 @@ function buildTrackedSessionOptions(
   if (disallowedTools !== undefined) {
     sessionOptions.disallowedTools = disallowedTools;
   }
-  sessionOptions.hooks = buildSessionTrackingHooks(threadIdRef);
+  sessionOptions.hooks = buildSessionTrackingHooks(threadIdRef, env);
   sessionOptions.recordThreadId = () => threadIdRef.current;
   return sessionOptions;
 }
@@ -1779,6 +1811,9 @@ function createOnSdkMessage(
       threadId: args.threadIdRef.current,
       message,
     });
+    if (message.type === "system" && message.subtype === "task_started") {
+      threadSession.commandOutput.ensureRunning();
+    }
     if (message.type === "system" && message.subtype === "init") {
       announceClaudeMcpSignIns(
         threadSession,
@@ -2641,6 +2676,7 @@ async function handleRequest(request: ClaudeCodeJsonRpcRequest): Promise<void> {
           threadArchive: false,
           threadRename: false,
           threadGoalClear: false,
+          threadCommandsBackground: true,
           fork: "checkpoint",
           approvalEnforcedBy: "provider",
           grammarVersions: [THREAD_DELTA_GRAMMAR_V3, THREAD_DELTA_GRAMMAR_V3],
@@ -2769,6 +2805,21 @@ async function handleRequest(request: ClaudeCodeJsonRpcRequest): Promise<void> {
     case "thread/discard":
       sendResult(request.id, await closeThreadForStop(request.params.threadId));
       break;
+    case "thread/commands/background": {
+      const threadSession = threadAttachments.get(
+        request.params.threadId,
+      )?.residentSession;
+      const backgrounded =
+        threadSession == null || threadSession.closing
+          ? 0
+          : await backgroundRunningCommands(
+              threadSession,
+              request.params.threadId,
+              { includeSubagentCommands: true },
+            );
+      sendResult(request.id, { backgrounded });
+      break;
+    }
     case "thread/backgroundTask/stop":
       await handleBackgroundTaskStop(request.id, request.params);
       break;
@@ -3113,11 +3164,43 @@ async function runTurnInput(
       promptId,
     );
     threadSession.attachment.permissionEscalation = params.permissionEscalation;
+    if (intent === "steer") {
+      await backgroundRunningCommands(threadSession, params.threadId, {
+        includeSubagentCommands: false,
+      });
+    }
     sendResult(id, { threadId: params.threadId });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     sendError(id, -32000, message);
   }
+}
+
+async function backgroundRunningCommands(
+  threadSession: ThreadSession,
+  threadId: string,
+  options: { includeSubagentCommands: boolean },
+): Promise<number> {
+  let backgrounded = 0;
+  for (const command of threadSession.translator.listRunningForegroundCommands(
+    threadId,
+  )) {
+    if (!options.includeSubagentCommands && command.parentRef !== undefined) {
+      continue;
+    }
+    try {
+      if (await threadSession.session.backgroundCommand(command.toolUseId)) {
+        backgrounded += 1;
+      }
+    } catch (error) {
+      logBridgeError(
+        `could not move a command to the background in thread ${threadId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+  return backgrounded;
 }
 
 async function handleTurnStart(

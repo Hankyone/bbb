@@ -145,7 +145,11 @@ export function useSidebarThreads(
   const includeArchived =
     (options?.experimental_enabled ?? true) &&
     (lifecycles?.includes("archived") ?? false);
-  const archived = useArchivedThreads({}, { enabled: includeArchived });
+  const archivedProjectId = options?.experimental_archivedProjectId;
+  const archived = useArchivedThreads(
+    archivedProjectId === undefined ? {} : { projectId: archivedProjectId },
+    { enabled: includeArchived },
+  );
   const fetchArchivedPage = archived.fetchNextPage;
   const fetchNextPage = useCallback(async () => {
     await fetchArchivedPage();

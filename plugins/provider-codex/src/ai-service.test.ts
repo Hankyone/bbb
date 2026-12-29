@@ -51,17 +51,56 @@ describe("Codex AI service", () => {
     const controller = new AbortController();
     const { signal } = controller;
 
-    await expect(codex.complete("Write a title", { signal })).resolves.toBe(
-      "Fix login bug",
-    );
+    await expect(
+      codex.complete("Write a title", { signal, experimental_quality: "fast" }),
+    ).resolves.toBe("Fix login bug");
     expect(codex.calls.map(modelOf)).toEqual(["gpt-6-luna", "gpt-5.6-luna"]);
     expect(codex.calls.map((call) => call.input)).toEqual([
-      { model: "gpt-6-luna", prompt: "Write a title", timeoutMs: 5_000 },
-      { model: "gpt-5.6-luna", prompt: "Write a title", timeoutMs: 5_000 },
+      {
+        model: "gpt-6-luna",
+        prompt: "Write a title",
+        reasoningEffort: "none",
+        timeoutMs: 5_000,
+      },
+      {
+        model: "gpt-5.6-luna",
+        prompt: "Write a title",
+        reasoningEffort: "none",
+        timeoutMs: 5_000,
+      },
     ]);
     expect(codex.calls.some((call) => call.signal?.aborted)).toBe(false);
     controller.abort();
     expect(codex.calls.every((call) => call.signal?.aborted)).toBe(true);
+  });
+
+  it("answers thorough requests with GPT-6 Astra and falls back to Terra after a timeout", async () => {
+    const codex = await setup((call) =>
+      modelOf(call) === "gpt-6-astra"
+        ? { ok: false, code: "timeout", message: "Timed out" }
+        : { ok: true, text: "📄 VARS PDF report → PowerPoint deck" },
+    );
+
+    await expect(
+      codex.complete("Retitle this thread", {
+        signal: new AbortController().signal,
+        experimental_quality: "thorough",
+      }),
+    ).resolves.toBe("📄 VARS PDF report → PowerPoint deck");
+    expect(codex.calls.map((call) => call.input)).toEqual([
+      {
+        model: "gpt-6-astra",
+        prompt: "Retitle this thread",
+        reasoningEffort: "low",
+        timeoutMs: 14_000,
+      },
+      {
+        model: "gpt-5.6-terra",
+        prompt: "Retitle this thread",
+        reasoningEffort: "none",
+        timeoutMs: 5_000,
+      },
+    ]);
   });
 
   it("stops at a failure another model cannot fix", async () => {
@@ -74,6 +113,7 @@ describe("Codex AI service", () => {
     await expect(
       codex.complete("Write a title", {
         signal: new AbortController().signal,
+        experimental_quality: "fast",
       }),
     ).rejects.toThrow("Run codex login");
     expect(codex.calls).toHaveLength(1);
@@ -87,7 +127,10 @@ describe("Codex AI service", () => {
     });
 
     await expect(
-      codex.complete("Write a title", { signal: controller.signal }),
+      codex.complete("Write a title", {
+        signal: controller.signal,
+        experimental_quality: "fast",
+      }),
     ).rejects.toThrow("Overloaded");
     expect(codex.calls).toHaveLength(1);
   });

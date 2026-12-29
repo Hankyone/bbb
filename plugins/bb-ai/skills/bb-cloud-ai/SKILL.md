@@ -34,7 +34,7 @@ voice service is ready.
 ## Choose the service for a task
 
 ```sh
-bb settings ai-services set <thread-title|commit-message|voice> <bb|automatic|off>
+bb settings ai-services set <thread-title|thread-retitle|commit-message|voice> <bb|automatic|off>
 bb settings ai-services test thread-title
 ```
 

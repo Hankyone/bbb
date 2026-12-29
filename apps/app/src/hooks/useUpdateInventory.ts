@@ -266,13 +266,14 @@ export function useUpdateInventory(
   const sourceUpdateDue = useTimeReached(
     sourceUpdateBadgeDueAt(appUpdateStatusQuery.data),
   );
-  const appUpdateAvailable =
-    sourceUpdateDue ||
-    resolveAppUpdateAvailable({
-      appUpdate: appUpdateStatusQuery.data,
-      isDesktop,
-      systemVersion,
-    });
+  const appUpdateAvailable = isDesktop
+    ? desktopInfo?.updateAvailable === true
+    : sourceUpdateDue ||
+      resolveAppUpdateAvailable({
+        appUpdate: appUpdateStatusQuery.data,
+        isDesktop,
+        systemVersion,
+      });
   const desktopUpdateReady = desktopInfo?.updateDownloaded === true;
   const mobileApp = mobileAppInstall(
     getNativeShell()?.handshake ?? null,
@@ -286,8 +287,7 @@ export function useUpdateInventory(
         (machine.canRetryDaemonUpdate ? 1 : 0),
       0,
     ) +
-    (appUpdateAvailable ? 1 : 0) +
-    (desktopUpdateReady ? 1 : 0) +
+    (appUpdateAvailable || desktopUpdateReady ? 1 : 0) +
     (mobileApp?.updateNeeded === true ? 1 : 0) +
     (plugins?.items.filter((item) => item.kind === "update").length ?? 0) +
     pluginAttentionCount;

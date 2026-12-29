@@ -318,6 +318,7 @@ describe("user message telemetry", () => {
       });
 
       await sendThreadMessage(harness.deps, {
+        background: false,
         senderUserId: null,
         originPluginId: null,
         environment,
@@ -373,6 +374,7 @@ describe("user message telemetry", () => {
         },
         thread,
         trigger: "user",
+        background: false,
       });
 
       expect(capture).toHaveBeenCalledWith({
@@ -398,6 +400,7 @@ describe("user message telemetry", () => {
       });
 
       await sendThreadMessage(harness.deps, {
+        background: false,
         senderUserId: null,
         originPluginId: null,
         environment,
@@ -1273,6 +1276,7 @@ describe("turn submit failure settlement", () => {
       if (!activeThread) throw new Error("Expected an active thread");
 
       await sendThreadMessage(harness.deps, {
+        background: false,
         senderUserId: null,
         originPluginId: null,
         environment,
@@ -1331,6 +1335,7 @@ describe("turn submit failure settlement", () => {
       if (!activeThread) throw new Error("Expected an active thread");
 
       await sendThreadMessage(harness.deps, {
+        background: false,
         senderUserId: null,
         originPluginId: null,
         environment,
@@ -1397,6 +1402,7 @@ describe("turn submit failure settlement", () => {
       if (!activeThread) throw new Error("Expected an active thread");
 
       await sendThreadMessage(harness.deps, {
+        background: false,
         senderUserId: null,
         originPluginId: null,
         environment,
@@ -1479,6 +1485,7 @@ describe("unconfirmed steers", () => {
     const activeThread = getThread(harness.db, fixture.thread.id);
     if (!activeThread) throw new Error("Expected an active thread");
     await sendThreadMessage(harness.deps, {
+      background: false,
       senderUserId: null,
       originPluginId: null,
       environment: fixture.environment,
@@ -1590,6 +1597,7 @@ describe("unconfirmed turn starts", () => {
   async function startTurnOnIdleThread(harness: TestAppHarness, value: number) {
     const fixture = seedProviderThreadFixture({ harness, value });
     await sendThreadMessage(harness.deps, {
+      background: false,
       senderUserId: null,
       originPluginId: null,
       environment: fixture.environment,
@@ -1722,6 +1730,7 @@ describe("idle cold-start activation", () => {
       });
 
       await sendThreadMessage(harness.deps, {
+        background: false,
         senderUserId: null,
         originPluginId: null,
         environment,
@@ -1805,6 +1814,7 @@ describe("idle cold-start activation", () => {
       }
 
       await sendThreadMessage(harness.deps, {
+        background: false,
         senderUserId: null,
         originPluginId: null,
         environment: targetEnvironment,
@@ -2236,6 +2246,7 @@ describe("competing turn refusals", () => {
     fixture: IdleThreadFixture,
   ) {
     await sendThreadMessage(harness.deps, {
+      background: false,
       senderUserId: null,
       originPluginId: null,
       environment: fixture.environment,
@@ -2354,6 +2365,7 @@ describe("competing turn refusals", () => {
     args: { input: PromptInput[]; mode: SendMessageRequest["mode"] },
   ): Promise<void> {
     await sendThreadMessage(harness.deps, {
+      background: false,
       senderUserId: null,
       originPluginId: null,
       environment: fixture.environment,

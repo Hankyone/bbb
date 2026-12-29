@@ -74,6 +74,10 @@ const DECLARATION_CHANGES: {
   capabilities: {
     excluded: "each capability has its own row below",
   },
+  experimental_getThreadInputAvailability: {
+    excluded:
+      "a live callback the input-availability route calls per request; no cached read uses it",
+  },
   experimental_placement: {
     excluded:
       "placement decides where the agent runs, not how its stored events read",
@@ -95,6 +99,9 @@ const VALUE_CAPABILITY_CHANGES: {
     permissionModes: ["accept-edits", "auto", "full"],
   }),
   reasoningLevels: () => ({ reasoningLevels: ["medium", "high"] }),
+  supportsCommandBackground: (capabilities) => ({
+    supportsCommandBackground: capabilities.supportsCommandBackground !== true,
+  }),
 };
 
 function changedDeclaration(

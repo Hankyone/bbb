@@ -31,6 +31,13 @@ A project maps to a code repository. All threads belong to a project.
     Accepts proj_personal to inspect Personal.
   bb project update <id>                  Update a project
     --name <name>                         New name
+    --priority <0|1|2>                    Priority band: 0 none, 1 starred, 2 superstar.
+                                          Starred and superstar projects sort above the rest
+                                          of the sidebar list, keeping their manual order
+                                          within the band.
+    --hidden / --no-hidden                Hide the project from the new-thread project
+                                          picker and the Projects board's main list, or
+                                          show it again. Its threads are unaffected.
 
   bb project delete <id>                  Delete project and all threads
     --yes                                 Skip confirmation

@@ -175,6 +175,10 @@ it("declares the Daybreak switch per model and moves the alias out of the main l
     ],
     ["gpt-6-sol", [expect.not.objectContaining({ fixed: true })]],
     ["gpt-6-red", [expect.not.objectContaining({ fixed: true })]],
+    [
+      "azure/gpt-6-astra",
+      [expect.objectContaining({ id: "daybreak", value: false, fixed: true })],
+    ],
   ]);
   expect(result.selectedOnlyModels.map((model) => model.model)).toEqual([
     "gpt-daybreak-blue-latest",

@@ -314,6 +314,37 @@ export function registerOrganizationCommands(
   }
 
   parent
+    .command("move [ids...]")
+    .description(
+      "Move threads, their sub-threads and their workspaces to another project",
+    )
+    .requiredOption("--project <id>", "Target project ID")
+    .option("--self", "Move the current thread (from BB_THREAD_ID)")
+    .option("--json", "Print machine-readable JSON output")
+    .action(
+      action(async (ids: string[], opts: SelfOptions & { project: string }) => {
+        const threadIds = [
+          ...(opts.self || ids.length === 0
+            ? [requireThreadIdOrSelf(undefined, { self: opts.self })]
+            : []),
+          ...ids.map((id) => requireThreadIdOrSelf(id, {})),
+        ];
+        const result = await createCliBbSdk(
+          getUrl(),
+        ).threads.experimental_moveToProject({
+          threadIds,
+          projectId: opts.project,
+        });
+        if (outputJson(opts, result)) return;
+        console.log(
+          result.movedThreadIds.length === 0
+            ? `Already in project ${opts.project}`
+            : `Moved ${result.movedThreadIds.length} thread${result.movedThreadIds.length === 1 ? "" : "s"} to project ${opts.project}`,
+        );
+      }),
+    );
+
+  parent
     .command("reorder-pinned <id>")
     .description("Move a pinned thread between adjacent pinned threads")
     .option("--after <id>", "Previous pinned thread, or omit for the start")

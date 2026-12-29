@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
+import { enableArtifactCompileCache } from "@bb/process-utils/compile-cache";
 
 const HOST_WORKER_PROTOCOL_VERSION = 2;
 function createOperationEnvironmentScope(target: NodeJS.ProcessEnv) {
@@ -606,6 +607,7 @@ process.once("disconnect", () => void dispose());
 if (!process.connected) void dispose();
 
 try {
+  enableArtifactCompileCache(artifactPath);
   const imported = await import(pathToFileURL(artifactPath).href);
   if (disposing) process.exit(0);
   entry = parseEntry(imported.default);

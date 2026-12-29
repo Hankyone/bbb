@@ -21,6 +21,7 @@ import type {
   ExperimentalSidebarFooterDisclosureController,
 } from "@get-bb/plugin-sdk";
 import { MemoryRouter } from "react-router-dom";
+import { RouteNavigationProvider } from "@/components/ui/app-route-anchor";
 import { TooltipProvider } from "@bb/shared-ui/tooltip";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SidebarMenu, SidebarProvider } from "@/components/ui/sidebar.js";
@@ -68,14 +69,16 @@ function renderWithProviders(ui: ReactNode, store = createStore()) {
     <QueryWrapper>
       <Provider store={store}>
         <MemoryRouter>
-          <PluginActionContextProvider>
-            <TooltipProvider delayDuration={0}>
-              <SidebarProvider>
-                {ui}
-                <LocationProbe />
-              </SidebarProvider>
-            </TooltipProvider>
-          </PluginActionContextProvider>
+          <RouteNavigationProvider>
+            <PluginActionContextProvider>
+              <TooltipProvider delayDuration={0}>
+                <SidebarProvider>
+                  {ui}
+                  <LocationProbe />
+                </SidebarProvider>
+              </TooltipProvider>
+            </PluginActionContextProvider>
+          </RouteNavigationProvider>
         </MemoryRouter>
       </Provider>
     </QueryWrapper>,

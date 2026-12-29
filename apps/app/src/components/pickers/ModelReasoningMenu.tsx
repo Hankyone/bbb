@@ -38,6 +38,7 @@ import type { PickerOption } from "@bb/shared-ui/option-picker";
 import { PickerLoadingRows } from "./PickerLoadingRows";
 import { Skeleton } from "@bb/shared-ui/skeleton";
 import {
+  MORE_MODELS_SUBMENU_LABEL,
   routeProviderLabel,
   type ModelPickerOption,
 } from "./model-picker-option";
@@ -49,7 +50,11 @@ import {
   formatModelLoadErrorTitle,
   ModelLoadErrorMessage,
 } from "./model-load-error-message";
-import type { ModelNavRow, MoreModelsOpenedBy } from "./ModelReasoningPicker";
+import type {
+  ModelNavRow,
+  MoreModelsOpenedBy,
+  OpenModelSubmenu,
+} from "./ModelReasoningPicker";
 import { ReasoningSlider, reasoningSliderChoices } from "./ReasoningSlider";
 import { ReasoningPage, ReasoningRow } from "./ReasoningSelector";
 import { isNonImeKey } from "@bb/shared-ui/lib/ime-keyboard";
@@ -73,16 +78,15 @@ export interface ModelReasoningMenuProps {
   navRows: readonly ModelNavRow[];
   highlightedIndex: number;
   isSearching: boolean;
-  showRouteProvider: boolean;
-  showMoreModels: boolean;
-  onToggleMoreModels: () => void;
-  moreModelOptions: readonly ModelPickerOption[];
-  moreModelsOpenedBy: MoreModelsOpenedBy | null;
-  onMoreModelsOpenedByChange: (openedBy: MoreModelsOpenedBy | null) => void;
+  expandedSubmenu: string | null;
+  onToggleSubmenu: (label: string) => void;
+  openSubmenu: OpenModelSubmenu | null;
+  onOpenSubmenuChange: (next: OpenModelSubmenu | null) => void;
   isPreviewing: boolean;
   modelValue: string;
   selectionBlocked: boolean;
   onModelSelect: (model: string) => void;
+  showRouteProvider: boolean;
   previousEffort: ReasoningLevel | undefined;
   reasoningOpen: boolean;
   onReasoningOpenChange: (open: boolean) => void;
@@ -115,16 +119,15 @@ export function ModelReasoningMenu({
   navRows,
   highlightedIndex,
   isSearching,
-  showRouteProvider,
-  showMoreModels,
-  onToggleMoreModels,
-  moreModelOptions,
-  moreModelsOpenedBy,
-  onMoreModelsOpenedByChange,
+  expandedSubmenu,
+  onToggleSubmenu,
+  openSubmenu,
+  onOpenSubmenuChange,
   isPreviewing,
   modelValue,
   selectionBlocked,
   onModelSelect,
+  showRouteProvider,
   previousEffort,
   reasoningOpen,
   onReasoningOpenChange,
@@ -179,7 +182,8 @@ export function ModelReasoningMenu({
       isPreviewing ||
       highlightedIndex >= 0 ||
       reasoningOpen ||
-      showMoreModels
+      openSubmenu !== null ||
+      expandedSubmenu !== null
     ) {
       initialScrollDone.current = true;
       return;
@@ -242,31 +246,43 @@ export function ModelReasoningMenu({
               {navRows.map((row, index) => {
                 const active = highlightedIndex === index;
                 const domId = optionId(index);
-                if (row.kind === "more-submenu") {
+                if (row.kind === "submenu") {
+                  const { label } = row.submenu;
                   return (
-                    <MoreModelsSubmenu
-                      key="more-submenu"
+                    <ModelSubmenuRow
+                      key={`submenu:${label}`}
                       id={domId}
+                      label={label}
                       isActive={active}
-                      openedBy={moreModelsOpenedBy}
-                      onOpenedByChange={onMoreModelsOpenedByChange}
+                      openedBy={
+                        openSubmenu?.label === label
+                          ? openSubmenu.openedBy
+                          : null
+                      }
+                      onOpenedByChange={(openedBy) =>
+                        onOpenSubmenuChange(
+                          openedBy === null ? null : { label, openedBy },
+                        )
+                      }
                       activeBrandPrefix={brandPrefix}
                       isPreviewing={isPreviewing}
                       modelValue={modelValue}
-                      options={moreModelOptions}
+                      options={row.submenu.options}
                       showRouteProvider={showRouteProvider}
                       onSelect={onModelSelect}
                     />
                   );
                 }
-                if (row.kind === "more-toggle") {
+                if (row.kind === "submenu-toggle") {
+                  const { label } = row.submenu;
                   return (
-                    <MoreModelsToggleRow
-                      key="more-toggle"
+                    <SubmenuToggleRow
+                      key={`submenu-toggle:${label}`}
                       id={domId}
+                      label={label}
                       isActive={active}
-                      expanded={showMoreModels}
-                      onToggle={onToggleMoreModels}
+                      expanded={expandedSubmenu === label}
+                      onToggle={() => onToggleSubmenu(label)}
                     />
                   );
                 }
@@ -562,12 +578,14 @@ function MenuSectionLabel({
   );
 }
 
-function MoreModelsToggleRow({
+function SubmenuToggleRow({
+  label,
   expanded,
   onToggle,
   isActive,
   id,
 }: {
+  label: string;
   expanded: boolean;
   onToggle: () => void;
   isActive?: boolean;
@@ -590,7 +608,11 @@ function MoreModelsToggleRow({
       )}
       {...hoverProps}
     >
-      <span>{expanded ? "Fewer models" : "More models"}</span>
+      <span>
+        {expanded && label === MORE_MODELS_SUBMENU_LABEL
+          ? "Fewer models"
+          : label}
+      </span>
       <Icon
         name={expanded ? "ChevronUp" : "ChevronDown"}
         className="size-3.5 shrink-0"
@@ -599,8 +621,9 @@ function MoreModelsToggleRow({
   );
 }
 
-function MoreModelsSubmenu({
+function ModelSubmenuRow({
   id,
+  label,
   isActive,
   openedBy,
   onOpenedByChange,
@@ -612,6 +635,7 @@ function MoreModelsSubmenu({
   onSelect,
 }: {
   id: string;
+  label: string;
   isActive: boolean;
   openedBy: MoreModelsOpenedBy | null;
   onOpenedByChange: (openedBy: MoreModelsOpenedBy | null) => void;
@@ -693,7 +717,7 @@ function MoreModelsSubmenu({
           )}
           data-last-hovered={hoverProps["data-last-hovered"]}
         >
-          <span>More models</span>
+          <span>{label}</span>
           <Icon name="ChevronRight" className="size-3.5 shrink-0" />
         </button>
       </PopoverAnchor>
@@ -761,6 +785,8 @@ function MoreModelsSubmenu({
                 showRouteProvider ? routeProviderLabel(option) : undefined
               }
               selected={!isPreviewing && option.value === modelValue}
+              disabled={option.disabled === true}
+              disabledReason={option.disabledReason}
               onClick={() => onSelect(option.value)}
             />
           ))}
@@ -809,7 +835,7 @@ function MenuRowButton({
         MENU_ITEM_LAST_HOVERED_CLASS,
         MENU_ROW_FOCUS_VISIBLE_CLASS,
         isActive && "bg-state-active",
-        disabled && "cursor-not-allowed opacity-60",
+        disabled && "cursor-not-allowed opacity-60 hover:bg-transparent",
         "py-[0.3125rem] max-md:pointer-coarse:py-2",
       )}
       {...hoverProps}

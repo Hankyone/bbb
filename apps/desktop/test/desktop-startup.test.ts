@@ -16,10 +16,12 @@ const mocks = vi.hoisted(() => ({
     throw new Error("Stop before launching a real process");
   }),
   logError: vi.fn(),
+  setPath: vi.fn(),
 }));
 
 vi.mock("electron", () => ({
   app: {
+    commandLine: { hasSwitch: () => false },
     getAppPath: () => mocks.dataDir,
     getPath: () => mocks.dataDir,
     isPackaged: true,
@@ -28,6 +30,7 @@ vi.mock("electron", () => ({
     setAboutPanelOptions() {},
     setAppUserModelId() {},
     setName() {},
+    setPath: mocks.setPath,
     whenReady: mocks.whenReady,
   },
   autoUpdater: { on() {} },
@@ -133,6 +136,10 @@ it("opens the packaged loading window while host discovery is pending", async ()
     }
   }
 
+  expect(mocks.setPath).toHaveBeenCalledWith(
+    "userData",
+    join(mocks.dataDir, "bb"),
+  );
   expect(mocks.connectStart).toHaveBeenCalledOnce();
   expect(mocks.updateStart).toHaveBeenCalledOnce();
   expect(mocks.spawn).toHaveBeenCalledWith(

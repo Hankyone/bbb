@@ -398,6 +398,57 @@ export function translateClaudeTaskMessage(
   return null;
 }
 
+export interface ClaudeForegroundCommandTask {
+  taskId: string;
+  toolUseId: string;
+}
+
+export function listForegroundClaudeCommandTasks(
+  tasks: ClaudeTaskMap,
+): ClaudeForegroundCommandTask[] {
+  const commands: ClaudeForegroundCommandTask[] = [];
+  for (const task of tasks.values()) {
+    if (
+      task.taskType === LOCAL_BASH_TASK_TYPE &&
+      task.foreground &&
+      !task.terminal &&
+      task.toolUseId !== undefined
+    ) {
+      commands.push({ taskId: task.taskId, toolUseId: task.toolUseId });
+    }
+  }
+  return commands;
+}
+
+const CLAUDE_TASK_OUTPUT_PATH_PATTERN =
+  /Output is being written to: (.+?\.output)(?=\s|$|[.,;)])/u;
+
+export function recordClaudeTaskOutputFile(args: {
+  tasks: ClaudeTaskMap;
+  toolUseId: string;
+  resultText: string;
+}): ThreadDelta[] {
+  const outputFile = CLAUDE_TASK_OUTPUT_PATH_PATTERN.exec(args.resultText)?.[1];
+  if (outputFile === undefined) {
+    return [];
+  }
+  for (const task of args.tasks.values()) {
+    if (
+      task.toolUseId !== args.toolUseId ||
+      task.taskType !== LOCAL_BASH_TASK_TYPE ||
+      task.terminal
+    ) {
+      continue;
+    }
+    if (task.outputFile === outputFile) {
+      return [];
+    }
+    task.outputFile = outputFile;
+    return task.materialized ? [buildClaudeTaskProgressDelta(task, true)] : [];
+  }
+  return [];
+}
+
 export function buildInterruptedClaudeTaskDeltas(args: {
   tasks: ClaudeTaskMap;
 }): ThreadDelta[] {

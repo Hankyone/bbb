@@ -20,6 +20,8 @@ const hosts: Host[] = [
     name: "workstation",
     type: "persistent",
     status: "connected",
+    platform: null,
+    icon: null,
     machineProviderId: null,
     ownerThreadId: null,
     kind: null,
@@ -40,6 +42,8 @@ const hosts: Host[] = [
     lastSeenAt: 1_700_000_000_000,
     route: null,
     lastRejectedProtocolVersion: null,
+    lastUpdateFailure: null,
+    unavailableFeatures: [],
     createdAt: 1,
     updatedAt: 2,
   },
@@ -48,6 +52,8 @@ const hosts: Host[] = [
     name: "laptop",
     type: "persistent",
     status: "disconnected",
+    platform: null,
+    icon: null,
     machineProviderId: null,
     ownerThreadId: null,
     kind: null,
@@ -68,10 +74,22 @@ const hosts: Host[] = [
     lastSeenAt: null,
     route: null,
     lastRejectedProtocolVersion: null,
+    lastUpdateFailure: null,
+    unavailableFeatures: [],
     createdAt: 1,
     updatedAt: 2,
   },
 ];
+
+const privateBuild = {
+  state: "none",
+  version: null,
+  builtAt: null,
+  commit: null,
+  baseCommit: null,
+  changelog: [],
+  updateProjectId: null,
+};
 
 const version = {
   currentVersion: "0.0.32",
@@ -81,6 +99,7 @@ const version = {
   source: "npm" as const,
   updateAvailable: true,
   isDevelopment: false,
+  releaseTag: null,
   upgradeCommand: "npx bb-app@latest",
 };
 
@@ -140,10 +159,29 @@ describe("bb updates command output", () => {
   const register: CommandRegistrar = (program) =>
     registerUpdatesCommands(program, () => "http://server");
 
+  it("names the public release and never suggests the official package", async () => {
+    stubServerApi({
+      "v1.system.private-build.$get": vi.fn(async () => privateBuild),
+      "v1.system.version.$get": vi.fn(async () => ({
+        ...version,
+        releaseTag: "v0.0.32-r4",
+        latestVersion: null,
+        updateAvailable: false,
+      })),
+      "v1.hosts.$get": vi.fn(async () => []),
+    });
+    await runCommand(["updates"], register);
+    const output = collectLogPayloads(vi.mocked(console.log)).join("\n");
+    expect(output).toContain("v0.0.32-r4 (bb 0.0.32)");
+    expect(output).not.toContain("Latest unknown");
+    expect(output).not.toContain("npx bb-app@latest");
+  });
+
   it.each(["source", "npm"] as const)(
     "reports unknown freshness for an unmanaged %s install",
     async (installKind) => {
       stubServerApi({
+        "v1.system.private-build.$get": vi.fn(async () => privateBuild),
         "v1.system.version.$get": vi.fn(async () => ({
           ...version,
           installKind,
@@ -168,6 +206,7 @@ describe("bb updates command output", () => {
   it("bb updates --json prints the aggregate", async () => {
     const status = providerStatus({ codexNeedsUpdate: false });
     stubServerApi({
+      "v1.system.private-build.$get": vi.fn(async () => privateBuild),
       "v1.system.version.$get": vi.fn(async () => version),
       "v1.hosts.$get": vi.fn(async () => hosts),
       "v1.hosts.:id.provider-clis.status.$get": vi.fn(async () => status),
@@ -307,6 +346,7 @@ describe("bb updates command output", () => {
     const status = providerStatus({ codexNeedsUpdate: true });
     status.codex.installAction = null;
     stubServerApi({
+      "v1.system.private-build.$get": vi.fn(async () => privateBuild),
       "v1.system.version.$get": vi.fn(async () => version),
       "v1.hosts.$get": vi.fn(async () => hosts),
       "v1.hosts.:id.provider-clis.status.$get": vi.fn(async () => status),
@@ -322,6 +362,51 @@ describe("bb updates command output", () => {
     expect(collectLogPayloads(vi.mocked(console.log))).toEqual([
       "No updates bb can apply. Run bb updates status for manual updates.",
     ]);
+  });
+
+  it("bb updates points private build projects at the update draft", async () => {
+    stubServerApi({
+      "v1.system.private-build.$get": vi.fn(async () => ({
+        ...privateBuild,
+        updateProjectId: "proj_custom",
+      })),
+      "v1.system.version.$get": vi.fn(async () => version),
+      "v1.hosts.$get": vi.fn(async () => []),
+    });
+
+    await runCommand(["updates"], register);
+
+    const output = collectLogPayloads(vi.mocked(console.log)).join("\n");
+    expect(output).toContain("Update available (run: bb updates draft)");
+    expect(output).not.toContain("npx bb-app@latest");
+  });
+
+  it("bb updates private lists desktop builds when no server build is staged", async () => {
+    stubServerApi({
+      "v1.system.private-build.$get": vi.fn(async () => ({
+        ...privateBuild,
+        state: "none" as const,
+        desktop: [
+          {
+            hostId: "host_windows",
+            hostName: "Windows",
+            platform: "windows" as const,
+            state: "ready" as const,
+            version: "0.46.0",
+            builtAt: 1,
+            changelog: [],
+          },
+        ],
+      })),
+    });
+
+    await runCommand(["updates", "private"], register);
+
+    const output = collectLogPayloads(vi.mocked(console.log)).join("\n");
+    expect(output).toContain("No private build is staged.");
+    expect(output).toContain(
+      "Desktop app 0.46.0 on Windows (host_windows): ready",
+    );
   });
 });
 
@@ -760,7 +845,7 @@ describe("bb updates app command output", () => {
       runCommand(["updates", "app", "apply"], register),
     ).rejects.toThrow("process.exit:1");
     expect(vi.mocked(console.error)).toHaveBeenCalledWith(
-      "Error: In-app updates are off. Start bb with `npx bb-app start` or `pnpm start`, without `--no-in-app-updates`, to turn them on.",
+      "Error: In-app updates are off in this private build. Start bb with `--in-app-updates` to install official releases instead.",
     );
   });
 

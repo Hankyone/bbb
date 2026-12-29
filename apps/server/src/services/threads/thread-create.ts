@@ -1,5 +1,8 @@
 import { requestThreadStorageDeletion } from "./thread-lifecycle.js";
-import { seedThreadSessionOptionSelections } from "./thread-session-options.js";
+import {
+  inheritedThreadSessionOptions,
+  seedThreadSessionOptionSelections,
+} from "./thread-session-options.js";
 import {
   admitAfterPathClaimsSettle,
   assertEnvironmentPathAvailable,
@@ -104,26 +107,36 @@ interface ResolveForkPointArgs {
   sourceThread: Thread | null;
 }
 
+const CHILD_INHERITED_SESSION_OPTION_IDS = ["daybreak"] as const;
+
 interface ResolveSessionOptionDefaultModelArgs {
   cwd?: string;
   defaultModel: string | null;
   hostId: string | null;
+  inheritedSelections: SessionOptionSelections;
   providerId: string;
   requestedModel: string | null;
+  selections: SessionOptionSelections;
+}
+
+interface ResolvedSessionOptionDefaultModel {
+  defaultModel: string | null;
   selections: SessionOptionSelections;
 }
 
 async function resolveSessionOptionDefaultModel(
   deps: ThreadCreateDeps,
   args: ResolveSessionOptionDefaultModelArgs,
-): Promise<string | null> {
+): Promise<ResolvedSessionOptionDefaultModel> {
+  const selections = { ...args.inheritedSelections, ...args.selections };
+  const unchanged = { defaultModel: args.defaultModel, selections };
   const model = args.requestedModel ?? args.defaultModel;
   if (
     model === null ||
     args.hostId === null ||
-    Object.keys(args.selections).length === 0
+    Object.keys(selections).length === 0
   ) {
-    return args.defaultModel;
+    return unchanged;
   }
   const catalog = await resolveSystemProviderModels(deps, {
     ...(args.cwd !== undefined ? { cwd: args.cwd } : {}),
@@ -131,7 +144,7 @@ async function resolveSessionOptionDefaultModel(
     providerId: args.providerId,
   });
   if (catalog.modelLoadError !== null) {
-    return args.defaultModel;
+    return unchanged;
   }
   const chosen = [...catalog.models, ...catalog.selectedOnlyModels].find(
     (candidate) => candidate.model === model,
@@ -139,24 +152,29 @@ async function resolveSessionOptionDefaultModel(
   const conflict =
     chosen === undefined
       ? null
-      : modelSessionOptionConflict(chosen, args.selections);
+      : modelSessionOptionConflict(chosen, selections);
   const compatible = catalog.models.filter(
-    (candidate) =>
-      modelSessionOptionConflict(candidate, args.selections) === null,
+    (candidate) => modelSessionOptionConflict(candidate, selections) === null,
   );
   const replacement =
     compatible.find((candidate) => candidate.isDefault) ?? compatible[0];
   if (chosen === undefined || conflict === null || replacement === undefined) {
-    return args.defaultModel;
+    return unchanged;
   }
   if (args.requestedModel !== null) {
+    if (Object.hasOwn(args.inheritedSelections, conflict.optionId)) {
+      return resolveSessionOptionDefaultModel(deps, {
+        ...args,
+        inheritedSelections: {},
+      });
+    }
     throw new ApiError(
       400,
       "invalid_request",
       `${chosen.displayName || chosen.model} cannot run with the chosen options: ${describeSessionOptionConflict(conflict)}. ${replacement.displayName || replacement.model} can.`,
     );
   }
-  return replacement.model;
+  return { defaultModel: replacement.model, selections };
 }
 
 function resolveForkPoint(
@@ -488,6 +506,7 @@ async function createServerPlacedThread(
       systemNotice: null,
       executionDefaults,
       origin: request.origin,
+      background: false,
       originPluginId: request.originPluginId ?? null,
       senderUserId: thread.createdByUserId,
       startedOnBehalfOf: request.startedOnBehalfOf,
@@ -618,6 +637,7 @@ async function createPendingThreadAndAttemptFirstDispatch(
       systemNotice: null,
       startContext,
       executionDefaults: executionPlanArgs,
+      background: false,
       origin: args.request.origin,
       originPluginId: args.request.originPluginId ?? null,
       senderUserId: thread.createdByUserId,
@@ -912,14 +932,27 @@ export async function createThreadFromRequest(
     input: request.input,
     providerId: request.providerId,
   });
-  const defaultModel = await resolveSessionOptionDefaultModel(deps, {
+  const requestedSessionOptions = request.sessionOptions ?? {};
+  const resolvedSessionOptions = await resolveSessionOptionDefaultModel(deps, {
     ...(modelCatalogCwd !== undefined ? { cwd: modelCatalogCwd } : {}),
     defaultModel: catalogDefault?.model ?? inheritedDefaultModel,
     hostId: childHostId,
+    inheritedSelections:
+      parentThread !== null && parentThread.providerId === request.providerId
+        ? inheritedThreadSessionOptions(deps.db, {
+            parentThreadId: parentThread.id,
+            optionIds: CHILD_INHERITED_SESSION_OPTION_IDS,
+            requested: requestedSessionOptions,
+          })
+        : {},
     providerId: request.providerId,
     requestedModel,
-    selections: request.sessionOptions ?? {},
+    selections: requestedSessionOptions,
   });
+  const defaultModel = resolvedSessionOptions.defaultModel;
+  if (Object.keys(resolvedSessionOptions.selections).length > 0) {
+    request.sessionOptions = resolvedSessionOptions.selections;
+  }
 
   const { environmentId, environmentIntent } =
     await resolveThreadEnvironmentPlacement(deps, {

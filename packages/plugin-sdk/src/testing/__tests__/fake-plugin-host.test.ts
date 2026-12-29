@@ -2122,7 +2122,10 @@ describe("experimental_aiServices.register", () => {
     const [service] = harness.registrations.aiServiceRegistrations;
     expect(service?.displayName).toBe("Acme AI");
     await expect(
-      service?.complete?.("hi", { signal: new AbortController().signal }),
+      service?.complete?.("hi", {
+        signal: new AbortController().signal,
+        experimental_quality: "fast",
+      }),
     ).resolves.toBe("echo: hi");
     registration.dispose();
     expect(harness.registrations.aiServiceRegistrations).toEqual([]);

@@ -257,6 +257,7 @@ export function sendServerPlacedThreadMessage(
   const requestId = createClientTurnRequestId();
   const queued = appendAndQueueSendThreadMessageInTransaction({
     ...(args.retryOf !== undefined ? { retryOf: args.retryOf } : {}),
+    background: false,
     beforeAppendInTransaction: args.beforeAppendInTransaction,
     db: deps.db,
     environmentId: null,

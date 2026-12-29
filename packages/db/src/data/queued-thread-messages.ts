@@ -103,6 +103,7 @@ export interface CreateQueuedThreadMessageInput {
   payload: QueuedMessagePayload;
   /** Non-null only for one of core's own system notices. */
   systemNotice: QueuedMessageSystemNotice | null;
+  background: boolean;
   deliveryMode?: QueuedMessageDeliveryMode;
   coalesce?: { key: string; state: string } | null;
   executionInputSources?: QueuedThreadMessageRow["executionInputSources"];
@@ -944,6 +945,7 @@ export function createQueuedThreadMessageInTransaction(
       coalesceKey: input.coalesce?.key ?? null,
       coalesceState: input.coalesce?.state ?? null,
       groupWithNext: false,
+      background: input.background,
       claimedAt: null,
       claimToken: null,
       editHeldUntil: null,

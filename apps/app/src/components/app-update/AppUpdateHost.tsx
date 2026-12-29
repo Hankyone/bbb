@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { SystemAppUpdateResult } from "@bb/server-contract";
 import { appToast } from "@/components/ui/app-toast";
+import { getTrackedPrivateBuildInstall } from "@/components/private-build/private-build-install-session";
 import { useAcknowledgeAppUpdate } from "@/hooks/mutations/app-update-mutations";
 import { useAppUpdateStatus } from "@/hooks/queries/app-update-queries";
 import { defineSplit } from "@/lib/define-split";
@@ -89,7 +90,11 @@ export function AppUpdateHost({
       loadedRevision.current = revision;
       return;
     }
-    if (loadedRevision.current !== revision && !reloading.current) {
+    if (
+      loadedRevision.current !== revision &&
+      !reloading.current &&
+      getTrackedPrivateBuildInstall() === null
+    ) {
       reloading.current = true;
       onRevisionChanged();
     }

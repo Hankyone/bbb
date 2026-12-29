@@ -26,7 +26,7 @@ Returns: `{ id: string; displayName: string; pluginId: string; pluginName: strin
 }
 ```
 
-Returns: `{ id: string; pluginId: string; displayName: string; logoUrl: string | null; maintenance: { health: boolean; usage: boolean; installation: boolean; }; capabilities: { supportsThreadArchive: boolean; supportsThreadRename: boolean; supportsServiceTier: boolean; supportsNativeUserQuestion: boolean; su…`
+Returns: `{ id: string; pluginId: string; displayName: string; logoUrl: string | null; maintenance: { health: boolean; usage: boolean; installation: boolean; }; capabilities: { supportsThreadArchive: boolean; supportsThreadRename: boolean; supportsCommandBackground: boolean; supportsServiceTier: boolean; sup…`
 
 ## providers.models
 
@@ -35,16 +35,19 @@ Returns: `{ id: string; pluginId: string; displayName: string; logoUrl: string |
 ```ts
 {
   environmentId: string;
+  passive?: boolean;
   preferCached?: boolean;
   providerId?: string;
   selectedModel?: string;
 } | {
   hostId: string;
+  passive?: boolean;
   preferCached?: boolean;
   projectId?: string;
   providerId?: string;
   selectedModel?: string;
 } | {
+  passive?: boolean;
   preferCached?: boolean;
   projectId?: string;
   providerId?: string;
@@ -52,7 +55,7 @@ Returns: `{ id: string; pluginId: string; displayName: string; logoUrl: string |
 }
 ```
 
-Returns: `{ providers: { id: string; pluginId: string; displayName: string; logoUrl: string | null; maintenance: { health: boolean; usage: boolean; installation: boolean; }; capabilities: { supportsThreadArchive: boolean; supportsThreadRename: boolean; supportsServiceTier: boolean; supportsNativeUserQuestion…`
+Returns: `{ providers: { id: string; pluginId: string; displayName: string; logoUrl: string | null; maintenance: { health: boolean; usage: boolean; installation: boolean; }; capabilities: { supportsThreadArchive: boolean; supportsThreadRename: boolean; supportsCommandBackground: boolean; supportsServiceTier:…`
 
 ## providers.setEnabled
 

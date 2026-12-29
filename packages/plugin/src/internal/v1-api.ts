@@ -174,6 +174,7 @@ export const v1Api = {
   "bb.sdk.environments.delete": { to: "environments.delete" },
   "bb.sdk.environments.experimental_cleanup": { to: "environments.cleanup" },
   "bb.sdk.environments.experimental_create": { to: "environments.create" },
+  "bb.sdk.environments.experimental_push": { to: "environments.push" },
   "bb.sdk.environments.experimental_repos": { to: "environments.repos" },
   "bb.sdk.environments.get": { to: "environments.get" },
   "bb.sdk.environments.list": { to: "environments.list" },
@@ -233,6 +234,7 @@ export const v1Api = {
   "bb.sdk.experimental_promptHistory.list": { to: "promptHistory.list" },
   "bb.sdk.experimental_server.cancelMove": { to: "serverMove.cancelMove" },
   "bb.sdk.experimental_server.checkMove": { to: "serverMove.checkMove" },
+  "bb.sdk.experimental_server.directLinks": { to: "serverMove.directLinks" },
   "bb.sdk.experimental_server.export": { to: "serverMove.export" },
   "bb.sdk.experimental_server.moveStatus": { to: "serverMove.moveStatus" },
   "bb.sdk.experimental_server.retrySweepFailures": {
@@ -280,6 +282,9 @@ export const v1Api = {
   "bb.sdk.hosts.experimental_reconnect": { to: "hosts.reconnect" },
   "bb.sdk.hosts.experimental_resume": { to: "hosts.resume" },
   "bb.sdk.hosts.experimental_retryCleanup": { to: "hosts.retryCleanup" },
+  "bb.sdk.hosts.experimental_startFixThread": {
+    to: "sdk.hosts.experimental_startFixThread",
+  },
   "bb.sdk.hosts.experimental_startProviderCliInstall": {
     to: "hosts.providerCli.start",
   },
@@ -366,6 +371,7 @@ export const v1Api = {
   "bb.sdk.projects.fileContent": { to: "projects.fileContent" },
   "bb.sdk.projects.files": { to: "projects.files" },
   "bb.sdk.projects.get": { to: "projects.get" },
+  "bb.sdk.projects.hostRankings": { to: "sdk.projects.hostRankings" },
   "bb.sdk.projects.list": { to: "projects.list" },
   "bb.sdk.projects.machineEnvironment": {
     to: "projects.machineEnvironment.list",
@@ -437,6 +443,9 @@ export const v1Api = {
   "bb.sdk.system.experimental_installCliCommand": {
     to: "platform.cli.install",
   },
+  "bb.sdk.system.experimental_privateBuildUpdateDraft": {
+    to: "sdk.system.experimental_privateBuildUpdateDraft",
+  },
   "bb.sdk.system.experimental_recordTelemetryEvent": {
     to: "system.recordTelemetryEvent",
   },
@@ -448,9 +457,11 @@ export const v1Api = {
     to: "platform.updates.setAuto",
   },
   "bb.sdk.system.installCliSkills": { to: "platform.cli.installSkills" },
+  "bb.sdk.system.installPrivateBuild": { to: "sdk.system.installPrivateBuild" },
   "bb.sdk.system.machineEnvironment": { to: "machineEnvironment.list" },
   "bb.sdk.system.mobileAppDownloads": { to: "platform.mobile.downloads" },
   "bb.sdk.system.mobileAppReleases": { to: "platform.mobile.releases" },
+  "bb.sdk.system.privateBuild": { to: "sdk.system.privateBuild" },
   "bb.sdk.system.providerStates": { to: "providers.states" },
   "bb.sdk.system.quitStatus": { to: "platform.quitStatus" },
   "bb.sdk.system.reloadConfig": { to: "systemSettings.reload" },
@@ -482,6 +493,7 @@ export const v1Api = {
   "bb.sdk.terminals.rename": { to: "terminals.rename" },
   "bb.sdk.terminals.resize": { to: "terminals.resize" },
   "bb.sdk.terminals.restart": { to: "terminals.restart" },
+  "bb.sdk.terminals.usage": { to: "sdk.terminals.usage" },
   "bb.sdk.theme.catalog": { to: "theme.catalog" },
   "bb.sdk.theme.get": { to: "theme.get" },
   "bb.sdk.theme.resolve": { to: "theme.resolve" },
@@ -507,6 +519,9 @@ export const v1Api = {
   "bb.sdk.threads.editMessage": { to: "threads.messages.edit" },
   "bb.sdk.threads.events.list": { to: "threads.events.list" },
   "bb.sdk.threads.events.wait": { to: "threads.events.wait" },
+  "bb.sdk.threads.experimental_backgroundCommands": {
+    to: "sdk.threads.experimental_backgroundCommands",
+  },
   "bb.sdk.threads.experimental_backgroundTasks.list": {
     to: "threads.tasks.list",
   },
@@ -537,12 +552,19 @@ export const v1Api = {
   "bb.sdk.threads.experimental_listPluginMetadata": {
     to: "threads.metadata.list",
   },
+  "bb.sdk.threads.experimental_moveToProject": {
+    to: "sdk.threads.experimental_moveToProject",
+  },
   "bb.sdk.threads.experimental_regenerateTitle": {
     to: "threads.regenerateTitle",
+  },
+  "bb.sdk.threads.experimental_release": {
+    to: "sdk.threads.experimental_release",
   },
   "bb.sdk.threads.fork": { to: "threads.fork" },
   "bb.sdk.threads.get": { to: "threads.get" },
   "bb.sdk.threads.getPluginMetadata": { to: "threads.metadata.get" },
+  "bb.sdk.threads.inputAvailability": { to: "sdk.threads.inputAvailability" },
   "bb.sdk.threads.interactions.cancel": { to: "threads.interactions.cancel" },
   "bb.sdk.threads.interactions.get": { to: "threads.interactions.get" },
   "bb.sdk.threads.interactions.list": { to: "threads.interactions.list" },
@@ -577,6 +599,7 @@ export const v1Api = {
   "bb.sdk.threads.reorderPinned": { to: "threads.reorderPinned" },
   "bb.sdk.threads.resolveMentions": { to: "threads.resolveMentions" },
   "bb.sdk.threads.restoreEnvironment": { to: "threads.environments.restore" },
+  "bb.sdk.threads.retitle": { to: "sdk.threads.retitle" },
   "bb.sdk.threads.retry": { to: "threads.retry" },
   "bb.sdk.threads.search": { to: "threads.search" },
   "bb.sdk.threads.send": { to: "threads.send" },

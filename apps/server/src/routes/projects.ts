@@ -100,6 +100,7 @@ import {
   beginProjectDeletion,
   requestProjectDeletionAdvance,
 } from "../services/projects/project-deletion.js";
+import { buildProjectHostRankings } from "../services/projects/project-host-ranking.js";
 import { parsePathKindInclusion } from "./path-list-inclusion.js";
 import {
   DEFAULT_PATH_LIST_EXCLUDE_NAMES,
@@ -138,6 +139,8 @@ function toProjectResponseProjectFields(
     kind: project.kind,
     name: project.name,
     gitRemoteUrl: project.gitRemoteUrl,
+    priority: project.priority,
+    hidden: project.hidden,
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
   };
@@ -493,6 +496,10 @@ export function registerProjectRoutes(app: Hono, deps: AppDeps): void {
     context.json(buildSidebarBootstrapResponse(deps, query)),
   );
 
+  get(routes.hostRankings, (context) =>
+    context.json(buildProjectHostRankings(deps)),
+  );
+
   post(routes.create, async (context, payload) => {
     const { source } = payload;
     if (source.type === "local_path") {
@@ -576,17 +583,17 @@ export function registerProjectRoutes(app: Hono, deps: AppDeps): void {
   });
 
   patch(routes.update, async (context, payload) => {
-    requirePublicStandardProject(deps.db, context.req.param("id"));
-    const project = updateProject(
-      deps.db,
-      deps.hub,
-      context.req.param("id"),
-      payload,
-    );
+    const projectId = context.req.param("id");
+    if (payload.name === undefined && payload.priority === undefined) {
+      requirePublicProject(deps.db, projectId);
+    } else {
+      requirePublicStandardProject(deps.db, projectId);
+    }
+    const project = updateProject(deps.db, deps.hub, projectId, payload);
     if (!project) {
       throw new ApiError(404, "project_not_found", "Project not found");
     }
-    return context.json(buildProjectResponses(deps, project.id)[0]);
+    return context.json(buildProjectResponsesFromRows(deps, [project])[0]);
   });
 
   patch(routes.reorder, async (context, payload) => {

@@ -6,7 +6,7 @@ import {
 } from "@bb/mobile-bridge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetNativeShellForTests } from "@/lib/native-shell/native-shell";
-import { canSaveFileNatively, saveFile } from "./save-file";
+import { canSaveFileNatively, saveFile, saveShownFile } from "./save-file";
 
 const mocks = vi.hoisted(() => ({ error: vi.fn(), postMessage: vi.fn() }));
 vi.mock("@/components/ui/app-toast", () => ({
@@ -87,6 +87,39 @@ describe("saveFile", () => {
       expect(document.querySelector("a[download]")).toBeNull();
     },
   );
+
+  it("saves a file on screen from what the browser already holds", async () => {
+    const fetch = vi.fn(async () => new Response("shown"));
+    vi.stubGlobal("fetch", fetch);
+    const file = { url: "/api/v1/files/photo.png", fileName: "photo.png" };
+
+    await expect(saveShownFile(file)).resolves.toBe("started");
+    expect(fetch).toHaveBeenCalledWith(file.url, { cache: "no-cache" });
+
+    fetch.mockResolvedValueOnce(new Response(null, { status: 502 }));
+    await expect(saveShownFile(file)).resolves.toBe("started");
+    expect(anchorClicks).toEqual([
+      { href: "blob:http://localhost:3000/object", download: "photo.png" },
+      {
+        href: `${window.location.origin}${file.url}`,
+        download: "photo.png",
+      },
+    ]);
+  });
+
+  it("leaves downloads of a file on screen to the phone app", async () => {
+    installShell(true);
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    await saveShownFile({ url: "/api/v1/files/a.png", fileName: "a.png" });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(anchorClicks).toEqual([
+      {
+        href: `${window.location.origin}/api/v1/files/a.png`,
+        download: "a.png",
+      },
+    ]);
+  });
 
   it("keeps a blob URL alive until WebKit has time to consume it", async () => {
     installShell(true);

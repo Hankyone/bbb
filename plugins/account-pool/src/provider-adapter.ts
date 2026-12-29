@@ -45,6 +45,12 @@ const oauthErrorSchema = z.object({
 
 export class OAuthRefreshError extends Error {}
 
+const SIGN_IN_REJECTED_PATTERN = /^OAuth refresh failed with HTTP 40[01]\./u;
+
+export function isSignInRejected(error: string | null): boolean {
+  return error !== null && SIGN_IN_REJECTED_PATTERN.test(error);
+}
+
 export class TransientOAuthRefreshError extends OAuthRefreshError {
   constructor(
     message: string,

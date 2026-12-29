@@ -572,6 +572,103 @@ describe("internal event and tool-call routes", () => {
     });
   });
 
+  it("reports the thread's resulting execution phase only for batches that can change it", async () => {
+    await withTestHarness(async (harness) => {
+      const { session } = seedHostSession(harness.deps);
+      const { project } = seedProjectWithSource(harness.deps, {
+        hostId: session.hostId,
+      });
+      const environment = seedEnvironment(harness.deps, {
+        hostId: session.hostId,
+        projectId: project.id,
+      });
+      const thread = seedThread(harness.deps, {
+        projectId: project.id,
+        environmentId: environment.id,
+        status: "active",
+      });
+      const notifyThread = vi.spyOn(harness.deps.hub, "notifyThread");
+      const lastAppended = () => {
+        const [, , metadata, resolveExecution] =
+          notifyThread.mock.calls
+            .filter(
+              ([threadId, changes]) =>
+                threadId === thread.id && changes.includes("events-appended"),
+            )
+            .at(-1) ?? [];
+        return { metadata, resolveExecution };
+      };
+
+      await postEventBatch({
+        harness,
+        sessionId: session.id,
+        events: [
+          {
+            threadId: thread.id,
+            event: {
+              type: "turn/started",
+              threadId: thread.id,
+              providerThreadId: "provider-thread",
+              scope: turnScope("turn-1"),
+            },
+          },
+          {
+            threadId: thread.id,
+            event: {
+              type: "item/agentMessage/delta",
+              threadId: thread.id,
+              providerThreadId: "provider-thread",
+              scope: turnScope("turn-1"),
+              itemId: "assistant-1",
+              delta: "Hello",
+            },
+          },
+        ],
+      });
+      expect(lastAppended().resolveExecution?.()).toMatchObject({
+        phase: "responding",
+      });
+
+      await postEventBatch({
+        harness,
+        sessionId: session.id,
+        events: [
+          {
+            threadId: thread.id,
+            event: {
+              type: "system/error",
+              threadId: thread.id,
+              scope: threadScope(),
+              message: "unrelated",
+            },
+          },
+        ],
+      });
+      expect(lastAppended().metadata).toMatchObject({
+        eventTypes: ["system/error"],
+      });
+      expect(lastAppended().resolveExecution).toBeUndefined();
+
+      await postEventBatch({
+        harness,
+        sessionId: session.id,
+        events: [
+          {
+            threadId: thread.id,
+            event: {
+              type: "turn/completed",
+              threadId: thread.id,
+              providerThreadId: "provider-thread",
+              scope: turnScope("turn-1"),
+              status: "completed",
+            },
+          },
+        ],
+      });
+      expect(lastAppended().resolveExecution?.()).toBeNull();
+    });
+  });
+
   it("keeps active root turns queueable when a delegated child turn completes", async () => {
     await withTestHarness(async (harness) => {
       const { session } = seedHostSession(harness.deps);

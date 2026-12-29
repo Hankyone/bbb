@@ -1,24 +1,33 @@
 import { useSyncExternalStore } from "react";
-import { usePointerCoarse } from "@bb/shared-ui/hooks/use-pointer-coarse";
 import { isImeComposing } from "@bb/shared-ui/lib/ime-keyboard";
 
-let keyboardSeen = false;
+let historyRequested = false;
 const listeners = new Set<() => void>();
 
+function isEmptyEditorTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  const editor = target.closest('[contenteditable="true"]');
+  return editor !== null && editor.textContent.trim() === "";
+}
+
 function handleKeyDown(event: KeyboardEvent): void {
-  if (isImeComposing(event)) {
+  if (
+    event.key !== "ArrowUp" ||
+    isImeComposing(event) ||
+    !isEmptyEditorTarget(event.target)
+  ) {
     return;
   }
-  keyboardSeen = true;
+  historyRequested = true;
   window.removeEventListener("keydown", handleKeyDown, true);
   for (const listener of listeners) {
     listener();
   }
 }
 
-function subscribeKeyboardSeen(listener: () => void): () => void {
+function subscribeHistoryRequested(listener: () => void): () => void {
   listeners.add(listener);
-  if (!keyboardSeen && listeners.size === 1) {
+  if (!historyRequested && listeners.size === 1) {
     window.addEventListener("keydown", handleKeyDown, true);
   }
   return () => {
@@ -29,24 +38,16 @@ function subscribeKeyboardSeen(listener: () => void): () => void {
   };
 }
 
-function getKeyboardSeenSnapshot(): boolean {
-  return keyboardSeen;
+function getHistoryRequestedSnapshot(): boolean {
+  return historyRequested;
 }
 
-function getKeyboardSeenServerSnapshot(): boolean {
+function getHistoryRequestedServerSnapshot(): boolean {
   return false;
 }
 
-function useKeyboardSeen(): boolean {
-  return useSyncExternalStore(
-    subscribeKeyboardSeen,
-    getKeyboardSeenSnapshot,
-    getKeyboardSeenServerSnapshot,
-  );
-}
-
-export function resetKeyboardSeenForTests(): void {
-  keyboardSeen = false;
+export function resetPromptHistoryRequestedForTests(): void {
+  historyRequested = false;
   window.removeEventListener("keydown", handleKeyDown, true);
   if (listeners.size > 0) {
     window.addEventListener("keydown", handleKeyDown, true);
@@ -54,7 +55,9 @@ export function resetKeyboardSeenForTests(): void {
 }
 
 export function usePromptHistoryEnabled(): boolean {
-  const isPointerCoarse = usePointerCoarse();
-  const hasSeenKeyboard = useKeyboardSeen();
-  return !isPointerCoarse || hasSeenKeyboard;
+  return useSyncExternalStore(
+    subscribeHistoryRequested,
+    getHistoryRequestedSnapshot,
+    getHistoryRequestedServerSnapshot,
+  );
 }

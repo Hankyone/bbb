@@ -20,6 +20,7 @@
   },
   "exports": {
     "./contract": "./contract.ts",
+    "./push-target": "./push-target.ts",
     "./rpc-contract": "./rpc-contract.ts",
     "./status-state": "./status-state.ts",
     "./testing": "./testing.ts"

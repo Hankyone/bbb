@@ -2,6 +2,7 @@ import {
   prepareHostPtyCommand,
   hostToolchain,
   killProcessGroup,
+  readProcessTreeMemory,
   resolveUserShell,
   sanitizeInheritedChildProcessEnv,
 } from "@bb/process-utils";
@@ -68,6 +69,7 @@ export interface TerminalPtyProcess {
   onData(listener: (data: string) => void): TerminalPtyDisposable;
   onExit(listener: (event: TerminalPtyExit) => void): TerminalPtyDisposable;
   pause(): void;
+  readonly pid: number;
   resize(cols: number, rows: number): void;
   resume(): void;
   write(data: Buffer | string): void;
@@ -85,6 +87,12 @@ export interface SpawnTerminalPtyArgs {
 
 export interface TerminalPtyAdapter {
   spawn(args: SpawnTerminalPtyArgs): TerminalPtyProcess;
+}
+
+export interface TerminalResourceUsage {
+  memoryBytes: number;
+  processCount: number;
+  terminalId: string;
 }
 
 export type ResolveTerminalShell = () => Promise<string>;
@@ -241,12 +249,22 @@ function processIsRunning(pid: number): boolean {
   }
 }
 
-function disposeNodePty(pty: ReturnType<typeof spawnPty>): void {
+export function disposeNodePty(pty: ReturnType<typeof spawnPty>): void {
   const destroy = "destroy" in pty ? pty.destroy : undefined;
   if (typeof destroy !== "function") {
     throw new Error("node-pty terminal does not expose resource disposal");
   }
   Reflect.apply(destroy, pty, []);
+  if (process.platform === "win32") releaseWindowsPtyOutputWorker(pty);
+}
+
+function releaseWindowsPtyOutputWorker(pty: object): void {
+  const agent: unknown = Reflect.get(pty, "_agent");
+  if (typeof agent !== "object" || agent === null) return;
+  const worker: unknown = Reflect.get(agent, "_conoutSocketWorker");
+  if (typeof worker !== "object" || worker === null) return;
+  const dispose: unknown = Reflect.get(worker, "dispose");
+  if (typeof dispose === "function") Reflect.apply(dispose, worker, []);
 }
 
 export function nodePtyPlatformOptions(platform: NodeJS.Platform): {
@@ -292,6 +310,7 @@ const nodePtyAdapter: TerminalPtyAdapter = {
           }),
         ),
       pause: () => pty.pause(),
+      pid: pty.pid,
       resize: (cols, rows) => pty.resize(cols, rows),
       resume: () => pty.resume(),
       write: (data) => pty.write(data),
@@ -523,6 +542,25 @@ export class TerminalManager {
     for (const terminalId of [...this.exitedSessions.keys()]) {
       this.forgetExitedSession(terminalId);
     }
+  }
+
+  async readResourceUsage(
+    terminalIds: readonly string[],
+  ): Promise<TerminalResourceUsage[]> {
+    const pidsByTerminalId = new Map<string, number>();
+    for (const terminalId of terminalIds) {
+      const session = this.sessions.get(terminalId);
+      if (session !== undefined && !session.pty.hasExited()) {
+        pidsByTerminalId.set(terminalId, session.pty.pid);
+      }
+    }
+    const usageByPid = await readProcessTreeMemory([
+      ...pidsByTerminalId.values(),
+    ]);
+    return [...pidsByTerminalId].flatMap(([terminalId, pid]) => {
+      const usage = usageByPid.get(pid);
+      return usage === undefined ? [] : [{ terminalId, ...usage }];
+    });
   }
 
   releaseOutputStreams(): void {

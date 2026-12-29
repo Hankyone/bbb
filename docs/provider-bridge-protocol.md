@@ -55,8 +55,9 @@ answer `-32601`, unknown notifications are ignored, unknown capability fields
 pass through. Bridges version with their plugin, not with the daemon.
 
 Handshake capabilities are **session-behavior facts** (`sessionRestore`,
-`threadArchive`, `threadRename`, `threadGoalClear`, `fork`,
-`approvalEnforcedBy`, `grammarVersions`, `steerMode`, `skills`, `mcpServers`). They are
+`threadArchive`, `threadRename`, `threadGoalClear`, `threadCommandsBackground`,
+`fork`, `approvalEnforcedBy`, `grammarVersions`, `steerMode`, `skills`,
+`mcpServers`). They are
 reported by the code that implements them, so they cannot drift from
 behavior. The runtime never sends a capability-gated method to a bridge that
 did not advertise it. A handshake fact may only _narrow_ what the provider's
@@ -211,7 +212,11 @@ deltas and owns every timeline invariant:
   scope so later text mints a fresh item; provider-named items keep their
   own lifecycle and may settle through `item.close` with the full terminal
   shape like any item. `session.ended` settles a streamed item with the
-  text it received.
+  text it received. An agent message may carry `phase: commentary | final`
+  (on `item.textClose` or the `agentMessage` shape) when the provider says
+  whether the text was a progress note before more work or a reply that
+  ended the model's response; the timeline always shows `final` replies.
+  Omit it when the provider does not say.
 - **One usage dialect.** `usage { total, last, modelContextWindow }` is
   forwarded verbatim as `thread/tokenUsage/updated`: a provider with exact
   cumulative totals (codex) sends both as reported, and a provider that
@@ -579,6 +584,14 @@ it:
    best-effort `thread/stop { release }` for a session construction that
    timed out on its side, and sweeps a bridge's process group when the bridge
    dies unexpectedly.
+7. `thread/commands/background {threadId, providerThreadId}` (gated by
+   `threadCommandsBackground`) moves the session's blocking shell commands to
+   the background so the turn continues and the model reads queued steers.
+   It answers `{ backgrounded: number }` (0 when nothing was running) and
+   must not end the turn. The command's item closes the way the provider
+   reports it and its continuing work arrives as a `backgroundTask` item.
+   A bridge may also background on its own when a `turn/steer` arrives;
+   Claude Code does.
 
 ## Item lifecycle
 

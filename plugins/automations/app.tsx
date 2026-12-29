@@ -7,6 +7,7 @@ import {
 import type { NavPanelProps } from "@get-bb/plugin/ui";
 import { composerCustomization as automationMenu } from "./composer";
 import { PANEL_PATH, parseSubPath, useAutomation } from "./automation-route.js";
+import { useAutomationsBadge } from "./badge.js";
 import { Automations } from "./src/contract.js";
 
 const loadPanel = () => import("./panel.js");
@@ -45,6 +46,7 @@ export default definePlugin({
       path: PANEL_PATH,
       component: AutomationsPanel,
       usePageTitle: useAutomationsPageTitle,
+      useBadge: useAutomationsBadge,
     });
     ctx.threadsView.infoSection.add({
       id: "automations",

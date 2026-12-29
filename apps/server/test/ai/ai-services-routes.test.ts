@@ -175,6 +175,7 @@ describe("AI services routes", () => {
       }
       expect((await harness.deps.aiServices.list()).selections).toEqual({
         "thread-title": { mode: "automatic" },
+        "thread-retitle": { mode: "automatic" },
         "commit-message": { mode: "automatic" },
         voice: { mode: "automatic" },
       });

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { resourceUsage, threadCpuUsage } from "node:process";
 import { drizzle } from "drizzle-orm/better-sqlite3";
+import { registerEventDataSqlFunctions } from "./data/event-data.js";
 import { registerHostPathSqlFunctions } from "./data/host-path-sql.js";
 import {
   createWalSampler,
@@ -136,9 +137,10 @@ interface TimedStatementOperationArgs<TValue> {
 }
 
 const DEFAULT_SLOW_DB_QUERY_LOG_THRESHOLD_MS = 100;
-export const SQLITE_CACHE_SIZE_KIB = 262_144;
+export const SQLITE_CACHE_SIZE_KIB = 65_536;
 export const SQLITE_MMAP_SIZE_BYTES = 1_073_741_824;
 export const SQLITE_BUSY_TIMEOUT_MS = 5_000;
+export const SQLITE_JOURNAL_SIZE_LIMIT_BYTES = 67_108_864;
 const MAX_LOGGED_SQL_LENGTH = 1_000;
 const MAX_WORK_LABEL_SQL_LENGTH = 120;
 const SYNCHRONOUS_WORK_STATEMENT_FLOOR_MS = 1;
@@ -430,7 +432,9 @@ export function createConnection(
   sqlite.pragma(`cache_size = -${SQLITE_CACHE_SIZE_KIB}`);
   sqlite.pragma(`mmap_size = ${SQLITE_MMAP_SIZE_BYTES}`);
   sqlite.pragma(`busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}`);
+  sqlite.pragma(`journal_size_limit = ${SQLITE_JOURNAL_SIZE_LIMIT_BYTES}`);
   registerHostPathSqlFunctions(sqlite);
+  registerEventDataSqlFunctions(sqlite);
   instrumentSqliteClient(sqlite, options);
 
   const db = drizzle({ client: sqlite, schema });

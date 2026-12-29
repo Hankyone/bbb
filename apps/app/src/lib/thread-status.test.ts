@@ -78,7 +78,6 @@ const CASES: StatusCase[] = [
     [
       ["workflows", "workflow"],
       ["backgroundAgents", "background-agent"],
-      ["backgroundCommands", "background-command"],
       ["planMode", "plan-mode"],
     ] as const
   ).map(([activity, indicator]): StatusCase => ({
@@ -87,6 +86,19 @@ const CASES: StatusCase[] = [
     indicator,
     isWorking: true,
   })),
+  {
+    name: "a leftover background command on an idle thread",
+    thread: { backgroundCommands: 1 },
+    indicator: "none",
+    isWorking: false,
+  },
+  {
+    name: "an idle draft with a leftover background command",
+    thread: { backgroundCommands: 1 },
+    draft: true,
+    indicator: "draft",
+    isWorking: false,
+  },
   {
     name: "an unread idle root",
     thread: UNREAD_SUCCESS,
@@ -147,19 +159,14 @@ const CASES: StatusCase[] = [
       indicator: "runtime",
     }),
   ),
-  ...(
-    [
-      "workflows",
-      "backgroundAgents",
-      "backgroundCommands",
-      "planMode",
-    ] as const
-  ).map((activity): StatusCase => ({
-    name: `a working draft with ${activity}`,
-    thread: { [activity]: 1 },
-    draft: true,
-    indicator: "working-draft",
-  })),
+  ...(["workflows", "backgroundAgents", "planMode"] as const).map(
+    (activity): StatusCase => ({
+      name: `a working draft with ${activity}`,
+      thread: { [activity]: 1 },
+      draft: true,
+      indicator: "working-draft",
+    }),
+  ),
   {
     name: "a queued send over a draft",
     thread: { queued: "waiting" },
@@ -333,7 +340,6 @@ const CASES: StatusCase[] = [
     [
       ["workflows", "workflow"],
       ["backgroundAgents", "background-agent"],
-      ["backgroundCommands", "background-command"],
       ["planMode", "plan-mode"],
     ] as const
   ).map(([activity, indicator]): StatusCase => ({
@@ -343,6 +349,13 @@ const CASES: StatusCase[] = [
     indicator,
     isWorking: true,
   })),
+  {
+    name: "a collapsed parent ignores a descendant's leftover background command",
+    thread: {},
+    hidden: [{ parented: true, backgroundCommands: 1 }],
+    indicator: "none",
+    isWorking: false,
+  },
   {
     name: "a collapsed parent with unread descendants",
     thread: {},

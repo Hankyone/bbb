@@ -43,6 +43,11 @@ const acceptedMessage = {
   kind: "message" as const,
   status: "accepted" as const,
 };
+const rejectedMessage = {
+  isGrouped: false,
+  kind: "message" as const,
+  status: "rejected" as const,
+};
 const RAW_THREAD_ID = "thr_dcwivn5n8w";
 const rawThreadIdTarget = makeThreadListEntry({
   id: RAW_THREAD_ID,
@@ -795,6 +800,29 @@ export function Overview() {
             turnRequest={acceptedMessage}
           />
         </TimelineStage>
+      </StoryRow>
+      <StoryRow
+        label="not delivered"
+        hint="the agent never received the message; the failed-turn strip above the composer resends it"
+      >
+        <div className="flex w-full max-w-[760px] flex-col gap-3">
+          <ConversationMessageContent
+            role="user"
+            initiator="user"
+            senderThreadId={null}
+            senderThreadTitle={null}
+            senderIsPluginSideChat={false}
+            systemMessageKind="unlabeled"
+            systemMessageSubject={null}
+            text="How much memory"
+            timestamp={0}
+            attachments={null}
+            mentions={[]}
+            projectId="proj_demo"
+            turnRequest={rejectedMessage}
+            undelivered
+          />
+        </div>
       </StoryRow>
       <StoryRow
         label="generated steers"

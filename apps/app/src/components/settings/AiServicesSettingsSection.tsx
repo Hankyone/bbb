@@ -40,6 +40,13 @@ const AI_TASK_ROWS: readonly AiTaskRow[] = [
     testTask: "thread-title",
   },
   {
+    task: "thread-retitle",
+    label: "Thread retitles",
+    hint: "Renames a thread from its latest messages when you ask.",
+    offDescription: "Retitle is unavailable.",
+    testTask: "thread-retitle",
+  },
+  {
     task: "commit-message",
     label: "Commit messages",
     hint: "Written when you use the Commit action.",

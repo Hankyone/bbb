@@ -1,6 +1,6 @@
 # Personal folder
 
-Creates a per-thread directory for projectless work on an enrolled machine. Projectless sub-threads share their parent environment. Core retires the owned directory after the last thread is archived.
+Creates a per-thread directory for projectless work on an enrolled machine. Projectless sub-threads share their parent environment. Core retires the owned directory after the last thread is archived. Retiring moves a folder that has files into `archived-workspaces` in the plugin's data directory instead of deleting it, and restoring the thread's workspace moves it back to its old path. Archived folders are deleted after 30 days; a restore after that starts with an empty folder.
 
 Bundled and installed automatically. Select it through the environment picker or `bb thread spawn --environment-provider personal-workspace`. Use `bb environment providers --json` for its inputs and availability.
 

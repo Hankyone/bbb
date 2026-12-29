@@ -32,6 +32,7 @@ function appVersion(
     async getSystemVersion() {
       return {
         currentVersion: "1.0.0",
+        releaseTag: null,
         isDevelopment: false,
         latestVersion: "1.1.0",
         currentCommit: null,

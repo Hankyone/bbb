@@ -13,6 +13,7 @@ import {
   type CommandDispatchOptions,
   type CommandOf,
 } from "../command-dispatch-support.js";
+import type { DesktopBrowserBroker } from "../desktop-browser-broker.js";
 import { isFsErrorWithCode } from "../fs-errors.js";
 import { userExecutableProcessOptions } from "../user-executable-env.js";
 import {
@@ -288,6 +289,7 @@ export async function readHostFile(
 
 export async function readHostFileChunk(
   command: CommandOf<"host.read_file_chunk">,
+  signal: AbortSignal,
 ): Promise<HostDaemonOnlineRpcResult<"host.read_file_chunk">> {
   assertAbsoluteHostDiskPathCommand(command);
   return readFileChunkForTransport({
@@ -299,7 +301,43 @@ export async function readHostFileChunk(
     length: command.length,
     revision: command.revision,
     knownRevisions: command.knownRevisions,
+    signal,
   });
+}
+
+export async function grantLocalFile(
+  command: CommandOf<"host.grant_local_file">,
+  desktopApp: Pick<DesktopBrowserBroker, "grantLocalFile">,
+  signal: AbortSignal,
+): Promise<HostDaemonOnlineRpcResult<"host.grant_local_file">> {
+  const {
+    content: _content,
+    offset: _offset,
+    ...file
+  } = await readHostFileChunk(
+    {
+      type: "host.read_file_chunk",
+      path: command.path,
+      rootPath: command.rootPath,
+      offset: 0,
+      length: 0,
+      revision: null,
+      knownRevisions: [],
+    },
+    signal,
+  );
+  return {
+    ...file,
+    ticket: command.knownRevisions.includes(file.revision)
+      ? null
+      : desktopApp.grantLocalFile({
+          keyHash: command.keyHash,
+          path: command.path,
+          revision: file.revision,
+          rootPath: command.rootPath,
+          sizeBytes: file.sizeBytes,
+        }),
+  };
 }
 
 async function pathExists(path: string): Promise<boolean> {

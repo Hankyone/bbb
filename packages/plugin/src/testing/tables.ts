@@ -30,6 +30,11 @@ export function testDatabase(
 ): TestDatabase {
   const sqlite = new Database(":memory:");
   sqlite.pragma("foreign_keys = ON");
+  sqlite.function(
+    "bb_unpack_event_data",
+    (payload: unknown, _dictionary: unknown) =>
+      Buffer.isBuffer(payload) ? payload.toString("utf8") : null,
+  );
   const db = drizzle({ client: sqlite });
   sqlite.exec(`
     CREATE TABLE projects (id TEXT PRIMARY KEY);
@@ -39,6 +44,22 @@ export function testDatabase(
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
       environment_id TEXT REFERENCES environments(id) ON DELETE SET NULL,
       deleted_at INTEGER
+    );
+    CREATE TABLE events (
+      id TEXT PRIMARY KEY,
+      thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+      sequence INTEGER NOT NULL,
+      type TEXT NOT NULL,
+      data TEXT NOT NULL
+    );
+    CREATE TABLE event_payloads (
+      event_id TEXT PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+      dictionary_id INTEGER,
+      payload BLOB NOT NULL
+    );
+    CREATE TABLE event_payload_dictionaries (
+      id INTEGER PRIMARY KEY,
+      content BLOB NOT NULL
     );
   `);
   return {

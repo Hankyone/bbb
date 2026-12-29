@@ -66,6 +66,7 @@ function systemVersion(
     source: "npm",
     updateAvailable: false,
     isDevelopment: false,
+    releaseTag: null,
     upgradeCommand: "npx bb-app@latest",
     ...overrides,
   };

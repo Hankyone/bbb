@@ -14,9 +14,11 @@ import {
   type ThreadChangeKind,
   type ThreadChangeMetadata,
   type ThreadEventType,
+  type ThreadExecutionState,
   type ThreadTimelineSubscriptionTarget,
 } from "@bb/domain";
 import type { DbNotifier } from "@bb/db";
+import { THREAD_EXECUTION_EVENT_TYPES } from "@bb/thread-view";
 import type {
   HostPlatform,
   HostDaemonOnlineRpcRequestMessage,
@@ -86,9 +88,12 @@ export interface ThreadTimelineSubscriber {
   socket: HubSocket;
 }
 
+type ThreadExecutionResolver = () => ThreadExecutionState | null | undefined;
+
 interface PendingThreadListEventsAppended {
   timelineSequence: number | undefined;
   eventTypes: Set<ThreadEventType>;
+  resolveExecution: ThreadExecutionResolver;
   merged: boolean;
   timeout: ReturnType<typeof setTimeout>;
 }
@@ -277,7 +282,20 @@ export class HostOnlineRpcConnectionLostError extends HostOnlineRpcUnavailableEr
   }
 }
 
+function withExecution(
+  message: ThreadChangedMessage,
+  resolveExecution: ThreadExecutionResolver | undefined,
+): ThreadChangedMessage {
+  const execution = resolveExecution?.();
+  return execution === undefined
+    ? message
+    : { ...message, metadata: { ...message.metadata, execution } };
+}
+
 export class NotificationHub implements DbNotifier {
+  private readonly threadInputFocusListeners = new Set<
+    (threadId: string) => void
+  >();
   private readonly clientKeysBySocket = new Map<
     HubSocket,
     Map<string, RealtimeSubscriptionTarget>
@@ -432,6 +450,30 @@ export class NotificationHub implements DbNotifier {
     this.hiddenClients.delete(socket);
     this.timelineTagsBySocket.delete(socket);
     this.watchedTargets.update([], stoppedKeys);
+    for (const key of keys.keys()) {
+      if (key.startsWith("thread-input:")) {
+        this.notifyThreadInputFocus(key.slice("thread-input:".length));
+      }
+    }
+  }
+
+  hasThreadInputFocus(threadId: string): boolean {
+    return (
+      (this.clientSocketsByKey.get(
+        subscriptionKey({ kind: "thread-input", threadId }),
+      )?.size ?? 0) > 0
+    );
+  }
+
+  onThreadInputFocusChanged(listener: (threadId: string) => void): () => void {
+    this.threadInputFocusListeners.add(listener);
+    return () => {
+      this.threadInputFocusListeners.delete(listener);
+    };
+  }
+
+  private notifyThreadInputFocus(threadId: string): void {
+    for (const listener of this.threadInputFocusListeners) listener(threadId);
   }
 
   onWatchedTargets<Kind extends WatchedTargetKind>(
@@ -675,6 +717,8 @@ export class NotificationHub implements DbNotifier {
     const sockets = this.clientSocketsByKey.get(key) ?? new Set<HubSocket>();
     sockets.add(socket);
     this.clientSocketsByKey.set(key, sockets);
+    if (target.kind === "thread-input")
+      this.notifyThreadInputFocus(target.threadId);
     if (this.hiddenClients.has(socket)) {
       return;
     }
@@ -702,6 +746,8 @@ export class NotificationHub implements DbNotifier {
     if (!this.isWatched(key)) {
       this.watchedTargets.update([], [key]);
     }
+    if (target.kind === "thread-input")
+      this.notifyThreadInputFocus(target.threadId);
   }
 
   onThreadTimelineTag(listener: ThreadTimelineTagListener): () => void {
@@ -1113,6 +1159,7 @@ export class NotificationHub implements DbNotifier {
     threadId: string,
     changes: ThreadChangeKind[],
     metadata?: ThreadChangeMetadata,
+    resolveExecution?: ThreadExecutionResolver,
   ): void {
     if (changes.includes("events-appended")) emitPluginThreadEvents(threadId);
     if (changes.includes("read-state-changed")) emitPluginThreadRead(threadId);
@@ -1126,9 +1173,13 @@ export class NotificationHub implements DbNotifier {
     if (isThreadDetailOnlyChange(message)) {
       this.notifyThreadDetailSubscribers(threadId, message);
     } else if (isThreadListRelevantChange(message)) {
-      this.notifyClients(message);
+      this.notifyClients(withExecution(message, resolveExecution));
     } else {
-      this.notifyThreadEventsAppendedCoalesced(threadId, message);
+      this.notifyThreadEventsAppendedCoalesced(
+        threadId,
+        message,
+        resolveExecution ?? (() => metadata?.execution),
+      );
     }
 
     const threadEventWaiters = this.threadEventWaiters.get(threadId);
@@ -1324,6 +1375,12 @@ export class NotificationHub implements DbNotifier {
     this.daemonRegistrationWaiters.delete(hostId);
   }
 
+  private hasThreadDetailSubscribers(threadId: string): boolean {
+    return this.clientSocketsByKey.has(
+      subscriptionKey({ kind: "thread-detail", threadId }),
+    );
+  }
+
   private notifyThreadDetailSubscribers(
     threadId: string,
     message: ThreadChangedMessage,
@@ -1345,14 +1402,23 @@ export class NotificationHub implements DbNotifier {
   private notifyThreadEventsAppendedCoalesced(
     threadId: string,
     message: ThreadChangedMessage,
+    resolveExecution: ThreadExecutionResolver,
   ): void {
-    const payload = this.notifyThreadDetailSubscribers(threadId, message);
-    if (payload === null) {
-      return;
+    const pending = this.pendingThreadListEventsAppendedByThread.get(threadId);
+    let payload: string | null = null;
+    if (pending && !this.hasThreadDetailSubscribers(threadId)) {
+      this.notifyChangedMessageListeners(message);
+    } else {
+      payload = this.notifyThreadDetailSubscribers(
+        threadId,
+        withExecution(message, resolveExecution),
+      );
+      if (payload === null) {
+        return;
+      }
     }
 
     const eventTypes = message.metadata?.eventTypes ?? [];
-    const pending = this.pendingThreadListEventsAppendedByThread.get(threadId);
     if (pending) {
       for (const eventType of eventTypes) {
         pending.eventTypes.add(eventType);
@@ -1363,11 +1429,14 @@ export class NotificationHub implements DbNotifier {
           message.metadata.timelineSequence,
         );
       }
+      if (eventTypes.some((type) => THREAD_EXECUTION_EVENT_TYPES.has(type))) {
+        pending.resolveExecution = resolveExecution;
+      }
       pending.merged = true;
       return;
     }
 
-    this.notifyThreadListOnlySockets(threadId, payload);
+    if (payload !== null) this.notifyThreadListOnlySockets(threadId, payload);
     const timeout = setTimeout(() => {
       this.flushPendingThreadListEventsAppended(threadId);
     }, THREAD_LIST_EVENTS_APPENDED_COALESCE_MS);
@@ -1375,6 +1444,7 @@ export class NotificationHub implements DbNotifier {
     this.pendingThreadListEventsAppendedByThread.set(threadId, {
       eventTypes: new Set(eventTypes),
       timelineSequence: message.metadata?.timelineSequence,
+      resolveExecution,
       merged: false,
       timeout,
     });
@@ -1386,14 +1456,20 @@ export class NotificationHub implements DbNotifier {
       return;
     }
     this.pendingThreadListEventsAppendedByThread.delete(threadId);
-    if (!pending.merged) {
+    if (
+      !pending.merged ||
+      !this.clientSocketsByKey.has(subscriptionKey({ kind: "thread-list" }))
+    ) {
       return;
     }
+    const execution = pending.resolveExecution();
     const message: ThreadChangedMessage = {
       type: "changed",
       entity: "thread",
       id: threadId,
-      ...(pending.eventTypes.size > 0 || pending.timelineSequence !== undefined
+      ...(pending.eventTypes.size > 0 ||
+      pending.timelineSequence !== undefined ||
+      execution !== undefined
         ? {
             metadata: {
               ...(pending.eventTypes.size > 0
@@ -1402,6 +1478,7 @@ export class NotificationHub implements DbNotifier {
               ...(pending.timelineSequence !== undefined
                 ? { timelineSequence: pending.timelineSequence }
                 : {}),
+              ...(execution !== undefined ? { execution } : {}),
             },
           }
         : {}),

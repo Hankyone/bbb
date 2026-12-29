@@ -79,12 +79,34 @@ export function toSdkEffort(
   }
 }
 
+const TYPED_ONLY_BUNDLED_SKILLS = [
+  "claude-api",
+  "claude-approvals",
+  "code-review",
+  "dataviz",
+  "fewer-permission-prompts",
+  "init",
+  "keybindings-help",
+  "loop",
+  "plugin-authoring",
+  "run",
+  "security-review",
+  "simplify",
+  "update-config",
+] as const;
+
+export const BB_SKILL_OVERRIDES: NonNullable<Settings["skillOverrides"]> =
+  Object.fromEntries(
+    TYPED_ONLY_BUNDLED_SKILLS.map((name) => [name, "user-invocable-only"]),
+  );
+
 function buildFlagSettings(params: BuildSessionOptionsArgs): Settings {
   return {
     autoMemoryEnabled: params.memoryEnabled ?? true,
     enableWorkflows: params.workflowsEnabled,
     ultracode: params.reasoningLevel === "ultracode",
     fastMode: params.serviceTier === "fast",
+    skillOverrides: BB_SKILL_OVERRIDES,
   };
 }
 

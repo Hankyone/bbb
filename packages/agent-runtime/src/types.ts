@@ -277,6 +277,7 @@ export interface WaitForActiveTurnArgs {
 }
 
 export interface ReapIdleProviderSessionsArgs {
+  threadIds?: readonly string[];
   idleForMs: number;
   nowMs: number;
   runThreadExclusive?: (
@@ -310,6 +311,10 @@ export interface RenameThreadArgs {
 }
 
 interface ClearThreadGoalArgs {
+  threadId: string;
+}
+
+interface BackgroundThreadCommandsArgs {
   threadId: string;
 }
 
@@ -383,6 +388,9 @@ export interface AgentRuntime {
 
   clearThreadGoal(args: ClearThreadGoalArgs): Promise<{ cleared: boolean }>;
 
+  backgroundThreadCommands(
+    args: BackgroundThreadCommandsArgs,
+  ): Promise<{ backgrounded: number }>;
   stopBackgroundTask(
     args: StopBackgroundTaskArgs,
   ): Promise<{ stopped: boolean }>;

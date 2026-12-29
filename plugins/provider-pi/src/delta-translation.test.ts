@@ -1897,8 +1897,9 @@ describe("pi delta translation equivalence", () => {
     ]);
   });
 
-  it("ignores auto retry notifications for now", () => {
+  it("preserves automatic retry timing and attempts", () => {
     const harness = createHarness();
+    harness.translate(loadFixture("agent-start.json"));
 
     const events = harness.translate({
       jsonrpc: "2.0",
@@ -1914,7 +1915,13 @@ describe("pi delta translation equivalence", () => {
       },
     });
 
-    expect(events).toEqual([]);
+    expect(events).toEqual([
+      expect.objectContaining({
+        type: "provider/error",
+        willRetry: true,
+        retry: { attempt: 1, maxAttempts: 2, delayMs: 2000 },
+      }),
+    ]);
   });
 
   it.each([

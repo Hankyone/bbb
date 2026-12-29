@@ -105,6 +105,7 @@ export default definePlugin({
         supportsManualCompaction: true,
         supportsThreadArchive: false,
         supportsThreadRename: false,
+        supportsCommandBackground: true,
         permissionModes: ["accept-edits", "auto", "full"],
         reasoningLevels: ["low", "medium", "high", "xhigh", "ultracode", "max"],
       },

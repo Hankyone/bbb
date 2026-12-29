@@ -1,4 +1,4 @@
-import type { ThreadEvent } from "@bb/domain";
+import type { ThreadEvent, TurnReply, TurnRequestOrigin } from "@bb/domain";
 import type {
   EventProjectionMessage,
   EventProjection,
@@ -6,7 +6,7 @@ import type {
   EventProjectionTurn,
   EventProjectionTurnStatus,
 } from "./event-projection-types.js";
-import { requireThreadEventScopeTurnId } from "@bb/domain";
+import { isSilentTurn, requireThreadEventScopeTurnId } from "@bb/domain";
 import { assertNever } from "./assert-never.js";
 import type { EventMeta } from "./event-decode.js";
 import {
@@ -24,8 +24,10 @@ type TurnCompletedEvent = Extract<ThreadEvent, { type: "turn/completed" }>;
 type TurnStartedEvent = Extract<ThreadEvent, { type: "turn/started" }>;
 
 export interface ProjectionTurnDraft {
+  acceptedRequests: TurnRequestOrigin[];
   completionSequence: number | null;
   messages: EventProjectionMessage[];
+  replies: TurnReply[];
   startedSequence: number;
   turn: EventProjectionTurn;
 }
@@ -99,8 +101,10 @@ export function createProjectionTurn(
     scope: event.scope,
   });
   return {
+    acceptedRequests: [],
     completionSequence: null,
     messages: [],
+    replies: [],
     startedSequence: meta.seq,
     turn: {
       turnId,
@@ -112,6 +116,7 @@ export function createProjectionTurn(
       completedAt: null,
       status: "pending",
       summaryCount: 0,
+      background: false,
     },
   };
 }
@@ -315,6 +320,15 @@ function createEventProjectionEntry(
       turnDraft.messages,
       terminalMessage,
     ),
+    background:
+      (turnDraft.acceptedRequests.length > 0 &&
+        turnDraft.acceptedRequests.every(
+          (request) => request.background === true,
+        )) ||
+      isSilentTurn({
+        messages: turnDraft.replies,
+        requests: turnDraft.acceptedRequests,
+      }),
     messages: turnDraft.messages,
   };
   if (terminalMessage) {
@@ -332,11 +346,13 @@ export function groupEventProjectionTurns(
 ): EventProjection {
   const turnsById = new Map<string, ProjectionTurnDraft>();
   const clientRequestMetaById = new Map<string, EventMeta>();
+  const clientRequestById = new Map<string, TurnRequestOrigin>();
   const entryDrafts: ProjectionEntryDraft[] = [];
 
   for (const { event, meta } of args.events) {
     if (event.type === "client/turn/requested") {
       clientRequestMetaById.set(event.requestId, meta);
+      clientRequestById.set(event.requestId, event);
     }
   }
 
@@ -385,6 +401,10 @@ export function groupEventProjectionTurns(
           `Timeline projection found turn/input/accepted without turn/started for ${turnId}`,
         );
       }
+      const clientRequest = clientRequestById.get(event.clientRequestId);
+      if (clientRequest !== undefined) {
+        existing.acceptedRequests.push(clientRequest);
+      }
       const clientRequestMeta = clientRequestMetaById.get(
         event.clientRequestId,
       );
@@ -396,6 +416,16 @@ export function groupEventProjectionTurns(
           createdAt: clientRequestMeta.createdAt,
         });
       }
+      continue;
+    }
+
+    if (
+      event.type === "item/completed" &&
+      event.item.type === "agentMessage" &&
+      event.item.parentToolCallId === undefined &&
+      event.scope.kind === "turn"
+    ) {
+      turnsById.get(event.scope.turnId)?.replies.push(event.item);
     }
   }
 

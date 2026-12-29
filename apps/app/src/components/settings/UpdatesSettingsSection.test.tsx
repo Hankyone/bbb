@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Host } from "@bb/domain";
@@ -79,6 +79,15 @@ vi.mock("@/lib/sdk", async () => {
         experimental_cancelScheduledAppUpdate: vi.fn(),
         experimental_setAppUpdateAuto: vi.fn(),
         version: vi.fn(),
+        privateBuild: vi.fn(async () => ({
+          state: "none",
+          version: null,
+          builtAt: null,
+          commit: null,
+          baseCommit: null,
+          changelog: [],
+          updateProjectId: null,
+        })),
         config: vi.fn(async () =>
           makeSystemConfig({ primaryHostId: "host_primary" }),
         ),
@@ -124,6 +133,7 @@ vi.mock("@/lib/url-open-routing", () => ({
 }));
 
 const retryHostUpdateMutateMock = vi.hoisted(() => vi.fn());
+const startFixThreadMutateMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/hooks/mutations/host-mutations", () => ({
   useRetryHostUpdate: () => ({
@@ -131,7 +141,15 @@ vi.mock("@/hooks/mutations/host-mutations", () => ({
     mutate: retryHostUpdateMutateMock,
     variables: undefined,
   }),
+  useStartHostFixThread: () => ({
+    isPending: false,
+    mutate: startFixThreadMutateMock,
+  }),
 }));
+
+function LocationProbe() {
+  return <span data-testid="location">{useLocation().pathname}</span>;
+}
 
 const startInstallMock = vi.fn();
 
@@ -293,6 +311,7 @@ function makeInventory(overrides: Partial<UpdateInventory>): UpdateInventory {
       source: "npm",
       updateAvailable: false,
       isDevelopment: false,
+      releaseTag: null,
       upgradeCommand: "npx bb-app@latest",
     },
     desktopInfo: null,
@@ -324,6 +343,7 @@ function renderSection(): void {
           }
         >
           <UpdatesSettingsSection />
+          <LocationProbe />
         </QueryClientProvider>
       </TooltipProvider>
     </MemoryRouter>,
@@ -374,6 +394,7 @@ function useWebApp(): void {
     installKind: "npm",
     source: "npm",
     updateAvailable: true,
+    releaseTag: null,
     upgradeCommand: "npx bb-app@latest",
   });
 }
@@ -466,6 +487,7 @@ describe("UpdatesSettingsSection", () => {
           source: "npm",
           updateAvailable: true,
           isDevelopment: false,
+          releaseTag: null,
           upgradeCommand: "npx bb-app@latest",
         },
       });
@@ -503,6 +525,7 @@ describe("UpdatesSettingsSection", () => {
             source: "npm",
             updateAvailable: false,
             isDevelopment: false,
+            releaseTag: null,
             upgradeCommand: "npx bb-app@nightly",
           },
         }),
@@ -610,6 +633,7 @@ The published lede.
               source: "npm",
               updateAvailable: false,
               isDevelopment: false,
+              releaseTag: null,
               upgradeCommand: "npx bb-app@latest",
             },
           }),
@@ -837,6 +861,119 @@ The published lede.
     expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
     expect(screen.queryByText(/can't connect/i)).toBeNull();
     expect(screen.queryByText("Offline")).toBeNull();
+  });
+
+  it("shows why a daemon update failed and starts an agent to fix it", () => {
+    useDesktopUpdateInfoMock.mockReturnValue({
+      desktopApi: null,
+      desktopInfo: null,
+      isDesktop: false,
+    });
+    const reason =
+      "The new bb host package could not start: Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'node-datachannel'";
+    useUpdateInventoryMock.mockReturnValue(
+      makeInventory({
+        machines: [
+          makeMachine({
+            host: makeHost({
+              id: "host_1",
+              name: "homelab",
+              status: "disconnected",
+              lastRejectedProtocolVersion: HOST_DAEMON_PROTOCOL_VERSION - 1,
+              lastUpdateFailure: reason,
+            }),
+            canRetryDaemonUpdate: true,
+          }),
+        ],
+      }),
+    );
+
+    renderSection();
+
+    expect(screen.getByText("Update didn't finish")).toBeDefined();
+    expect(screen.getByText(reason)).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: "Failed · Retry on homelab now" }),
+    ).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Fix with agent" }));
+    expect(startFixThreadMutateMock).toHaveBeenCalledWith(
+      "host_1",
+      expect.objectContaining({ onSuccess: expect.any(Function) }),
+    );
+    const options = startFixThreadMutateMock.mock.calls[0]?.[1];
+    act(() => {
+      options.onSuccess({ id: "thr_fix", projectId: "proj_update" });
+    });
+    expect(screen.getByTestId("location").textContent).toBe(
+      "/projects/proj_update/threads/thr_fix",
+    );
+  });
+
+  it("offers a fix for a stalled update that never reported a reason", () => {
+    useDesktopUpdateInfoMock.mockReturnValue({
+      desktopApi: null,
+      desktopInfo: null,
+      isDesktop: false,
+    });
+    useUpdateInventoryMock.mockReturnValue(
+      makeInventory({
+        machines: [
+          makeMachine({
+            host: makeHost({
+              id: "host_1",
+              name: "homelab",
+              status: "disconnected",
+              lastRejectedProtocolVersion: HOST_DAEMON_PROTOCOL_VERSION - 1,
+              updatedAt: Date.now() - 3 * 60 * 1000,
+            }),
+            canRetryDaemonUpdate: true,
+          }),
+        ],
+      }),
+    );
+
+    renderSection();
+
+    expect(
+      screen.getByText(/It hasn't reported why/u, { selector: "p" }),
+    ).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: "Fix with agent" }),
+    ).toBeDefined();
+  });
+
+  it("flags a connected machine that runs without an optional feature", () => {
+    useDesktopUpdateInfoMock.mockReturnValue({
+      desktopApi: null,
+      desktopInfo: null,
+      isDesktop: false,
+    });
+    const reason =
+      "direct link: the WebRTC runtime could not load (Cannot find package 'node-datachannel')";
+    useUpdateInventoryMock.mockReturnValue(
+      makeInventory({
+        machines: [
+          makeMachine({
+            host: makeHost({
+              id: "host_1",
+              name: "homelab",
+              status: "connected",
+              unavailableFeatures: [{ feature: "direct-link", reason }],
+            }),
+          }),
+        ],
+      }),
+    );
+
+    renderSection();
+
+    expect(screen.getByText("Running without direct link")).toBeDefined();
+    expect(screen.getByText(reason)).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: "Fix with agent" }),
+    ).toBeDefined();
+    expect(screen.queryByText(/nothing to update/)).toBeNull();
   });
 
   it("explains and retries a daemon update that has stalled", () => {
@@ -1914,6 +2051,33 @@ The published lede.
     });
   });
 
+  it("shows the public release instead of a failed npm check", async () => {
+    useWebApp();
+    useUpdateInventoryMock.mockReturnValue(
+      makeInventory({
+        systemVersion: {
+          currentVersion: "0.52.1",
+          currentCommit: null,
+          installKind: "npm",
+          source: "npm",
+          latestVersion: null,
+          updateAvailable: false,
+          isDevelopment: false,
+          releaseTag: "v0.52.1-r3",
+          upgradeCommand: "npx bb-app@latest",
+        },
+      }),
+    );
+    renderSection();
+    expect(
+      await screen.findByText("Release v0.52.1-r3, based on bb 0.52.1"),
+    ).toBeDefined();
+    expect(screen.getByText(/tell any agent "update /)).toBeDefined();
+    expect(
+      screen.queryByText("Couldn't check npm for a newer release."),
+    ).toBeNull();
+  });
+
   it("retries an unavailable release check from the app row", async () => {
     useWebApp();
     vi.mocked(sdk.system.appUpdate).mockResolvedValue(
@@ -1935,6 +2099,7 @@ The published lede.
           latestVersion: null,
           updateAvailable: false,
           isDevelopment: false,
+          releaseTag: null,
           upgradeCommand: "npx bb-app@latest",
         },
       }),
@@ -2015,6 +2180,7 @@ The published lede.
             currentVersion: "0.0.5",
             source: "npm",
             isDevelopment: false,
+            releaseTag: null,
             upgradeCommand: "npx bb-app@latest",
             ...version,
           },
@@ -2068,6 +2234,7 @@ The published lede.
             installKind: "source",
             updateAvailable: false,
             isDevelopment: false,
+            releaseTag: null,
             upgradeCommand: "npx bb-app@latest",
           },
         }),

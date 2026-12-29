@@ -61,6 +61,7 @@ export * from "./setup-script.js";
 export * from "./server-move.js";
 export * from "./service-tier.js";
 export * from "./shared-types.js";
+export * from "./silent-turn.js";
 export * from "./stored-thread-event.js";
 export * from "./terminal.js";
 export * from "./thread-dynamic-context.js";
@@ -85,5 +86,6 @@ export * from "./project-attachment.js";
 
 export * from "./mobile-app.js";
 export * from "./environment-removal.js";
+export * from "./edition.js";
 
 export const ARCHIVE_UNDO_GRACE_MS = 30_000;

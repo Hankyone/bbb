@@ -6,6 +6,7 @@ The whole shape of its arguments.
 
 ```ts
 {
+  background?: boolean;
   compactFirst?: true;
   executionInputSources?: {
     model?: "client-preference" | "explicit";
@@ -101,6 +102,7 @@ The whole shape of its arguments.
 
 ```ts
 {
+  background?: boolean;
   compactFirst?: true;
   executionInputSources?: {
     model?: "client-preference" | "explicit";

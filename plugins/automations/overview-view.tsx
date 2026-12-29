@@ -260,12 +260,34 @@ function AutomationRowMetadata({
   );
 }
 
+function AutomationStateLabel({
+  tone,
+  children,
+}: {
+  tone: "warning" | "destructive";
+  children: ReactNode;
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 self-center items-center whitespace-nowrap rounded-full px-2 py-0.5 text-2xs font-medium",
+        tone === "warning"
+          ? "bg-warning/10 text-warning-text"
+          : "bg-destructive/10 text-destructive-text",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
 export function OverviewRow({
   automation,
   project,
   onNavigate,
   onEnabledChange,
   onRunNow,
+  onDismissFailure,
   onDelete,
 }: {
   automation: AutomationResponse;
@@ -276,6 +298,7 @@ export function OverviewRow({
     route: AutomationDetailRoute,
   ) => Promise<void>;
   onRunNow: (route: AutomationDetailRoute) => Promise<void>;
+  onDismissFailure?: () => void;
   onDelete: (route: AutomationDetailRoute, name: string) => void;
 }) {
   const [togglePending, setTogglePending] = useState(false);
@@ -293,6 +316,11 @@ export function OverviewRow({
     <ResourceRow
       leading={<AutomationRowLeading automation={automation} />}
       title={automation.name}
+      state={
+        onDismissFailure === undefined ? undefined : (
+          <AutomationStateLabel tone="destructive">Failed</AutomationStateLabel>
+        )
+      }
       description={
         <AutomationRowMetadata automation={automation} project={project} />
       }
@@ -306,6 +334,7 @@ export function OverviewRow({
             setRunPending(true);
             void onRunNow(route).finally(() => setRunPending(false));
           }}
+          onDismissFailure={onDismissFailure}
           onDelete={() => onDelete(route, automation.name)}
         />
       }
@@ -339,6 +368,7 @@ function AutomationProblemRow({
   automation,
   project,
   onNavigate,
+  onDismissFailure,
   onDelete,
 }: {
   automation: AutomationReadProblem;
@@ -347,6 +377,7 @@ function AutomationProblemRow({
     route: AutomationDetailRoute,
     options?: AutomationDetailNavigationOptions,
   ) => void;
+  onDismissFailure?: () => void;
   onDelete: (route: AutomationDetailRoute, name: string) => void;
 }) {
   const repairTarget =
@@ -367,16 +398,11 @@ function AutomationProblemRow({
       }
       title={automation.name}
       state={
-        <span
-          className={cn(
-            "inline-flex shrink-0 self-center items-center whitespace-nowrap rounded-full px-2 py-0.5 text-2xs font-medium",
-            repairTarget !== null
-              ? "bg-warning/10 text-warning-text"
-              : "bg-destructive/10 text-destructive-text",
-          )}
+        <AutomationStateLabel
+          tone={repairTarget !== null ? "warning" : "destructive"}
         >
           {problemLabel}
-        </span>
+        </AutomationStateLabel>
       }
       description={
         <AutomationRowMetadata automation={repairTarget} project={project} />
@@ -395,6 +421,7 @@ function AutomationProblemRow({
               : "The stored configuration cannot be read."
           }
           onRunNow={() => {}}
+          onDismissFailure={onDismissFailure}
           onDelete={() => onDelete(route, automation.name)}
         />
       }
@@ -457,17 +484,20 @@ function automationSearchValues(
 
 export function AutomationOverviewView({
   entries,
+  failedRunIds,
   error,
   onRetry,
   onOpenDetail,
   onEnabledChange,
   onRunNow,
+  onDismissFailure,
   onDelete,
   onCreateViaChat,
   activeMode,
   onModeChange,
 }: {
   entries: OverviewEntry[] | null;
+  failedRunIds: ReadonlyMap<string, string>;
   error: string | null;
   onRetry: () => void;
   onOpenDetail: (
@@ -479,6 +509,7 @@ export function AutomationOverviewView({
     route: AutomationDetailRoute,
   ) => Promise<void>;
   onRunNow: (route: AutomationDetailRoute) => Promise<void>;
+  onDismissFailure: (route: AutomationDetailRoute, runId: string) => void;
   onDelete: (route: AutomationDetailRoute, name: string) => void;
   onCreateViaChat: (prompt?: string) => void;
   activeMode: AutomationCollectionMode;
@@ -549,6 +580,10 @@ export function AutomationOverviewView({
   }, [entries, normalizedQuery, projectFilters, statusFilters]);
   const visibleEntries = useMemo(() => {
     return [...filteredEntries].sort((left, right) => {
+      const failedOrder =
+        Number(failedRunIds.has(right.automation.id)) -
+        Number(failedRunIds.has(left.automation.id));
+      if (failedOrder !== 0) return failedOrder;
       if ("problem" in left.automation && "problem" in right.automation) {
         return applyAutomationSortDirection(
           left.automation.name.localeCompare(right.automation.name),
@@ -569,7 +604,7 @@ export function AutomationOverviewView({
           : left.automation.name.localeCompare(right.automation.name);
       return applyAutomationSortDirection(base, sortDirection);
     });
-  }, [filteredEntries, sortDirection, sortMode]);
+  }, [failedRunIds, filteredEntries, sortDirection, sortMode]);
   const [installedViewport, setInstalledViewport] =
     useState<HTMLDivElement | null>(null);
   const installedPageSize = useResourceViewportPageSize(installedViewport);
@@ -638,12 +673,18 @@ export function AutomationOverviewView({
       <ResourceListPanel>
         {installedPagination.items.map((entry) => {
           const { automation, project } = entry;
+          const failedRunId = failedRunIds.get(automation.id);
+          const dismiss =
+            failedRunId === undefined
+              ? undefined
+              : () => onDismissFailure(routeOf(automation), failedRunId);
           return "problem" in automation ? (
             <AutomationProblemRow
               key={automation.id}
               automation={automation}
               project={project}
               onNavigate={onOpenDetail}
+              onDismissFailure={dismiss}
               onDelete={onDelete}
             />
           ) : (
@@ -654,6 +695,7 @@ export function AutomationOverviewView({
               onNavigate={onOpenDetail}
               onEnabledChange={onEnabledChange}
               onRunNow={onRunNow}
+              onDismissFailure={dismiss}
               onDelete={onDelete}
             />
           );

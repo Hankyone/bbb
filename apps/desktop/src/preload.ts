@@ -33,6 +33,7 @@ import {
   bbDesktopBrowserRevealRequestSchema,
   type BbDesktopBrowserControlState,
   type BbDesktopClipboardContent,
+  type BbDesktopKeepPdfPlaceRequest,
   type BbDesktopBrowserRevealRequest,
   bbDesktopInfoSchema,
   bbDesktopWindowStateSchema,
@@ -112,6 +113,7 @@ import {
   BB_DESKTOP_SIGN_IN_TO_CONNECT_CHANNEL,
   BB_DESKTOP_APP_COMMAND_CHANNEL,
   BB_DESKTOP_OPEN_WINDOW_FIND_CHANNEL,
+  BB_DESKTOP_DIRECT_LINK_BASE_URL_CHANNEL,
   BB_DESKTOP_PAIR_SERVER_CHANNEL,
   BB_DESKTOP_RELOAD_WINDOW_CHANNEL,
   BB_DESKTOP_SET_SPLIT_NAVIGATION_ENABLED_CHANNEL,
@@ -124,6 +126,7 @@ import {
   BB_DESKTOP_OPEN_DATA_DIRECTORY_CHANNEL,
   BB_DESKTOP_OPEN_SERVER_DAEMON_LOGS_CHANNEL,
   BB_DESKTOP_WINDOW_STATE_CHANGED_CHANNEL,
+  BB_DESKTOP_KEEP_PDF_PLACE_CHANNEL,
   BB_DESKTOP_WRITE_CLIPBOARD_CHANNEL,
 } from "./desktop-window-command-ipc.js";
 import {
@@ -452,6 +455,12 @@ const bbBrowserApi: BbDesktopBrowserApi = {
 
 const bbDesktopApi: BbDesktopApi = {
   browser: bbBrowserApi,
+  directLinkBaseUrl() {
+    const url: unknown = ipcRenderer.sendSync(
+      BB_DESKTOP_DIRECT_LINK_BASE_URL_CHANNEL,
+    );
+    return typeof url === "string" ? url : null;
+  },
   getServerChoices: listServerChoices,
   listServerChoices,
   onServerChoicesChange(listener) {
@@ -574,6 +583,9 @@ const bbDesktopApi: BbDesktopApi = {
   },
   setTheme(theme: BbDesktopTheme): void {
     ipcRenderer.send(BB_DESKTOP_SET_THEME_CHANNEL, theme);
+  },
+  async keepPdfPlace(request: BbDesktopKeepPdfPlaceRequest): Promise<void> {
+    await ipcRenderer.invoke(BB_DESKTOP_KEEP_PDF_PLACE_CHANNEL, request);
   },
   async writeClipboard(content: BbDesktopClipboardContent): Promise<void> {
     await ipcRenderer.invoke(BB_DESKTOP_WRITE_CLIPBOARD_CHANNEL, content);

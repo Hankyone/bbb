@@ -1,6 +1,6 @@
 {
-  "id": "3baa8fb7-be5e-4f69-9135-bfaf05be2dd6",
-  "prevId": "d94a9d11-5c61-4ab6-ac33-4d64e5af2efa",
+  "id": "c4a28e76-03b2-4242-90d9-4aacda5023a2",
+  "prevId": "1ab7bacc-ce1a-4552-b91d-f13120cdc5a8",
   "version": "6",
   "dialect": "sqlite",
   "tables": {
@@ -647,22 +647,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "additional_paths": {
-          "name": "additional_paths",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
-        },
-        "setup_folder_paths": {
-          "name": "setup_folder_paths",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
-        },
         "is_git_repo": {
           "name": "is_git_repo",
           "type": "integer",
@@ -786,21 +770,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "held_by": {
-          "name": "held_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "create_pending": {
-          "name": "create_pending",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
         "attempt": {
           "name": "attempt",
           "type": "integer",
@@ -868,13 +837,6 @@
           "name": "environments_host_path_lookup_idx",
           "columns": [
             "host_id",
-            "path"
-          ],
-          "isUnique": false
-        },
-        "environments_path_idx": {
-          "name": "environments_path_idx",
-          "columns": [
             "path"
           ],
           "isUnique": false
@@ -1262,20 +1224,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "route_provider_id": {
-          "name": "route_provider_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "route_kind": {
-          "name": "route_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "heartbeat_interval_ms": {
           "name": "heartbeat_interval_ms",
           "type": "integer",
@@ -1381,73 +1329,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "host_server_access_grants": {
-      "name": "host_server_access_grants",
-      "columns": {
-        "host_id": {
-          "name": "host_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "provider_id": {
-          "name": "provider_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "grant_id": {
-          "name": "grant_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "host_server_access_grants_host_id_hosts_id_fk": {
-          "name": "host_server_access_grants_host_id_hosts_id_fk",
-          "tableFrom": "host_server_access_grants",
-          "columnsFrom": [
-            "host_id"
-          ],
-          "tableTo": "hosts",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {
-        "host_server_access_grants_host_id_provider_id_pk": {
-          "columns": [
-            "host_id",
-            "provider_id"
-          ],
-          "name": "host_server_access_grants_host_id_provider_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "hosts": {
       "name": "hosts",
       "columns": {
@@ -1470,6 +1351,20 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "platform": {
+          "name": "platform",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "icon": {
+          "name": "icon",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "connect_machine_id": {
@@ -1566,6 +1461,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "suspend_retry_at": {
+          "name": "suspend_retry_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "remove_retry_at": {
           "name": "remove_retry_at",
           "type": "integer",
@@ -1583,13 +1485,6 @@
         },
         "teardown_status": {
           "name": "teardown_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "teardown_blocked_by_environment_id": {
-          "name": "teardown_blocked_by_environment_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -1623,6 +1518,21 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "last_update_failure": {
+          "name": "last_update_failure",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "unavailable_features": {
+          "name": "unavailable_features",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
         },
         "created_at": {
           "name": "created_at",
@@ -2562,14 +2472,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "enabled": {
-          "name": "enabled",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": true
-        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -3216,74 +3118,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "project_source_folders": {
-      "name": "project_source_folders",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "project_source_id": {
-          "name": "project_source_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "path": {
-          "name": "path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "sort_key": {
-          "name": "sort_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "project_source_folders_source_path_idx": {
-          "name": "project_source_folders_source_path_idx",
-          "columns": [
-            "project_source_id",
-            "path"
-          ],
-          "isUnique": true
-        }
-      },
-      "foreignKeys": {
-        "project_source_folders_project_source_id_project_sources_id_fk": {
-          "name": "project_source_folders_project_source_id_project_sources_id_fk",
-          "tableFrom": "project_source_folders",
-          "columnsFrom": [
-            "project_source_id"
-          ],
-          "tableTo": "project_sources",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "project_sources": {
       "name": "project_sources",
       "columns": {
@@ -3453,6 +3287,22 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "priority": {
+          "name": "priority",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "hidden": {
+          "name": "hidden",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
         },
         "sort_key": {
           "name": "sort_key",
@@ -3823,24 +3673,16 @@
           "notNull": true,
           "autoincrement": false
         },
-        "execution_input_sources": {
-          "name": "execution_input_sources",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'{}'"
-        },
-        "compact_first": {
-          "name": "compact_first",
+        "group_with_next": {
+          "name": "group_with_next",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
           "default": false
         },
-        "group_with_next": {
-          "name": "group_with_next",
+        "background": {
+          "name": "background",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
@@ -3856,13 +3698,6 @@
         },
         "send_at": {
           "name": "send_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "recheck_at": {
-          "name": "recheck_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,
@@ -4024,16 +3859,6 @@
             "send_at",
             "id"
           ],
-          "isUnique": false
-        },
-        "queued_thread_messages_recheck_idx": {
-          "name": "queued_thread_messages_recheck_idx",
-          "columns": [
-            "state",
-            "recheck_at",
-            "id"
-          ],
-          "where": "\"queued_thread_messages\".\"recheck_at\" IS NOT NULL",
           "isUnique": false
         },
         "queued_thread_messages_retry_idx": {
@@ -4914,13 +4739,6 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
@@ -5649,24 +5467,6 @@
           ],
           "where": "\"threads\".\"deleted_at\" IS NULL",
           "isUnique": false
-        },
-        "threads_fork_history_copy_idx": {
-          "name": "threads_fork_history_copy_idx",
-          "columns": [
-            "id"
-          ],
-          "where": "(CASE WHEN json_valid(\"threads\".\"startup_context\") THEN json_extract(\"threads\".\"startup_context\", '$.historyCopy') END) IS NOT NULL",
-          "isUnique": false
-        },
-        "threads_search_order_idx": {
-          "name": "threads_search_order_idx",
-          "columns": [
-            "(\"archived_at\" IS NOT NULL)",
-            "updated_at",
-            "id"
-          ],
-          "where": "\"threads\".\"deleted_at\" IS NULL AND \"threads\".\"visibility\" = 'visible'",
-          "isUnique": false
         }
       },
       "foreignKeys": {
@@ -5824,14 +5624,6 @@
     "tables": {}
   },
   "internal": {
-    "indexes": {
-      "threads_search_order_idx": {
-        "columns": {
-          "(\"archived_at\" IS NOT NULL)": {
-            "isExpression": true
-          }
-        }
-      }
-    }
+    "indexes": {}
   }
 }

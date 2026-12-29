@@ -20,6 +20,7 @@ import { readGitBlob } from "@bb/host-workspace";
 
 const IMAGE_FILE_SIZE_LIMIT_BYTES = 10 * 1024 * 1024;
 export const NON_IMAGE_FILE_SIZE_LIMIT_BYTES = 25 * 1024 * 1024;
+const LOCAL_READ_BYTES = 256 * 1024;
 
 type FileContentEncoding = "base64" | "utf8";
 
@@ -329,14 +330,81 @@ function fileRevision(stat: BigIntStats): string {
   );
 }
 
+export async function openFileAtRevision(args: {
+  path: string;
+  revision: string;
+  rootPath: string;
+}): Promise<{
+  read(offset: number, length: number): AsyncGenerator<Uint8Array>;
+  close(): Promise<void>;
+}> {
+  const readablePath = await resolveReadablePath({
+    followRootSymlink: false,
+    resolvedPath: args.path,
+    resultPath: args.path,
+    rootPath: args.rootPath,
+  });
+  const file = await fs.open(
+    readablePath,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  const assertUnchanged = async () => {
+    if (fileRevision(await file.stat({ bigint: true })) !== args.revision) {
+      throw new ExpectedCommandDispatchError(
+        "file_changed",
+        "File changed during read",
+      );
+    }
+  };
+  try {
+    await assertUnchanged();
+  } catch (error) {
+    await file.close();
+    throw error;
+  }
+  return {
+    async *read(offset, length) {
+      for (let done = 0; done < length;) {
+        const piece = Buffer.allocUnsafe(
+          Math.min(LOCAL_READ_BYTES, length - done),
+        );
+        const { bytesRead } = await file.read(
+          piece,
+          0,
+          piece.byteLength,
+          offset + done,
+        );
+        await assertUnchanged();
+        if (bytesRead === 0) {
+          throw new Error("File ended before its approved size");
+        }
+        done += bytesRead;
+        yield piece.subarray(0, bytesRead);
+      }
+    },
+    close: () => file.close(),
+  };
+}
+
+function assertStillWanted(signal: AbortSignal): void {
+  if (signal.aborted) {
+    throw new ExpectedCommandDispatchError(
+      "request_cancelled",
+      "The file is no longer being read",
+    );
+  }
+}
+
 export async function readFileChunkForTransport(
   args: ReadFileForTransportArgs & {
     offset: number;
     length: number;
     revision: string | null;
     knownRevisions: readonly string[];
+    signal: AbortSignal;
   },
 ) {
+  assertStillWanted(args.signal);
   const readablePath = await resolveReadablePath(args);
   const file = await fs
     .open(
@@ -372,6 +440,7 @@ export async function readFileChunkForTransport(
     const bytes = Buffer.alloc(length);
     let offset = 0;
     while (offset < length) {
+      assertStillWanted(args.signal);
       const { bytesRead } = await file.read(
         bytes,
         offset,
@@ -390,6 +459,7 @@ export async function readFileChunkForTransport(
         "File changed during read",
       );
     }
+    assertStillWanted(args.signal);
     return {
       path: args.resultPath,
       sizeBytes,

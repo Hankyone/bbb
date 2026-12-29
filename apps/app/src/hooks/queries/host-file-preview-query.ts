@@ -1,10 +1,10 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { loadFilePreview } from "@/lib/file-preview-requests";
+import { loadFilePreview, readFileVersion } from "@/lib/file-preview-requests";
 import { buildHostFileContentUrl } from "@/lib/file-content-urls";
 import type { FilePreview } from "@bb/client-core";
 import type { QueryOptions } from "./query-helpers";
 import { hostFilePreviewQueryKey } from "./query-keys";
-import { HEAVY_PAYLOAD_QUERY_POLICY } from "./query-policies";
+import { FILE_PREVIEW_CONTENT_QUERY_POLICY } from "./query-policies";
 
 interface HostMediaPreviewType {
   kind: "image" | "video";
@@ -59,7 +59,7 @@ export function hostFilePreviewQueryOptions(
   const activePath = enabled ? path : null;
   return queryOptions<FilePreview>({
     queryKey: hostFilePreviewQueryKey(activeHostId, activePath),
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ client, queryKey, signal }) => {
       if (activeHostId === null || activePath === null) {
         throw new Error("Host file preview target is incomplete");
       }
@@ -67,13 +67,17 @@ export function hostFilePreviewQueryOptions(
       const url = buildHostFileContentUrl(activeHostId, activePath);
       const mediaPreviewType = getHostMediaPreviewType(name);
       if (mediaPreviewType !== null) {
-        return { ...mediaPreviewType, name, path: activePath, url };
+        const reloading =
+          client.getQueryData<FilePreview>(queryKey) !== undefined;
+        const version = reloading
+          ? ((await readFileVersion(url, signal)).version ?? undefined)
+          : undefined;
+        return { ...mediaPreviewType, name, path: activePath, url, version };
       }
       return loadFilePreview({ name, path: activePath, url }, signal);
     },
     enabled,
-    staleTime: 30_000,
-    ...HEAVY_PAYLOAD_QUERY_POLICY,
+    ...FILE_PREVIEW_CONTENT_QUERY_POLICY,
   });
 }
 

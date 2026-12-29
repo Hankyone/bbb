@@ -64,6 +64,7 @@ interface CreateDesktopAutoUpdateServiceArgs {
 interface ShouldEnableDesktopAutoUpdateArgs {
   env: NodeJS.ProcessEnv;
   isPackaged: boolean;
+  privateBuild?: boolean;
 }
 
 interface ApplyUpdateAvailableArgs {
@@ -114,6 +115,7 @@ function formatCheckedAt(now: () => number): string {
 export function shouldEnableDesktopAutoUpdate(
   args: ShouldEnableDesktopAutoUpdateArgs,
 ): boolean {
+  if (args.privateBuild === true) return false;
   return args.isPackaged || args.env.BB_DESKTOP_AUTO_UPDATE === "1";
 }
 

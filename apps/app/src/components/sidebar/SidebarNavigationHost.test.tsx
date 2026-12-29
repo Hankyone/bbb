@@ -107,7 +107,7 @@ function registerPlugin(setup: (app: PluginAppBuilder) => void) {
   );
 }
 
-function registerDocsPanel() {
+function registerDocsPanel(badge: { subPath?: string } = {}) {
   setPluginSlotRegistrations(
     "garden",
     collectPluginAppRegistrations({
@@ -119,7 +119,11 @@ function registerDocsPanel() {
           icon: "BookOpen",
           path: "docs",
           component: () => null,
-          experimental_useBadge: () => ({ count: 2, label: "2 drafts" }),
+          experimental_useBadge: () => ({
+            count: 2,
+            label: "2 drafts",
+            ...badge,
+          }),
         });
       },
     }),
@@ -253,6 +257,24 @@ describe("sidebar navigation providers", () => {
         expect(open).not.toHaveBeenCalled();
         expect(screen.getByTestId("pathname").textContent).toBe(path);
       });
+    },
+  );
+
+  it.each(["navigation/rail", "navigation/top-list"])(
+    "opens a badged destination where its badge points in %s",
+    (layout) => {
+      registerDocsPanel({ subPath: "drafts/my idea" });
+      renderHost(layout);
+
+      fireEvent.click(screen.getByRole("button", { name: "Docs, 2 drafts" }));
+
+      expect(screen.getByTestId("pathname").textContent).toBe(
+        getPluginPanelRoutePath({
+          pluginId: "garden",
+          path: "docs",
+          subPath: "drafts/my idea",
+        }),
+      );
     },
   );
 

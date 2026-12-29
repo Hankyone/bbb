@@ -32,6 +32,32 @@ afterEach(() => {
 });
 
 describe("useThreadSecondaryPanelVisibility", () => {
+  it("keeps the drawer open after explicitly choosing Info from click-opened content", () => {
+    const args = createArgs();
+    const { result } = renderHook(() => {
+      const drawerVisibility = useThreadSecondaryPanelDrawerVisibility({
+        isCompactViewport: true,
+        threadId: "thr_explicit_info",
+      });
+      return {
+        drawerVisibility,
+        visibility: useThreadSecondaryPanelVisibility({
+          ...args,
+          drawerVisibility,
+        }),
+      };
+    });
+    act(() =>
+      result.current.visibility.openStorageFile({
+        path: "report.md",
+        lineRange: null,
+      }),
+    );
+    act(() => result.current.visibility.openPanel("thread-info"));
+    act(() => result.current.drawerVisibility.closeContentDrawer());
+    expect(result.current.visibility.isOpen).toBe(true);
+  });
+
   it("keeps persisted compact panels closed until an interaction reveals the drawer", () => {
     const args = createArgs({
       isCompactViewport: true,

@@ -13,6 +13,7 @@ import {
   isServerMoveReady,
   SERVER_MOVED_ERROR_CODE,
   serverHealthUrl,
+  serverMovedErrorDetailsSchema,
 } from "@bb/host-daemon-contract";
 import {
   readServerMovedFile,
@@ -199,6 +200,12 @@ const serverMovedResponseSchema = z
     code: z.literal(SERVER_MOVED_ERROR_CODE),
   })
   .passthrough();
+
+const serverMovedDestinationSchema = serverMovedResponseSchema.extend({
+  details: z
+    .object({ toHostName: serverMovedErrorDetailsSchema.shape.toHostName })
+    .passthrough(),
+});
 
 const connectionRefusedErrorSchema = z
   .object({
@@ -526,6 +533,22 @@ export function createServerMovedWatcher(
       closeWatcher();
     },
   };
+}
+
+export async function readServerMovedHostName(
+  response: Response,
+): Promise<string | null> {
+  if (response.status !== SERVER_MOVED_STATUS) {
+    return null;
+  }
+  try {
+    const parsed = serverMovedDestinationSchema.safeParse(
+      await response.json(),
+    );
+    return parsed.success ? parsed.data.details.toHostName : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function probeLocalServerMove(

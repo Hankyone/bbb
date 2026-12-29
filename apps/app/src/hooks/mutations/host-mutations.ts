@@ -1,10 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { Host, MachineKind, PermissionMode } from "@bb/domain";
+import type { Host, HostIcon, MachineKind, PermissionMode } from "@bb/domain";
 import { apiClient } from "@/lib/api-server";
 import { request } from "@/lib/api";
 import { sdk } from "@/lib/sdk";
 import { invalidateHostListQueries } from "../cache-owners/mutation-cache-effects";
-import { applyHostRenameResult } from "../cache-owners/system-cache-effects";
+import { applyHostUpdateResult } from "../cache-owners/system-cache-effects";
 
 interface RenameHostRequest {
   hostId: string;
@@ -21,7 +21,28 @@ export function useRenameHost() {
     mutationFn: ({ hostId, name }: RenameHostRequest) =>
       sdk.hosts.update({ hostId, name }),
     onSuccess: (host) => {
-      applyHostRenameResult({ host, queryClient });
+      applyHostUpdateResult({ host, queryClient });
+      invalidateHostListQueries({ queryClient });
+    },
+  });
+}
+
+interface UpdateHostIconRequest {
+  hostId: string;
+  icon: HostIcon | null;
+}
+
+export function useUpdateHostIcon() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    meta: {
+      showErrorToast: false,
+    },
+    mutationFn: ({ hostId, icon }: UpdateHostIconRequest) =>
+      sdk.hosts.update({ hostId, icon }),
+    onSuccess: (host) => {
+      applyHostUpdateResult({ host, queryClient });
       invalidateHostListQueries({ queryClient });
     },
   });
@@ -43,7 +64,7 @@ export function useUpdateHostMachineSettings() {
     mutationFn: (request: UpdateHostMachineSettingsRequest) =>
       sdk.hosts.update(request),
     onSuccess: (host) => {
-      applyHostRenameResult({ host, queryClient });
+      applyHostUpdateResult({ host, queryClient });
       invalidateHostListQueries({ queryClient });
     },
   });
@@ -102,6 +123,13 @@ export function useUpdateHostPermissionCeiling() {
 export function useRetryHostUpdate() {
   return useMutation({
     mutationFn: (hostId: string) => sdk.hosts.retryUpdate({ hostId }),
+  });
+}
+
+export function useStartHostFixThread() {
+  return useMutation({
+    mutationFn: (hostId: string) =>
+      sdk.hosts.experimental_startFixThread({ hostId, origin: "app" }),
   });
 }
 

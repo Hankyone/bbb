@@ -74,6 +74,31 @@ describe("toPluginSidebarThread", () => {
     ).toBe("Review Slop Cop in bb");
   });
 
+  it("shares retry status with replacement sidebars", () => {
+    const thread = makeThread({
+      runtime: {
+        displayStatus: "active",
+        execution: {
+          phase: "retrying",
+          startedAt: 1,
+          detail: null,
+          attempt: 3,
+          maxAttempts: 8,
+          retryAt: 10,
+          compactionStartedAt: null,
+        },
+        failure: null,
+      },
+    });
+    expect(toPluginSidebarThread(thread).indicatorLabel).toBe(
+      "Retrying automatically · attempt 3/8",
+    );
+    expect(
+      toPluginSidebarThread({ ...thread, hasPendingInteraction: true })
+        .indicatorLabel,
+    ).toBe("Thread needs user input");
+  });
+
   it("reports an unread failure as an error indicator", () => {
     const mapped = toPluginSidebarThread(
       makeThread({ status: "error", lastReadAt: 1, latestAttentionAt: 9 }),

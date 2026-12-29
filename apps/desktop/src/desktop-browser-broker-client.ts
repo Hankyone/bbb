@@ -11,6 +11,7 @@ import {
   desktopBrowserResultSchemas,
 } from "@bb/host-daemon-contract";
 import type { DesktopBrowserBroker } from "./desktop-browser-broker.js";
+import type { LocalMachineChannel } from "./local-file-channel.js";
 import { sliceUtf16Head } from "@bb/text-utils";
 
 export function isTrustedBrokerDescriptorFile(args: {
@@ -142,6 +143,7 @@ export function createDesktopBrowserBrokerClient(args: {
   fetchImpl?: typeof fetch;
 }) {
   let socket: WebSocket | null = null;
+  let machine: LocalMachineChannel | null = null;
   let lookup: AbortController | null = null;
   let retry: ReturnType<typeof setTimeout> | null = null;
   let failures = 0;
@@ -155,6 +157,7 @@ export function createDesktopBrowserBrokerClient(args: {
     generation += 1;
     lookup?.abort();
     lookup = null;
+    machine = null;
     const previous = socket;
     socket = null;
     previous?.terminate();
@@ -221,6 +224,12 @@ export function createDesktopBrowserBrokerClient(args: {
         failures = 0;
         sendRegistration();
         args.broker.setHostId(descriptor.hostId);
+        machine = {
+          hostId: descriptor.hostId,
+          serverOrigin,
+          token: descriptor.token,
+          url: descriptor.url,
+        };
       });
       connection.on("message", (data, binary) => {
         let request;
@@ -275,6 +284,7 @@ export function createDesktopBrowserBrokerClient(args: {
         offChanged();
         if (socket !== connection) return;
         socket = null;
+        machine = null;
         args.broker.setHostId(null);
         schedule();
       });
@@ -287,6 +297,7 @@ export function createDesktopBrowserBrokerClient(args: {
 
   void connect();
   return {
+    localMachine: () => machine,
     suspend() {
       serverUrl = null;
       disconnect();

@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,6 +53,23 @@ async function setup(timeoutMs = 1000) {
   broker.setConnected(true);
   return { broker, dataDir, onChanged };
 }
+it("starts while the desktop app is reading the old descriptor", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "bb-browser-broker-"));
+  directories.push(dataDir);
+  const path = join(dataDir, DESKTOP_BROWSER_BROKER_DESCRIPTOR_FILE);
+  await writeFile(path, "old");
+  const reader = await open(path, "r");
+  setTimeout(() => void reader.close(), 200);
+  const broker = await startDesktopBrowserBroker({
+    dataDir,
+    hostId: "host-1",
+    serverUrl: "https://bb.example",
+    onChanged: vi.fn(),
+  });
+  brokers.push(broker);
+  expect(JSON.parse(await readFile(path, "utf8"))).toEqual(broker.descriptor);
+});
+
 async function connect(
   broker: DesktopBrowserBroker,
   serverUrl = "https://bb.example",
@@ -108,8 +125,13 @@ describe("desktop browser broker", () => {
     try {
       await once(socket, "connect");
       socket.write(`GET ${url.pathname} HTTP/1.1\r\nHost: ${url.host}\r\n`);
-      const closed = once(socket, "close", {
-        signal: AbortSignal.timeout(2000),
+      socket.on("error", () => {});
+      const closed = new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error("still open")), 2000);
+        socket.once("close", () => {
+          clearTimeout(timeout);
+          resolve();
+        });
       });
       await Promise.all([closed, broker.close()]);
     } finally {

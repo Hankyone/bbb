@@ -72,7 +72,7 @@ import {
 import { ThreadTodoCard } from "@/components/promptbox/banner/ThreadTodoCard";
 import { ThreadPromptModeCard } from "@/components/promptbox/banner/ThreadPromptModeCard";
 import { ThreadWorkflowStack } from "@/components/promptbox/banner/ThreadWorkflowStack";
-import { ThreadBackgroundCommandsCard } from "@/components/promptbox/banner/ThreadBackgroundCommandsCard";
+import { ThreadBackgroundCommandsCardWithOutput } from "@/components/promptbox/banner/ThreadBackgroundCommandsCard";
 import { ThreadModelFallbackCard } from "@/components/promptbox/banner/ThreadModelFallbackCard";
 import { InlineMessageEditorFrame } from "@/components/promptbox/InlineMessageEditorFrame";
 import type { ModelReasoningPickerHandoffSelection } from "@/components/pickers/ModelReasoningPicker";
@@ -607,6 +607,10 @@ export function ThreadDetailPromptArea({
   );
   const stopThread = useStopThread();
   const cancelThreadPlan = useCancelThreadPlan();
+  const backgroundCommandsThread = useMemo(
+    () => ({ id: thread.id, environmentId: thread.environmentId }),
+    [thread.id, thread.environmentId],
+  );
   const { mutate: stopBackgroundTask } = useStopThreadBackgroundTask();
   const unarchiveThread = useUnarchiveThread();
   const restoreThreadEnvironment = useRestoreThreadEnvironment();
@@ -1931,6 +1935,8 @@ export function ThreadDetailPromptArea({
         <ThreadDetailsButton
           icon="GitBranch"
           label={environmentCheckout.label}
+          host={environmentHost}
+          machineProvider={environmentMachineProvider}
           onOpenDetails={onOpenThreadInfo}
         />
       );
@@ -1940,6 +1946,8 @@ export function ThreadDetailPromptArea({
         <ThreadDetailsButton
           icon={environmentIcon ?? "Layers"}
           label={environmentCompactLabel ?? environmentLabel}
+          host={environmentHost}
+          machineProvider={environmentMachineProvider}
           onOpenDetails={onOpenThreadInfo}
         />
       );
@@ -1948,8 +1956,10 @@ export function ThreadDetailPromptArea({
   }, [
     environmentCheckout,
     environmentCompactLabel,
+    environmentHost,
     environmentIcon,
     environmentLabel,
+    environmentMachineProvider,
     onOpenThreadInfo,
   ]);
   const activePromptModeCard = useMemo(
@@ -2270,9 +2280,10 @@ export function ThreadDetailPromptArea({
           expandedWorkflowIds={expandedWorkflowIds}
           onToggleWorkflow={toggleWorkflowExpanded}
         />
-        <ThreadBackgroundCommandsCard
+        <ThreadBackgroundCommandsCardWithOutput
           commands={activeBackgroundCommands}
           isExpanded={isBackgroundCommandsExpanded}
+          thread={backgroundCommandsThread}
           onToggle={() => setIsBackgroundCommandsExpanded((value) => !value)}
           onStop={(row) =>
             stopBackgroundTask({
@@ -2391,6 +2402,7 @@ export function ThreadDetailPromptArea({
       contextEnvironmentId,
       thread.projectId,
       thread.status,
+      backgroundCommandsThread,
       handleChangeQueuedMessageSendTime,
       handleDeleteQueuedMessage,
       beginEditQueuedMessage,

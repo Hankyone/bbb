@@ -173,6 +173,13 @@ Making your repo work with bb:
 
   bb environment commit <id>              Create a commit in the environment
 
+  bb environment push <id>                Push committed work to the branch's
+                                          upstream; a branch without one is
+                                          published to origin (or the only
+                                          remote) when it has commits beyond
+                                          its merge base. Fails with git's
+                                          message if the remote rejects it.
+
   bb environment archive-threads <id>     Archive all threads in an environment
 
   After the last live thread is archived, the environment provider's policy

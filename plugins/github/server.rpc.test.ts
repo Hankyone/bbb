@@ -229,7 +229,12 @@ out((exact[joined] ?? prefixMatch?.[1] ?? "[]") + "\\n");`,
 
 afterEach(() => {
   restoreEnv();
-  rmSync(binDir, { recursive: true, force: true });
+  rmSync(binDir, {
+    recursive: true,
+    force: true,
+    maxRetries: 20,
+    retryDelay: 100,
+  });
 });
 
 async function loadPlugin(extraRepos = "acme/widgets") {

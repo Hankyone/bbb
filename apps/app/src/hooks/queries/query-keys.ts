@@ -30,6 +30,7 @@ export const PROJECT_SOURCE_BRANCHES_QUERY_KEY = "projectSourceBranches";
 const PROJECT_DEFAULT_EXECUTION_OPTIONS_QUERY_KEY =
   "projectDefaultExecutionOptions";
 const PROJECT_PROMPT_HISTORY_QUERY_KEY = "projectPromptHistory";
+const PROJECT_HOST_RANKINGS_QUERY_KEY = "projectHostRankings";
 const PROJECT_SOURCE_FOLDERS_QUERY_KEY = "projectSourceFolders";
 export const SIDEBAR_NAVIGATION_QUERY_KEY = "sidebarNavigation";
 export const THREADS_QUERY_KEY = "threads";
@@ -44,6 +45,7 @@ const THREAD_QUEUED_MESSAGES_QUERY_KEY = "threadQueuedMessages";
 const THREAD_PROMPT_HISTORY_QUERY_KEY = "threadPromptHistory";
 const THREAD_PENDING_INTERACTIONS_QUERY_KEY = "threadPendingInteractions";
 const TERMINALS_QUERY_KEY = "terminals";
+const ACTIVE_TERMINAL_USAGE_QUERY_KEY = "activeTerminalUsage";
 const PROJECT_COMMANDS_QUERY_KEY = "projectCommands";
 const THREAD_STORAGE_FILES_QUERY_KEY = "threadStorageFiles";
 const THREAD_STORAGE_LOCATION_QUERY_KEY = "threadStorageLocation";
@@ -53,6 +55,7 @@ const THREAD_HOST_FILE_PREVIEW_QUERY_KEY = "threadHostFilePreview";
 const HOST_FILE_PREVIEW_QUERY_KEY = "hostFilePreview";
 const ENVIRONMENT_QUERY_KEY = "environment";
 const ENVIRONMENT_FILE_PREVIEW_QUERY_KEY = "environmentFilePreview";
+const FILE_VERSION_QUERY_KEY = "fileVersion";
 const ENVIRONMENT_PATHS_QUERY_KEY = "environmentPaths";
 export const THREAD_TIMELINE_QUERY_KEY = "threadTimeline";
 const THREAD_CONVERSATION_OUTLINE_QUERY_KEY = "threadConversationOutline";
@@ -69,6 +72,7 @@ export const SYSTEM_EXECUTION_OPTIONS_QUERY_KEY = "systemExecutionOptions";
 const SYSTEM_CLI_SKILLS_QUERY_KEY = "systemCliSkills";
 const SYSTEM_CLI_COMMAND_QUERY_KEY = "systemCliCommand";
 const SYSTEM_VERSION_QUERY_KEY = "systemVersion";
+const SYSTEM_PRIVATE_BUILD_QUERY_KEY = "systemPrivateBuild";
 const SYSTEM_APP_UPDATE_QUERY_KEY = "systemAppUpdate";
 const SYSTEM_MOBILE_APP_RELEASES_QUERY_KEY = "systemMobileAppReleases";
 const SERVER_MOVE_STATUS_QUERY_KEY = "serverMoveStatus";
@@ -131,6 +135,9 @@ type HostCloneDefaultPathQueryKey = readonly [
   string | null,
 ];
 type ProjectsQueryKey = readonly [typeof PROJECTS_QUERY_KEY];
+type ProjectHostRankingsQueryKey = readonly [
+  typeof PROJECT_HOST_RANKINGS_QUERY_KEY,
+];
 type AllProjectPathsQueryKeyPrefix = readonly [typeof PROJECT_PATHS_QUERY_KEY];
 type AllProjectSourceBranchesQueryKeyPrefix = readonly [
   typeof PROJECT_SOURCE_BRANCHES_QUERY_KEY,
@@ -258,6 +265,7 @@ type ThreadPendingInteractionsQueryKey = readonly [
   string,
 ];
 export type TerminalQueryScope =
+  | { kind: "active" }
   | { kind: "thread"; threadId: string }
   | { kind: "environment"; environmentId: string }
   | { kind: "host_path"; cwd?: string; hostId: string };
@@ -325,9 +333,6 @@ type ThreadHostFilePreviewQueryKey = readonly [
   string | null | undefined,
   string | null,
 ];
-type AllThreadHostFilePreviewQueryKeyPrefix = readonly [
-  typeof THREAD_HOST_FILE_PREVIEW_QUERY_KEY,
-];
 type HostFilePreviewQueryKey = readonly [
   typeof HOST_FILE_PREVIEW_QUERY_KEY,
   string | null,
@@ -389,9 +394,6 @@ type EnvironmentFilePreviewQueryKey = readonly [
   string | null,
   EnvironmentFilePreviewSource | null,
 ];
-type EnvironmentFilePreviewQueryKeyRootPrefix = readonly [
-  typeof ENVIRONMENT_FILE_PREVIEW_QUERY_KEY,
-];
 type EnvironmentFilePreviewQueryKeyPrefix = readonly [
   typeof ENVIRONMENT_FILE_PREVIEW_QUERY_KEY,
   string,
@@ -439,6 +441,9 @@ type AllSystemThemesQueryKeyPrefix = readonly [typeof SYSTEM_THEME_QUERY_KEY];
 type SystemCliSkillsQueryKey = readonly [typeof SYSTEM_CLI_SKILLS_QUERY_KEY];
 type SystemCliCommandQueryKey = readonly [typeof SYSTEM_CLI_COMMAND_QUERY_KEY];
 type SystemVersionQueryKey = readonly [typeof SYSTEM_VERSION_QUERY_KEY];
+type SystemPrivateBuildQueryKey = readonly [
+  typeof SYSTEM_PRIVATE_BUILD_QUERY_KEY,
+];
 type SystemAppUpdateQueryKey = readonly [typeof SYSTEM_APP_UPDATE_QUERY_KEY];
 type SystemMobileAppReleasesQueryKey = readonly [
   typeof SYSTEM_MOBILE_APP_RELEASES_QUERY_KEY,
@@ -560,6 +565,10 @@ export function hostCloneDefaultPathQueryKey(
 
 export function projectsQueryKey(): ProjectsQueryKey {
   return [PROJECTS_QUERY_KEY];
+}
+
+export function projectHostRankingsQueryKey(): ProjectHostRankingsQueryKey {
+  return [PROJECT_HOST_RANKINGS_QUERY_KEY];
 }
 
 export function projectPathsQueryKey(
@@ -823,6 +832,12 @@ export function terminalsQueryKey(
   return [TERMINALS_QUERY_KEY, scope];
 }
 
+export function activeTerminalUsageQueryKey(): readonly [
+  typeof ACTIVE_TERMINAL_USAGE_QUERY_KEY,
+] {
+  return [ACTIVE_TERMINAL_USAGE_QUERY_KEY];
+}
+
 export function allTerminalsQueryKeyPrefix(): AllTerminalsQueryKeyPrefix {
   return [TERMINALS_QUERY_KEY];
 }
@@ -922,10 +937,6 @@ export function hostFilePreviewQueryKey(
   return [HOST_FILE_PREVIEW_QUERY_KEY, hostId, path];
 }
 
-export function allThreadHostFilePreviewQueryKeyPrefix(): AllThreadHostFilePreviewQueryKeyPrefix {
-  return [THREAD_HOST_FILE_PREVIEW_QUERY_KEY];
-}
-
 export function allEnvironmentQueryKeyPrefix(): EnvironmentQueryKeyPrefix {
   return [ENVIRONMENT_QUERY_KEY];
 }
@@ -1006,8 +1017,46 @@ export function environmentFilePreviewQueryKey(
   return [ENVIRONMENT_FILE_PREVIEW_QUERY_KEY, environmentId, path, source];
 }
 
-export function allEnvironmentFilePreviewQueryKeyPrefix(): EnvironmentFilePreviewQueryKeyRootPrefix {
-  return [ENVIRONMENT_FILE_PREVIEW_QUERY_KEY];
+export interface FileVersionScope {
+  kind: "environment" | "host" | "project" | "thread" | "thread-storage";
+  id: string;
+}
+
+type FileVersionQueryKey = readonly [
+  typeof FILE_VERSION_QUERY_KEY,
+  ...string[],
+];
+
+export function allFileVersionQueryKeyPrefix(): FileVersionQueryKey {
+  return [FILE_VERSION_QUERY_KEY];
+}
+
+export function fileVersionQueryKeyPrefix(
+  kind: FileVersionScope["kind"],
+  id?: string,
+): FileVersionQueryKey {
+  return id === undefined
+    ? [FILE_VERSION_QUERY_KEY, kind]
+    : [FILE_VERSION_QUERY_KEY, kind, id];
+}
+
+export function fileVersionQueryKey(
+  scope: FileVersionScope,
+  url: string,
+): FileVersionQueryKey {
+  return [...fileVersionQueryKeyPrefix(scope.kind, scope.id), url];
+}
+
+export function isWorkingTreePreviewQueryKey(
+  queryKey: readonly unknown[],
+): boolean {
+  const source = queryKey[3];
+  return (
+    typeof source === "object" &&
+    source !== null &&
+    "kind" in source &&
+    source.kind === "working-tree"
+  );
 }
 
 export function environmentFilePreviewQueryKeyPrefix(
@@ -1085,6 +1134,10 @@ export function allSystemThemesQueryKeyPrefix(): AllSystemThemesQueryKeyPrefix {
 
 export function systemVersionQueryKey(): SystemVersionQueryKey {
   return [SYSTEM_VERSION_QUERY_KEY];
+}
+
+export function systemPrivateBuildQueryKey(): SystemPrivateBuildQueryKey {
+  return [SYSTEM_PRIVATE_BUILD_QUERY_KEY];
 }
 
 export function systemAppUpdateQueryKey(): SystemAppUpdateQueryKey {

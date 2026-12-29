@@ -386,3 +386,37 @@ export function selectionClipboard(
   }
   return { text, html: container.innerHTML };
 }
+
+const QUOTE_LINE = "";
+const QUOTE_PARAGRAPH = "";
+const QUOTE_CELL = "";
+
+export function quotePlainText(quote: Element): string {
+  const copy = quote.cloneNode(true) as Element;
+  copy.querySelectorAll(omittedElements).forEach((element) => element.remove());
+  const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode())
+    if (!node.parentElement?.closest("pre"))
+      node.textContent = (node.textContent ?? "").replace(/\s+/g, " ");
+  copy
+    .querySelectorAll("br")
+    .forEach((element) => element.replaceWith(QUOTE_LINE));
+  copy.querySelectorAll(blockElements).forEach((element) => {
+    const mark = element.matches("th, td")
+      ? QUOTE_CELL
+      : element.matches("li, tr, thead, tbody, tfoot")
+        ? QUOTE_LINE
+        : QUOTE_PARAGRAPH;
+    element.before(mark);
+    element.after(mark);
+  });
+  return (copy.textContent ?? "")
+    .replace(/[\s-]*[-][\s-]*/gu, (run) =>
+      run.includes(QUOTE_PARAGRAPH)
+        ? "\n\n"
+        : run.includes(QUOTE_LINE)
+          ? "\n"
+          : "\t",
+    )
+    .trim();
+}

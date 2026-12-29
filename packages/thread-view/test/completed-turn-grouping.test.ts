@@ -5,6 +5,7 @@ import type { CompletedTurnMessageGroups } from "../src/completed-turn-grouping.
 import type {
   EventProjectionAssistantTextMessage,
   EventProjectionCommandMessage,
+  EventProjectionImageGenerationMessage,
   EventProjectionMessage,
   EventProjectionOperationMessage,
   EventProjectionTurnRequest,
@@ -105,6 +106,22 @@ function compactionMessage(
   };
 }
 
+function imageGenerationMessage(
+  args: MessageBaseArgs & { error?: string },
+): EventProjectionImageGenerationMessage {
+  return {
+    ...messageBase(args),
+    kind: "image-generation",
+    callId: args.id,
+    prompt: "Brighten the photo",
+    path: args.error ? null : "/tmp/generated.png",
+    error: args.error ?? null,
+    transparentBackground: false,
+    completedAt: args.seq,
+    status: args.error ? "error" : "completed",
+  };
+}
+
 function completedTurn(
   messages: EventProjectionMessage[],
   terminalMessage: EventProjectionMessage | undefined,
@@ -120,6 +137,7 @@ function completedTurn(
     completedAt: messages.length,
     status: "completed",
     summaryCount,
+    background: false,
     messages,
     ...(terminalMessage ? { terminalMessage } : {}),
   };
@@ -136,6 +154,40 @@ function summarySourceMessageIds(
 }
 
 describe("groupCompletedTurnMessages", () => {
+  it("keeps a finished generated image visible before the final answer", () => {
+    const narration = assistantMessage({ id: "narration", seq: 1 });
+    const command = commandMessage({ id: "command", seq: 2 });
+    const image = imageGenerationMessage({ id: "image", seq: 3 });
+    const answer = assistantMessage({ id: "answer", seq: 4 });
+    const groups = groupCompletedTurnMessages(
+      completedTurn([narration, command, image, answer], answer),
+    );
+
+    expect(summarySourceMessageIds(groups)).toEqual([
+      ["narration", "command"],
+    ]);
+    expect(groups.summaryItems.at(-1)).toEqual({
+      kind: "ungrouped-message",
+      message: image,
+    });
+    expect(groups.terminalMessages).toEqual([answer]);
+  });
+
+  it("folds a failed image generation with the rest of the work", () => {
+    const command = commandMessage({ id: "command", seq: 1 });
+    const image = imageGenerationMessage({
+      id: "image",
+      seq: 2,
+      error: "Image generation failed",
+    });
+    const answer = assistantMessage({ id: "answer", seq: 3 });
+    const groups = groupCompletedTurnMessages(
+      completedTurn([command, image, answer], answer),
+    );
+
+    expect(summarySourceMessageIds(groups)).toEqual([["command", "image"]]);
+  });
+
   it("keeps a bb thread tell command out of the summary", () => {
     const before = commandMessage({ id: "command-1", seq: 1 });
     const sent = {

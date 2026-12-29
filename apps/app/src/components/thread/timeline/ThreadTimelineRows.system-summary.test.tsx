@@ -44,6 +44,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const summary =
+  "This session was recorded with model `gpt-6-astra` but is resuming with `gpt-5.6-luna`. Consider switching back to `gpt-6-astra` as it may affect Codex performance.";
+
 describe("system summary overflow", () => {
   it("links a thread title through the target thread's project", () => {
     const targetThread = makeThreadListEntry({
@@ -87,6 +90,42 @@ describe("system summary overflow", () => {
     expect(
       screen.getByRole("link", { name: "Target thread" }).getAttribute("href"),
     ).toBe("/projects/proj_target/threads/thr_target");
+  });
+
+  it.each([
+    [
+      systemRow({ operationKind: "warning", title: summary, detail: null }),
+      "var(--warning-text)",
+    ],
+    [
+      systemRow({
+        operationKind: "deprecation",
+        title: "Deprecation notice",
+        detail: summary,
+      }),
+      "var(--warning-text)",
+    ],
+    [
+      systemRow({
+        systemKind: "reconnect",
+        title: "Connection retry 2/5",
+        detail: null,
+      }),
+      "var(--warning-text)",
+    ],
+    [
+      systemRow({
+        systemKind: "error",
+        title: summary,
+        status: "error",
+        detail: null,
+      }),
+      "var(--destructive-text)",
+    ],
+  ])("tints provider notice row %# with %s", (row, color) => {
+    const { container } = renderRow(row);
+    const icon = container.querySelector<SVGElement>("svg[aria-hidden]");
+    expect(icon?.style.color).toBe(color);
   });
 
   it("preserves auto-expanded terminal error diagnostics", () => {

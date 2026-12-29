@@ -60,6 +60,7 @@ function queue(
   text = "hello",
 ) {
   return createQueuedThreadMessage(db, noopNotifier, {
+    background: false,
     senderUserId: null,
     threadId,
     content: textInput(text),

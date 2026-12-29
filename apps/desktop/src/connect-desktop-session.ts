@@ -208,10 +208,38 @@ export function createAccountCookieSource(args: {
   };
 }
 
+export type BrowserProfileSessionSource =
+  | { kind: "mint"; serverUrl: string }
+  | { kind: "share"; serverUrl: string };
+
+export function browserProfileSessionSource(args: {
+  runtimeServerUrl: string | null;
+  target:
+    | { kind: "builtin" }
+    | { kind: "connect"; server: { url: string } }
+    | { kind: "custom"; url: string }
+    | null;
+}): BrowserProfileSessionSource | null {
+  if (args.target?.kind === "connect") {
+    return { kind: "share", serverUrl: args.target.server.url };
+  }
+  if (args.target?.kind === "custom") {
+    return { kind: "mint", serverUrl: args.target.url };
+  }
+  return args.runtimeServerUrl === null
+    ? null
+    : { kind: "mint", serverUrl: args.runtimeServerUrl };
+}
+
+function cookieDomainOrigin(cookie: DesktopSessionCookie): string {
+  const scheme = cookie.name.startsWith("__Secure-") ? "https" : "http";
+  return `${scheme}://${cookie.domain.replace(/^\./, "")}`;
+}
+
 export async function installConnectDesktopSession(args: {
   cookieStores: readonly [DesktopCookieStore, ...DesktopCookieStore[]];
   mintCookie: DesktopSessionCookieSource;
-  remoteServerUrl: string;
+  remoteServerUrl: string | null;
 }): Promise<ConnectDesktopSessionResult> {
   const minted = await args.mintCookie();
   if (!minted.ok) {
@@ -219,7 +247,10 @@ export async function installConnectDesktopSession(args: {
   }
 
   const { cookie } = minted;
-  const remoteOrigin = new URL(args.remoteServerUrl).origin;
+  const remoteOrigin =
+    args.remoteServerUrl === null
+      ? cookieDomainOrigin(cookie)
+      : new URL(args.remoteServerUrl).origin;
   for (const cookieStore of args.cookieStores) {
     try {
       await cookieStore.set({
@@ -258,4 +289,50 @@ export async function installConnectDesktopSession(args: {
     }
   }
   return { expiresAt: cookie.expiresAt, ok: true };
+}
+
+const SHARED_CONNECT_COOKIE_NAMES = ["better-auth.session_token"];
+
+interface StoredDesktopCookie {
+  domain?: string;
+  expirationDate?: number;
+  httpOnly?: boolean;
+  name: string;
+  path?: string;
+  secure?: boolean;
+  value: string;
+}
+
+export interface DesktopCookieSource {
+  get(filter: { url: string }): Promise<StoredDesktopCookie[]>;
+}
+
+export async function shareConnectSessionCookies(args: {
+  from: DesktopCookieSource;
+  remoteServerUrl: string;
+  to: DesktopCookieStore;
+}): Promise<number> {
+  const remoteOrigin = new URL(args.remoteServerUrl).origin;
+  const cookies = (await args.from.get({ url: remoteOrigin })).filter(
+    (cookie) =>
+      SHARED_CONNECT_COOKIE_NAMES.some((name) => cookie.name.endsWith(name)) &&
+      cookie.domain !== undefined &&
+      cookie.expirationDate !== undefined,
+  );
+  for (const cookie of cookies) {
+    const domain = cookie.domain as string;
+    const secure = cookie.secure ?? remoteOrigin.startsWith("https://");
+    await args.to.set({
+      domain,
+      expirationDate: cookie.expirationDate as number,
+      httpOnly: cookie.httpOnly ?? true,
+      name: cookie.name,
+      path: cookie.path ?? "/",
+      sameSite: "lax",
+      secure,
+      url: `${secure ? "https" : "http"}://${domain.replace(/^\./, "")}`,
+      value: cookie.value,
+    });
+  }
+  return cookies.length;
 }

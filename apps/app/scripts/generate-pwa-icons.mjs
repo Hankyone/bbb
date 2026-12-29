@@ -24,7 +24,7 @@ const icons = [
   "icon-512.png",
   "icon-192-maskable.png",
   "icon-512-maskable.png",
-  // Opaque white tile: iOS renders transparency in touch icons as black,
+  // Opaque tile: iOS renders transparency in touch icons as black,
   // and the system's dark/tinted home-screen treatments need a full-bleed
   // opaque source.
   "apple-touch-icon.png",
@@ -51,28 +51,33 @@ function outputFileName(file, color) {
   return file.replace(/\.png$/u, `-${color}.png`);
 }
 
+function glyphCoverage(luma) {
+  const position = Math.min(1, Math.max(0, (luma - 14) / 46));
+  return position * position * (3 - 2 * position);
+}
+
+function pixelLuma(data, index) {
+  return (
+    0.2126 * data[index] + 0.7152 * data[index + 1] + 0.0722 * data[index + 2]
+  );
+}
+
 function tintTileIcon(data, colorRgb) {
   const output = Buffer.from(data);
   for (let index = 0; index < output.length; index += 4) {
-    const red = data[index];
-    const green = data[index + 1];
-    const blue = data[index + 2];
-    const alpha = data[index + 3];
-    if (alpha === 0) continue;
-
-    const luma = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-    if (luma >= 245) continue;
-
-    const maskAlpha = Math.round(
-      255 * Math.sqrt((245 - luma) / 245) * (alpha / 255),
-    );
-    if (maskAlpha <= 0) continue;
-
-    const ratio = maskAlpha / 255;
-    output[index] = Math.round(colorRgb[0] * ratio + 255 * (1 - ratio));
-    output[index + 1] = Math.round(colorRgb[1] * ratio + 255 * (1 - ratio));
-    output[index + 2] = Math.round(colorRgb[2] * ratio + 255 * (1 - ratio));
-    output[index + 3] = alpha;
+    const luma = pixelLuma(data, index);
+    const coverage = glyphCoverage(luma);
+    if (coverage === 0) continue;
+    const shade = Math.min(1.25, 0.5 + luma / 260);
+    for (let channel = 0; channel < 3; channel += 1) {
+      output[index + channel] = Math.min(
+        255,
+        Math.round(
+          colorRgb[channel] * shade * coverage +
+            data[index + channel] * (1 - coverage),
+        ),
+      );
+    }
   }
   return output;
 }
@@ -112,8 +117,8 @@ function generatedManifest(baseManifest, color) {
 }
 
 // Platforms use only the alpha channel of a monochrome icon as the tint
-// mask, so the glyph's darkness (against the tile's white backing) becomes
-// alpha — the same luma mask tintTileIcon uses to find glyph pixels.
+// mask, so the glyph's brightness (against the tile's black backing) becomes
+// alpha, using the same mask tintTileIcon uses to find glyph pixels.
 async function generatedMonochromePng(sourceFile) {
   const { data, info } = await sharp(join(publicDir, sourceFile))
     .ensureAlpha()
@@ -121,16 +126,9 @@ async function generatedMonochromePng(sourceFile) {
     .toBuffer({ resolveWithObject: true });
   const output = Buffer.from(data);
   for (let index = 0; index < output.length; index += 4) {
-    const luma =
-      0.2126 * data[index] +
-      0.7152 * data[index + 1] +
-      0.0722 * data[index + 2];
-    const maskAlpha =
-      luma >= 245
-        ? 0
-        : Math.round(
-            255 * Math.sqrt((245 - luma) / 245) * (data[index + 3] / 255),
-          );
+    const maskAlpha = Math.round(
+      glyphCoverage(pixelLuma(data, index)) * data[index + 3],
+    );
     output[index] = 255;
     output[index + 1] = 255;
     output[index + 2] = 255;

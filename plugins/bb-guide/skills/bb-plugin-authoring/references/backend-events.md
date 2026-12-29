@@ -11,7 +11,7 @@ bb.events.on("experimental_environment.removed", ({ removal }) => { ... });
 bb.events.on("experimental_host.deleted", ({ host }) => { ... });
 bb.events.on("thread.created", ({ thread }) => { ... });
 bb.events.on("thread.active", ({ thread }) => { ... });
-bb.events.on("thread.idle", ({ thread, lastAssistantText }) => { ... });   // lastAssistantText: final root reply of the latest turn, or null
+bb.events.on("thread.idle", ({ thread, lastAssistantText, silent }) => { ... }); // lastAssistantText: final root reply of the latest turn, or null; silent: below
 bb.events.on("thread.failed", ({ thread, error }) => { ... });             // error: string | null
 bb.events.on("thread.archived", ({ thread }) => { ... });
 bb.events.on("thread.unarchived", ({ thread }) => { ... });
@@ -24,10 +24,15 @@ bb.events.on("message.cancelled", ({ entry }) => { ... });                 // ro
 bb.events.on("experimental_thread.settled", (event) => { ... });           // one terminal outcome, below
 ```
 
-**Events are announcements core makes.** Handlers run fire-and-forget after
-the change, can never block or veto it, and their return value is ignored;
-errors are caught, logged, and counted in `bb plugin list` handler stats. The
-surface that asks is `bb.experimental_hooks`, below.
+**Events are announcements core makes.** Handlers run after the change and
+cannot block or veto it; return values are ignored, and errors are logged and
+counted in `bb plugin list`. `bb.experimental_hooks`, below, is what asks.
+
+**Waking an agent that may have nothing to say?** Tell it to reply only
+`::silent`. When a turn took only plugin or `background: true` messages and
+every final reply is `::silent`, bb keeps the thread read, hides the reply,
+folds the turn into the "background updates" row, and passes `silent: true` with
+`thread.idle` and the `completed` outcome. Notify nobody when it is set.
 
 **Keeping a record per run? Close it from `experimental_thread.settled`.** It
 fires with every `thread.idle` (`outcome: "completed"`, `lastAssistantText`),
@@ -71,7 +76,6 @@ bb.events.on("turn.failed", async (event) => {
   await bb.sdk.threads.retry({
     threadId: event.threadId,
     turnRequestId: event.requestId,
-    // omit sendAt to attempt now
     ...(resetsAt === null ? {} : { sendAt: resetsAt + 15_000 }),
     reason: "Rate limited", // shown verbatim on the queued row
   });
@@ -85,15 +89,14 @@ verbatim, an accepted one is continued with a nudge. The next failure's
 is attempted now, still through the `message.dispatch` hook. Core allows one
 live retry per original turn and no ceiling beyond that — the cap is yours.
 
-The seven `thread.*` events carry `thread`, the same DTO
-`GET /api/v1/threads/:id` serves, and reach every loaded plugin regardless of
-sidebar visibility. `thread.active` fires when an applied lifecycle
-transition enters the running `active` state. `thread.archived` fires after a
-thread is archived, including cascade archives (archiving a parent archives
-its children too, each with its own event). `thread.unarchived` fires after a
-thread comes back; nothing is provisioned at that moment — an environment
-provider that tore its folder down is asked for one again when the thread
-next needs to run, so this is where to start warming one up.
+The seven `thread.*` events carry `thread`, the DTO `GET /api/v1/threads/:id`
+serves, and reach every loaded plugin regardless of sidebar visibility.
+`thread.active` fires when an applied lifecycle transition enters the running
+`active` state. `thread.archived` fires after a thread is archived, and once for
+each child archived with its parent. `thread.unarchived` fires after a thread
+comes back; nothing is provisioned at that moment — an environment provider that
+tore its folder down is asked for one again when the thread next needs to run,
+so this is where to start warming one up.
 
 Events that occur while your plugin is unloaded are not replayed. Register
 handlers first, then reconcile tracked threads once at startup, with
@@ -120,12 +123,11 @@ removed it or its machine provider finished tearing it down. `host` is the publi
 host DTO as it was at removal; `bb.sdk.hosts.get` answers 404 for it afterwards, so
 drop any per-host state here.
 
-`experimental_environment.removed` fires after an environment provider's
-removal succeeds and is committed. `removal` holds `environmentId`,
-`removedAt`, and the pre-removal `hostId`, `path`, and `providerOwnedPath`.
-Provider success does not guarantee the path was deleted. Delivery is
-ephemeral, so reconcile external state on startup, reconnect, and
-periodically.
+`experimental_environment.removed` fires after an environment provider's removal
+succeeds and is committed. `removal` holds `environmentId`, `removedAt`, and the
+pre-removal `hostId`, `path`, and `providerOwnedPath`. Provider success does not
+guarantee the path was deleted. Delivery is ephemeral, so reconcile external
+state on startup, reconnect, and periodically.
 
 ### bb.experimental_hooks — the dispatch checkpoint (Next: see backend-ui-lifecycle.md)
 
@@ -193,22 +195,20 @@ A `wait` QUEUES the message as a row whose `waitingOn` names your plugin and
 carries your reason verbatim. The row sits in the thread's queue with a card, a
 Send-now and a Cancel — the same row a user's own queued message uses.
 
-**Where a wait is visible.** In two places, and neither is the timeline:
-the queued card above the composer, which shows your reason, and the thread's
-sidebar row, which shows a clock while the thread holds queued work and is not
-itself running. Queueing appends no thread event, so a `wait` never writes
-anything into the transcript the model or the user reads back.
+**Where a wait is visible.** The queued card above the composer shows your
+reason, and the thread's sidebar row shows a clock while it holds queued work
+and is not running. Queueing appends no thread event, so a `wait` never reaches
+the transcript the model or the user reads back.
 
-**How a wait clears.** You never release a row — you ask core to re-decide it.
-It clears when your `recheckAt` comes due, when any plugin calls
+**How a wait clears.** You never release a row; core re-decides it when your
+`recheckAt` comes due, when any plugin calls
 `bb.experimental_hooks.recheck("message.dispatch")`, or when the orphan sweep
-clears a wait whose plugin stopped running. Every one of those re-runs the full
-pass, including your own handler, so a still-blocked message re-queues. The
-user's Send now skips the hook pass and dispatches the row even while your
-handler would wait or reject.
+clears a wait whose plugin stopped running. Each re-runs the full pass, your
+handler included, so a still-blocked message re-queues. The user's Send now
+skips the hook pass and dispatches the row even while your handler would wait or
+reject.
 
 ```ts
-// The condition your waits depend on changed. Ask core to re-ask.
 await bb.experimental_hooks.recheck("message.dispatch");
 ```
 

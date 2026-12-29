@@ -91,6 +91,7 @@ function toRunningShell(record: TerminalRecord): RunningShell | null {
 function toScope(
   query: TerminalListQuery,
 ): Parameters<Api["list"]>[0]["scope"] {
+  if (query.active !== undefined) return { kind: "active" };
   if (query.threadId !== undefined) {
     return { kind: "thread", threadId: query.threadId };
   }
@@ -274,6 +275,7 @@ export class TerminalSessions implements ShellOwner {
         listTerminalSessionsChangedSince(db, since).map(toRecord),
       check: (scope) =>
         checked(() => {
+          if (scope.kind === "active") return;
           if (scope.kind === "thread") requirePublicThread(db, scope.threadId);
           else if (scope.kind === "environment")
             requireEnvironment(db, scope.environmentId);

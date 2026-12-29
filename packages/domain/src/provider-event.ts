@@ -77,6 +77,12 @@ const providerErrorCategoryValues = [
 export const providerErrorCategorySchema = z.enum(providerErrorCategoryValues);
 export type ProviderErrorCategory = z.infer<typeof providerErrorCategorySchema>;
 
+export const providerRetrySchema = z.object({
+  attempt: z.number().int().positive(),
+  maxAttempts: z.number().int().positive(),
+  delayMs: z.number().nonnegative(),
+});
+
 export const providerErrorInfoSchema = z.object({
   category: providerErrorCategorySchema,
   providerCode: z.string().nullable(),
@@ -157,6 +163,9 @@ export type ThreadEventPlanStep = z.infer<typeof threadEventPlanStepSchema>;
 const itemPresentationField = {
   presentation: threadEventItemPresentationSchema.optional(),
 };
+
+export const agentMessagePhaseSchema = z.enum(["commentary", "final"]);
+export type AgentMessagePhase = z.infer<typeof agentMessagePhaseSchema>;
 
 const threadEventWebSearchItemSchema = z.object({
   type: z.literal("webSearch"),
@@ -418,6 +427,7 @@ export const threadEventItemSchema = z.discriminatedUnion("type", [
     type: z.literal("agentMessage"),
     id: z.string(),
     text: z.string(),
+    phase: agentMessagePhaseSchema.optional(),
     ...itemPresentationField,
     parentToolCallId: z.string().optional(),
   }),
@@ -668,6 +678,7 @@ const providerEventOptions = [
     message: z.string(),
     detail: z.string().optional(),
     willRetry: z.boolean().optional(),
+    retry: providerRetrySchema.optional(),
     errorInfo: providerErrorInfoSchema.optional(),
   }),
   z.object({

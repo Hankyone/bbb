@@ -22,14 +22,6 @@ import { fileURLToPath } from "node:url";
 import { HOST_DAEMON_PROTOCOL_VERSION } from "@bb/host-daemon-contract";
 
 const execFileAsync = execHostFile;
-const HOST_DEPENDENCIES = [
-  "@parcel/watcher",
-  "fs-native-extensions",
-  "node-pty",
-  "pino",
-  "pino-pretty",
-  "pino-roll",
-] as const;
 const HOST_DAEMON_FILES = [
   "bb",
   "bb.cmd",
@@ -62,6 +54,7 @@ interface CreateBbAppArtifactServiceOptions {
 }
 
 interface BbAppPackageJson {
+  bbHostDependencies: string[];
   dependencies: Record<string, string>;
   engines: { node: string };
   name: "bb-app";
@@ -108,6 +101,9 @@ async function readBbAppPackageJson(
     parsed.name !== "bb-app" ||
     !("version" in parsed) ||
     typeof parsed.version !== "string" ||
+    !("bbHostDependencies" in parsed) ||
+    !Array.isArray(parsed.bbHostDependencies) ||
+    !parsed.bbHostDependencies.every((name) => typeof name === "string") ||
     !("dependencies" in parsed) ||
     !isStringRecord(parsed.dependencies) ||
     !("engines" in parsed) ||
@@ -122,6 +118,7 @@ async function readBbAppPackageJson(
     throw new Error(`Expected a bb-app package at ${packageRoot}`);
   }
   return {
+    bbHostDependencies: parsed.bbHostDependencies,
     dependencies: parsed.dependencies,
     engines: { node: parsed.engines.node },
     name: parsed.name,
@@ -162,7 +159,7 @@ export async function resolveBbAppPackage(
 
 function hostPackageJson(packageJson: BbAppPackageJson): object {
   const dependencies = Object.fromEntries(
-    HOST_DEPENDENCIES.map((name) => {
+    packageJson.bbHostDependencies.map((name) => {
       const version = packageJson.dependencies[name];
       if (version === undefined) {
         throw new Error(`bb-app is missing host dependency ${name}`);
@@ -184,6 +181,7 @@ function hostPackageJson(packageJson: BbAppPackageJson): object {
     files: ["dist", "host-daemon", "README.md"],
     engines: packageJson.engines,
     dependencies,
+    bbHostDependencies: packageJson.bbHostDependencies,
   };
 }
 

@@ -113,6 +113,7 @@ export function createSidebarNavigationRows(
 
 export function getSidebarNavigationRowContent(
   row: SidebarNavigationRow,
+  subPath = "",
 ): PaneContent | null {
   if (row.action.kind === "new-thread") return NEW_THREAD_CONTENT;
   const chrome = row.panelEntry?.chrome;
@@ -121,7 +122,11 @@ export function getSidebarNavigationRowContent(
         kind: "plugin-panel",
         pluginId: chrome.pluginId,
         panelPath: chrome.path,
-        subPath: "",
+        subPath: subPath
+          .split("/")
+          .filter((segment) => segment.length > 0)
+          .map((segment) => encodeURIComponent(segment))
+          .join("/"),
       }
     : null;
 }
@@ -195,7 +200,8 @@ export function isSameSidebarNavigationItem(
     left.badge?.count === right.badge?.count &&
     left.badge?.text === right.badge?.text &&
     left.badge?.tone === right.badge?.tone &&
-    left.badge?.label === right.badge?.label
+    left.badge?.label === right.badge?.label &&
+    left.badge?.subPath === right.badge?.subPath
   );
 }
 

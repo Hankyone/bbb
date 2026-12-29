@@ -65,6 +65,14 @@ export function bindSdkToPlugin(
         });
         return response;
       },
+      async experimental_push(args) {
+        const response = await sdk.environments.experimental_push(args);
+        invalidateEnvironmentActionQueries({
+          environmentId: args.environmentId,
+          queryClient,
+        });
+        return response;
+      },
       async archiveThreads(args) {
         const transaction = await beginArchiveEnvironmentThreadsTransaction({
           environmentId: args.environmentId,

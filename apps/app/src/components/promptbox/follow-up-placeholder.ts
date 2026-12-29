@@ -18,7 +18,7 @@ export function getFollowUpPromptPlaceholder(
     case "pending":
     case "idle":
     case "active":
-      return "Ask for a follow-up. @ to mention files, folders, sections, or threads";
+      return "Ask for a follow-up";
     default:
       return assertNever(displayStatus);
   }

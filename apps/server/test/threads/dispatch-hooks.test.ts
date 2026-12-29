@@ -323,6 +323,7 @@ describe("pending admission races", () => {
       expect(stale.status).toBe("pending");
       const attempt = (text: string) =>
         attemptDispatch(harness.deps, {
+          background: false,
           senderUserId: null,
           systemNotice: null,
           thread: stale,
@@ -767,6 +768,7 @@ describe("message.dispatch hook message author", () => {
       const originalRequestId = createClientTurnRequestId();
 
       await attemptDispatch(harness.deps, {
+        background: false,
         senderUserId: null,
         systemNotice: null,
         thread,
@@ -1010,6 +1012,7 @@ describe("message.dispatch hook message author", () => {
       });
 
       await attemptDispatch(harness.deps, {
+        background: false,
         senderUserId: null,
         systemNotice: null,
         thread,
@@ -1140,6 +1143,7 @@ describe("message.dispatch grouped authors", () => {
         installHooks(registry);
         const rows = authors.map((author, index) =>
           createQueuedThreadMessage(harness.db, harness.deps.hub, {
+            background: false,
             senderUserId: null,
             threadId: thread.id,
             content: textInput(`message ${index + 1}`),
@@ -1329,6 +1333,7 @@ describe("message.dispatch hooks on the queue drain", () => {
       );
       installHooks(registry);
       createQueuedThreadMessage(harness.db, harness.deps.hub, {
+        background: false,
         senderUserId: null,
         threadId: thread.id,
         content: textInput("released draft"),

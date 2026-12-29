@@ -1,5 +1,5 @@
 import { upsertProjectExecutionDefaults } from "@bb/db";
-import { threadSchema } from "@bb/domain";
+import { threadSchema, threadScope, type Thread } from "@bb/domain";
 import { describe, expect, it } from "vitest";
 import { waitForQueuedCommand } from "../helpers/commands.js";
 import { readJson } from "../helpers/json.js";
@@ -7,10 +7,12 @@ import {
   seedEnvironment,
   seedHostSession,
   seedProjectWithSource,
+  seedThread,
 } from "../helpers/seed.js";
 import { withTestHarness, type TestAppHarness } from "../helpers/test-app.js";
 import { installFakeGitWorktreeProvider } from "../helpers/environment-provider.js";
 import { resolvePendingThreadSessionOptions } from "../../src/services/threads/thread-session-options.js";
+import { appendThreadEvent } from "../../src/services/threads/thread-events.js";
 import { availableModelFixture } from "../helpers/available-models.js";
 import { registerProviderHostRpcResponder } from "../helpers/host-rpc.js";
 
@@ -54,7 +56,7 @@ function registerDaybreakCatalog(
   });
 }
 
-async function startedModel(harness: TestAppHarness, response: Response) {
+async function startedOptions(harness: TestAppHarness, response: Response) {
   expect(response.status).toBe(201);
   const thread = threadSchema.parse(await readJson(response));
   const start = await waitForQueuedCommand(
@@ -62,9 +64,36 @@ async function startedModel(harness: TestAppHarness, response: Response) {
     ({ command }) =>
       command.type === "thread.start" && command.threadId === thread.id,
   );
-  return start.command.type === "thread.start"
-    ? start.command.options.model
-    : null;
+  if (start.command.type !== "thread.start") {
+    throw new Error("expected a thread.start command");
+  }
+  return { thread, options: start.command.options };
+}
+
+async function startedModel(harness: TestAppHarness, response: Response) {
+  return (await startedOptions(harness, response)).options.model;
+}
+
+function reportDaybreak(
+  harness: TestAppHarness,
+  thread: Thread,
+  value: boolean,
+) {
+  appendThreadEvent(harness.deps, {
+    threadId: thread.id,
+    environmentId: thread.environmentId,
+    type: "thread/extensionState/updated",
+    scope: threadScope(),
+    data: {
+      providerThreadId: `provider-${thread.id}`,
+      kind: "bb/session-options",
+      payload: {
+        options: [
+          { type: "boolean", id: "daybreak", label: "Daybreak", value },
+        ],
+      },
+    },
+  });
 }
 
 async function createThread(
@@ -74,6 +103,7 @@ async function createThread(
     projectId: string;
     sessionOptions?: unknown;
     model?: string | null;
+    parentThreadId?: string;
   },
 ) {
   return harness.app.request("/api/v1/threads", {
@@ -88,6 +118,9 @@ async function createThread(
       ...(args.sessionOptions === undefined
         ? {}
         : { sessionOptions: args.sessionOptions }),
+      ...(args.parentThreadId === undefined
+        ? {}
+        : { parentThreadId: args.parentThreadId }),
       environment: {
         type: "host",
         hostId: args.hostId,
@@ -108,7 +141,7 @@ function seedWorkspace(harness: TestAppHarness, name: string) {
     hostId: host.id,
     path: `/tmp/${name}-project`,
   });
-  seedEnvironment(harness.deps, {
+  const environment = seedEnvironment(harness.deps, {
     hostId: host.id,
     projectId: project.id,
     path: `/tmp/${name}-workspace`,
@@ -125,7 +158,7 @@ function seedWorkspace(harness: TestAppHarness, name: string) {
     }),
     { locate: () => ({ path: `/tmp/${name}-workspace`, reuse: true }) },
   );
-  return { host, session, project };
+  return { host, session, project, environment };
 }
 
 describe("session options chosen when a thread is created", () => {
@@ -285,6 +318,70 @@ describe("session options chosen when a thread is created", () => {
           }),
         ),
       ).toBe("gpt-unlisted");
+    });
+  });
+
+  it("starts a child thread with its parent's Daybreak unless the spawn chooses it or names a model that cannot run with it", async () => {
+    await withTestHarness(async (harness) => {
+      const { host, session, project, environment } = seedWorkspace(
+        harness,
+        "create-options-child",
+      );
+      registerDaybreakCatalog(harness, {
+        hostId: host.id,
+        sessionId: session.id,
+      });
+      const spawnChild = (
+        parentThreadId: string,
+        args: { sessionOptions?: unknown; model?: string } = {},
+      ) =>
+        createThread(harness, {
+          hostId: host.id,
+          projectId: project.id,
+          model: args.model ?? "gpt-both",
+          parentThreadId,
+          ...(args.sessionOptions === undefined
+            ? {}
+            : { sessionOptions: args.sessionOptions }),
+        });
+
+      const parent = seedThread(harness.deps, {
+        projectId: project.id,
+        environmentId: environment.id,
+      });
+      reportDaybreak(harness, parent, true);
+
+      const inherited = await startedOptions(
+        harness,
+        await spawnChild(parent.id),
+      );
+      expect(inherited.options.sessionOptions).toEqual({ daybreak: true });
+      expect(
+        resolvePendingThreadSessionOptions(harness.db, inherited.thread.id),
+      ).toEqual({ daybreak: true });
+
+      const chosen = await startedOptions(
+        harness,
+        await spawnChild(parent.id, { sessionOptions: { daybreak: false } }),
+      );
+      expect(chosen.options.sessionOptions).toEqual({ daybreak: false });
+
+      const standard = await startedOptions(
+        harness,
+        await spawnChild(parent.id, { model: "gpt-standard" }),
+      );
+      expect(standard.options.model).toBe("gpt-standard");
+      expect(standard.options).not.toHaveProperty("sessionOptions");
+
+      const plainParent = seedThread(harness.deps, {
+        projectId: project.id,
+        environmentId: environment.id,
+      });
+      const plainChild = await startedOptions(
+        harness,
+        await spawnChild(plainParent.id),
+      );
+      expect(plainChild.options).not.toHaveProperty("sessionOptions");
     });
   });
 });

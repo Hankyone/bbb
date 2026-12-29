@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "5a2c6d7f-ecbd-404b-baee-91c38a401c76",
+  "id": "073ac35e-757a-42d8-9b8d-1afd9ccf177d",
   "prevId": "ebb56de4-68e4-433f-bf12-f847fb00a1d8",
   "tables": {
     "app_settings": {
@@ -3213,6 +3213,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "priority": {
+          "name": "priority",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
         },
         "sort_key": {
           "name": "sort_key",

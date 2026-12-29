@@ -11,6 +11,7 @@ import { createNodeWebsocketFactory } from "@bb/sdk/node-websocket";
 import { websocketHeaders } from "../server-auth.js";
 import {
   terminalServerMessageSchema,
+  type TerminalResourceUsage,
   type TerminalSession,
 } from "@bb/server-contract";
 import { action, CliExitError, CliUsageError } from "../action.js";
@@ -54,7 +55,11 @@ interface TerminalScopeOptions {
 }
 
 interface TerminalListOptions
-  extends TerminalJsonOptions, TerminalScopeOptions {}
+  extends TerminalJsonOptions, TerminalScopeOptions {
+  active?: boolean;
+}
+
+type TerminalScopedListScope = Exclude<TerminalListScope, { kind: "active" }>;
 
 interface TerminalStartOptions
   extends TerminalJsonOptions, TerminalScopeOptions {
@@ -130,16 +135,47 @@ export function registerTerminalCommands(
   addTerminalScopeOptions(
     terminal
       .command("list")
-      .description("List terminal sessions in exactly one scope")
+      .description(
+        "List terminal sessions in exactly one scope, or every running one with --active",
+      )
+      .option(
+        "--active",
+        "List starting and running terminals across all threads, environments, and machines",
+      )
       .option("--json", "Print machine-readable JSON output"),
   ).action(
     action(async (opts: TerminalListOptions) => {
       const sdk = createCliBbSdk(getUrl());
+      const active = opts.active === true;
       const result = await sdk.terminals.list({
-        scope: await resolveTerminalListScope(opts, getUrl()),
+        scope: await resolveTerminalListOrActiveScope(opts, getUrl()),
       });
       if (outputJson(opts, result)) return;
-      printTerminalTable(result.sessions);
+      printTerminalTable(result.sessions, { showOwner: active });
+    }),
+  );
+
+  addTerminalScopeOptions(
+    terminal
+      .command("usage")
+      .description(
+        "Show memory used by each running terminal and the programs it started, in exactly one scope or across all machines with --active",
+      )
+      .option(
+        "--active",
+        "Show usage for running terminals across all threads, environments, and machines",
+      )
+      .option("--json", "Print machine-readable JSON output"),
+  ).action(
+    action(async (opts: TerminalListOptions) => {
+      const sdk = createCliBbSdk(getUrl());
+      const scope = await resolveTerminalListOrActiveScope(opts, getUrl());
+      const [list, usage] = await Promise.all([
+        sdk.terminals.list({ scope }),
+        sdk.terminals.usage({ scope }),
+      ]);
+      if (outputJson(opts, usage)) return;
+      printTerminalUsageTable(list.sessions, usage.terminals);
     }),
   );
 
@@ -533,7 +569,7 @@ function addTerminalScopeOptions(command: Command): Command {
 async function resolveTerminalListScope(
   opts: TerminalScopeOptions,
   serverUrl: string,
-): Promise<TerminalListScope> {
+): Promise<TerminalScopedListScope> {
   const machine = resolveTerminalMachineSelector(opts);
   assertExactlyOneTerminalScope({
     environment: opts.environment,
@@ -716,9 +752,85 @@ function parseNonNegativeInteger(value: string, label: string): number {
   return parsed;
 }
 
-function printTerminalTable(sessions: TerminalSession[]): void {
+async function resolveTerminalListOrActiveScope(
+  opts: TerminalListOptions,
+  url: string,
+): Promise<TerminalListScope> {
+  if (opts.active !== true) return resolveTerminalListScope(opts, url);
+  if (
+    [opts.thread, opts.environment, opts.machine, opts.host, opts.cwd].some(
+      (value) => value !== undefined,
+    )
+  ) {
+    throw new CliUsageError({
+      code: "invalid_value",
+      hint: null,
+      message: "--active cannot be combined with a terminal scope.",
+    });
+  }
+  return { kind: "active" };
+}
+
+function formatMemoryBytes(bytes: number): string {
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+  return `${Math.round(mb)} MB`;
+}
+
+function printTerminalUsageTable(
+  sessions: TerminalSession[],
+  usage: readonly TerminalResourceUsage[],
+): void {
+  const usageById = new Map(usage.map((entry) => [entry.terminalId, entry]));
+  const running = sessions.filter((session) => session.status === "running");
+  if (running.length === 0) {
+    console.log("No running terminal sessions found");
+    return;
+  }
+  const rows = running.map((session) => {
+    const entry = usageById.get(session.id);
+    return [
+      session.id,
+      session.title,
+      entry === undefined ? "unknown" : formatMemoryBytes(entry.memoryBytes),
+      entry === undefined ? "" : String(entry.processCount),
+    ];
+  });
+  printBorderlessTable(
+    {
+      head: ["ID", "Title", "Memory", "Processes"],
+      colWidths: columnWidths(rows, [12, 24, 10, 10]),
+    },
+    rows,
+  );
+}
+
+function terminalOwner(session: TerminalSession): string {
+  return session.threadId ?? session.environmentId ?? session.hostId;
+}
+
+function printTerminalTable(
+  sessions: TerminalSession[],
+  options: { showOwner: boolean } = { showOwner: false },
+): void {
   if (sessions.length === 0) {
     console.log("No terminal sessions found");
+    return;
+  }
+  if (options.showOwner) {
+    const rows = sessions.map((session) => [
+      session.id,
+      session.title,
+      session.status,
+      terminalOwner(session),
+    ]);
+    printBorderlessTable(
+      {
+        head: ["ID", "Title", "Status", "Thread / scope"],
+        colWidths: columnWidths(rows, [12, 24, 14, 18]),
+      },
+      rows,
+    );
     return;
   }
   const rows = sessions.map((session) => [

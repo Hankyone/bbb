@@ -6,6 +6,7 @@ import type {
   SystemChangeKind,
   ThreadChangeKind,
   ThreadEventType,
+  ThreadExecutionState,
   ThreadStatusChangeMetadata,
   ThreadWithRuntime,
 } from "@bb/domain";
@@ -20,6 +21,7 @@ import {
   getFetchingThreadListQueryKeys,
   isArchivedThreadListQueryKey,
   updateCachedThreadListPendingInteractionState,
+  updateCachedThreadExecutionState,
   updateCachedThreadListStatusState,
   updateCachedThreadStatusState,
 } from "./query-cache";
@@ -50,9 +52,12 @@ import {
   allSystemThemesQueryKeyPrefix,
   allTerminalsQueryKeyPrefix,
   environmentFilePreviewQueryKeyPrefix,
+  fileVersionQueryKeyPrefix,
+  isWorkingTreePreviewQueryKey,
   hostsQueryKey,
   serverMoveStatusQueryKey,
   systemAppUpdateQueryKey,
+  systemPrivateBuildQueryKey,
   pluginInstallJobsQueryKey,
   pluginUpdateJobsQueryKey,
   sidebarNavigationQueryKey,
@@ -361,6 +366,7 @@ export const REALTIME_THREAD_CHANGE_REGISTRY = {
   },
   "events-appended": {
     flush: "debounced",
+    patch: [patchThreadExecutionState],
     dirty: [
       dirtyThreadListQueriesForBackgroundActivity,
       dirtyThreadDetailQueriesForBackgroundActivity,
@@ -605,6 +611,7 @@ interface RealtimeDirtyContext {
 interface ThreadRealtimeDirtyContext extends RealtimeDirtyContext {
   backgroundActivityChanged: boolean | undefined;
   eventTypes: readonly ThreadEventType[] | undefined;
+  execution: ThreadExecutionState | null | undefined;
   timelineSequence: number | undefined;
   flushOnce: (key: string) => boolean;
   hasPendingInteraction: boolean | undefined;
@@ -648,6 +655,7 @@ interface ExecuteRealtimeDirtyHandlersArgs<
 }
 
 interface ThreadRealtimePatchContext {
+  execution: ThreadExecutionState | null | undefined;
   hasPendingInteraction: boolean | undefined;
   queryClient: QueryClient;
   statusChange: ThreadStatusChangeMetadata | undefined;
@@ -742,13 +750,15 @@ function dirtyThreadListQueries(context: ThreadRealtimeDirtyContext): void {
 
 function dirtyActiveThreadListQueries(
   context: ThreadRealtimeDirtyContext,
+  includeSearch = true,
 ): void {
-  invalidateThreadListQueries(context, false);
+  invalidateThreadListQueries(context, false, includeSearch);
 }
 
 function invalidateThreadListQueries(
   { projectId, queryClient }: ThreadRealtimeDirtyContext,
   includeArchived: boolean,
+  includeSearch = true,
 ): void {
   const listQueryKeys = projectId
     ? [
@@ -777,7 +787,7 @@ function invalidateThreadListQueries(
   }
   for (const queryKey of [
     sidebarNavigationQueryKey(),
-    threadSearchQueryKeyPrefix(),
+    ...(includeSearch ? [threadSearchQueryKeyPrefix()] : []),
   ]) {
     invalidateQueryKeyWithThrottledActiveRefetch({
       exact: false,
@@ -791,19 +801,61 @@ function invalidateThreadListQueries(
 function dirtyThreadListQueriesForBackgroundActivity(
   context: ThreadRealtimeDirtyContext,
 ): void {
-  if (context.backgroundActivityChanged !== true) {
+  if (
+    context.backgroundActivityChanged !== true &&
+    !executionStatusChanged(context)
+  ) {
     return;
   }
-  dirtyActiveThreadListQueries(context);
+  dirtyActiveThreadListQueries(
+    context,
+    context.backgroundActivityChanged === true,
+  );
 }
 
 function dirtyThreadDetailQueriesForBackgroundActivity(
   context: ThreadRealtimeDirtyContext,
 ): QueryKey[] {
-  if (context.backgroundActivityChanged !== true) {
+  if (
+    context.backgroundActivityChanged !== true &&
+    !executionStatusChanged(context)
+  ) {
     return [];
   }
   return dirtyThreadDetailQueries(context);
+}
+
+function executionStatusChanged(context: ThreadRealtimeDirtyContext): boolean {
+  if (context.execution !== undefined) return false;
+  if (
+    context.eventTypes?.some(
+      (type) =>
+        type === "provider/error" ||
+        type === "thread/compacted" ||
+        type === "item/started" ||
+        type === "item/completed",
+    )
+  )
+    return true;
+  if (
+    !context.threadId ||
+    !context.eventTypes?.some(
+      (type) =>
+        type === "item/agentMessage/delta" ||
+        type === "item/reasoning/textDelta" ||
+        type === "item/reasoning/summaryTextDelta" ||
+        type === "item/commandExecution/outputDelta",
+    )
+  )
+    return false;
+  const thread =
+    context.queryClient.getQueryData<ThreadWithRuntime>(
+      threadQueryKey(context.threadId),
+    ) ?? getCachedThreadListPlaceholder(context.queryClient, context.threadId);
+  return (
+    thread?.runtime.execution?.phase === "retrying" ||
+    thread?.runtime.execution?.phase === "waiting"
+  );
 }
 
 function dirtyThreadDetailQueries({
@@ -979,7 +1031,10 @@ function dirtyThreadTerminalQueries({
   threadId,
 }: ThreadRealtimeDirtyContext): QueryKey[] {
   return threadId
-    ? [terminalsQueryKey({ kind: "thread", threadId })]
+    ? [
+        terminalsQueryKey({ kind: "thread", threadId }),
+        terminalsQueryKey({ kind: "active" }),
+      ]
     : [allTerminalsQueryKeyPrefix()];
 }
 
@@ -1029,6 +1084,15 @@ function patchThreadListPendingInteractionState({
     threadId,
     hasPendingInteraction,
   );
+}
+
+function patchThreadExecutionState({
+  execution,
+  queryClient,
+  threadId,
+}: ThreadRealtimePatchContext): void {
+  if (execution === undefined) return;
+  updateCachedThreadExecutionState(queryClient, threadId, execution);
 }
 
 function patchThreadStatusState({
@@ -1084,8 +1148,13 @@ function dirtyEnvironmentLiveWorkspaceStateQueries({
   environmentId,
   queryClient,
 }: EnvironmentRealtimeDirtyContext): void {
+  void queryClient.invalidateQueries(
+    { queryKey: fileVersionQueryKeyPrefix("environment", environmentId) },
+    { cancelRefetch: false },
+  );
   void queryClient.invalidateQueries({
     queryKey: environmentFilePreviewQueryKeyPrefix(environmentId),
+    predicate: ({ queryKey }) => !isWorkingTreePreviewQueryKey(queryKey),
   });
 }
 
@@ -1117,19 +1186,22 @@ function dirtyEnvironmentThreadListQueries({
 }
 
 function dirtyThreadStorageContentQueries({
+  queryClient,
   threadId,
 }: ThreadRealtimeDirtyContext): QueryKey[] {
+  void queryClient.invalidateQueries(
+    { queryKey: fileVersionQueryKeyPrefix("thread-storage", threadId) },
+    { cancelRefetch: false },
+  );
   if (!threadId) {
     return [
       allThreadStorageFilesQueryKeyPrefix(),
       allThreadStoragePathsQueryKeyPrefix(),
-      allThreadStorageFilePreviewQueryKeyPrefix(),
     ];
   }
   return [
     threadStorageFilesForThreadQueryKeyPrefix(threadId),
     threadStoragePathsForThreadQueryKeyPrefix(threadId),
-    threadStorageFilePreviewQueryKeyPrefix(threadId),
   ];
 }
 
@@ -1171,7 +1243,7 @@ function dirtyServerMoveStatusQueries(): QueryKey[] {
 }
 
 function dirtyAppUpdateStatusQueries(): QueryKey[] {
-  return [systemAppUpdateQueryKey()];
+  return [systemAppUpdateQueryKey(), systemPrivateBuildQueryKey()];
 }
 
 function dirtyPluginInstallJobQueries(): QueryKey[] {

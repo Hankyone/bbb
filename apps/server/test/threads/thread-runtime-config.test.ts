@@ -273,6 +273,87 @@ describe("thread runtime config", () => {
     );
   });
 
+  it.each([
+    {
+      childProviderId: "codex",
+      expectedPermissionMode: "full",
+      parentProviderId: null,
+      name: "defaults Codex root-thread execution permission mode to full",
+      requestedModel: "gpt-5",
+    },
+    {
+      childProviderId: "codex",
+      expectedPermissionMode: "full",
+      parentProviderId: "codex",
+      name: "defaults Codex child execution permission mode to full without parent history or project defaults",
+      requestedModel: "gpt-5",
+    },
+    {
+      childProviderId: "claude-code",
+      expectedPermissionMode: "full",
+      parentProviderId: null,
+      name: "defaults Claude Code root-thread execution permission mode to full",
+      requestedModel: "claude-sonnet-4-5",
+    },
+    {
+      childProviderId: "acp",
+      expectedPermissionMode: "auto",
+      parentProviderId: null,
+      name: "defaults other providers' root-thread execution permission mode to auto",
+      requestedModel: "gpt-5",
+    },
+    {
+      childProviderId: "pi",
+      expectedPermissionMode: "full",
+      parentProviderId: "pi",
+      name: "defaults Pi child execution permission mode to full",
+      requestedModel: "openai-codex/gpt-5.4",
+    },
+  ])(
+    "$name",
+    async ({
+      childProviderId,
+      expectedPermissionMode,
+      parentProviderId,
+      requestedModel,
+    }) => {
+      await withTestHarness(async (harness) => {
+        const { host } = seedHostSession(harness.deps, {
+          id: `host-runtime-${childProviderId}-${parentProviderId ?? "root"}`,
+        });
+        const { project } = seedProjectWithSource(harness.deps, {
+          hostId: host.id,
+        });
+        const environment = seedEnvironment(harness.deps, {
+          hostId: host.id,
+          projectId: project.id,
+        });
+        const parentThread =
+          parentProviderId === null
+            ? null
+            : seedThread(harness.deps, {
+                projectId: project.id,
+                environmentId: environment.id,
+                providerId: parentProviderId,
+              });
+        const thread = seedThread(harness.deps, {
+          projectId: project.id,
+          environmentId: environment.id,
+          parentThreadId: parentThread?.id ?? null,
+          providerId: childProviderId,
+        });
+
+        const execution = await buildExecutionOptions(
+          harness.deps,
+          { model: requestedModel },
+          { threadId: thread.id },
+        );
+
+        expect(execution.permissionMode).toBe(expectedPermissionMode);
+      });
+    },
+  );
+
   it("carries a bundled ACP agent's launch spec on thread start and turn submit", async () => {
     const providerId = "acp-opencode";
     const requestedModel = "opencode/default";

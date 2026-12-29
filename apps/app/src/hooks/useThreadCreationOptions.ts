@@ -499,6 +499,12 @@ export function useThreadCreationOptions(
     return providers[0]?.id ?? "";
   }, [providers, rawSelectedProviderId]);
 
+  const permissionModePreference: PermissionMode =
+    initialPermissionMode === undefined &&
+    (effectiveProviderId === "codex" || effectiveProviderId === "claude-code")
+      ? "full"
+      : rawPermissionMode;
+
   const { setValue: setStoredSelectedModel, value: storedSelectedModel } =
     usePromptBoxModelPreference(effectiveProviderId);
   const { setValue: setStoredServiceTier, value: storedServiceTier } =
@@ -806,7 +812,7 @@ export function useThreadCreationOptions(
   ]);
 
   const permissionMode = resolvePermissionModeSelection({
-    rawPermissionMode,
+    rawPermissionMode: permissionModePreference,
     permissionModes:
       allowedPermissionModes.length > 0
         ? allowedPermissionModes

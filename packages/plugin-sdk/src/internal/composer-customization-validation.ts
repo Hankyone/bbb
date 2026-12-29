@@ -254,6 +254,7 @@ function parseRegions(
   | "sendMenu"
   | "richText"
   | "experimental_popups"
+  | "experimental_placeholder"
 > {
   const actions = parseContributionArray<
     NonNullable<ComposerCustomization["actions"]>[number]
@@ -310,6 +311,19 @@ function parseRegions(
     },
     seenPopupIds,
   );
+
+  let placeholder: ComposerCustomization["experimental_placeholder"];
+  if (registration.experimental_placeholder !== undefined) {
+    if (typeof registration.experimental_placeholder === "function") {
+      placeholder = registration.experimental_placeholder as NonNullable<
+        ComposerCustomization["experimental_placeholder"]
+      >;
+    } else {
+      onRejected(
+        `${kind}.experimental_placeholder: must be a React component function when set`,
+      );
+    }
+  }
 
   let richText: ComposerCustomization["richText"];
   if (registration.richText !== undefined) {
@@ -368,6 +382,9 @@ function parseRegions(
     ...(sendMenu !== undefined ? { sendMenu } : {}),
     ...(richText !== undefined ? { richText } : {}),
     ...(popups !== undefined ? { experimental_popups: popups } : {}),
+    ...(placeholder !== undefined
+      ? { experimental_placeholder: placeholder }
+      : {}),
   };
 }
 

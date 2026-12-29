@@ -265,7 +265,7 @@ export function EnvironmentPickerUI({
       : null;
   const parsed = useMemo(() => parseEnvironmentValue(value), [value]);
 
-  const selectedMachineName = useMemo(() => {
+  const selectedMachineHost = useMemo(() => {
     if (!hasMultipleMachines || !availableMachines) return null;
     const machineHostId =
       parsed?.type === "provider" ? selectedProviderHostId : null;
@@ -273,9 +273,10 @@ export function EnvironmentPickerUI({
     return (
       availableMachines.hosts.find(
         (machineHost) => machineHost.id === machineHostId,
-      )?.name ?? null
+      ) ?? null
     );
   }, [hasMultipleMachines, parsed, availableMachines, selectedProviderHostId]);
+  const selectedMachineName = selectedMachineHost?.name ?? null;
 
   const selectedProvider = useMemo(
     () =>
@@ -423,6 +424,12 @@ export function EnvironmentPickerUI({
                 active={isLoading}
                 icon={isLoading ? "Spinner" : selected.icon}
                 iconClassName={COARSE_POINTER_COMPACT_ICON_SIZE_SHRINK_CLASS}
+              />
+            ) : selectedMachineHost !== null &&
+              !selectedProvider.machineProviderId ? (
+              <MachineIcon
+                host={selectedMachineHost}
+                className={COARSE_POINTER_COMPACT_ICON_SIZE_SHRINK_CLASS}
               />
             ) : (
               <EnvironmentProviderIcon

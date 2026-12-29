@@ -30,6 +30,7 @@ export function moveThreadStatus(
         failureKind: null,
         next: { ...stored, status: to },
         previous: stored,
+        silent: false,
         thread,
       });
       return result.kind === "written" ? result.thread : null;

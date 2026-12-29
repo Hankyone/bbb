@@ -22,7 +22,7 @@ export async function removeTree(target: string): Promise<void> {
   const options = {
     recursive: true,
     force: true,
-    maxRetries: process.platform === "win32" ? 5 : 0,
+    maxRetries: process.platform === "win32" ? 10 : 0,
   };
   try {
     await fs.rm(target, options);

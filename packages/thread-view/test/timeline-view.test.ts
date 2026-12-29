@@ -573,6 +573,27 @@ describe("buildTimelineViewRows", () => {
     expect(rows[1]?.kind).toBe("conversation");
   });
 
+  it("shows a still-running step the same way after a message arrives mid-command", () => {
+    const work = [
+      commandRow({ id: "command-done", sourceSeqStart: 1 }),
+      commandRow({
+        callId: "call-2",
+        command: "npx convex export",
+        id: "command-running",
+        sourceSeqStart: 2,
+        status: "pending",
+      }),
+    ];
+    const withoutMessage = buildTimelineViewRows(work);
+    const withMessage = buildTimelineViewRows([
+      ...work,
+      assistantRow({ id: "steer-like-message", sourceSeqStart: 3 }),
+    ]);
+
+    expect(withMessage.slice(0, -1)).toEqual(withoutMessage);
+    expect(withMessage.some((row) => row.kind === "step-summary")).toBe(false);
+  });
+
   it("collapses completed delegation children into a step-summary", () => {
     const rows = buildTimelineViewRows([
       delegationRow({

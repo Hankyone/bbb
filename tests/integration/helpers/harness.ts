@@ -83,6 +83,7 @@ import type {
 import { HostSharedPortCoordinator } from "../../../apps/server/src/ws/host-shared-ports.js";
 import { NotificationHub } from "../../../apps/server/src/ws/hub.js";
 import { WatchInterestCoordinator } from "../../../apps/server/src/ws/watch-interests.js";
+import { CheckoutStateRegistry } from "../../../apps/server/src/services/projects/project-host-ranking.js";
 import { createPublicApiClient } from "@bb/server-contract";
 import {
   killProcessesReferencingPath,
@@ -410,6 +411,7 @@ async function startIntegrationServer(
     terminalShells,
     walCheckpointer,
     watchInterests,
+    checkoutStates: new CheckoutStateRegistry(),
   };
   setPluginToolCallRegistry(new PluginToolCallRegistry({ logger: testLogger }));
   const { app, closeWebSockets, injectWebSocket, pluginService } = createApp(

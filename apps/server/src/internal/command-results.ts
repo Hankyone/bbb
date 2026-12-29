@@ -64,6 +64,12 @@ const commandResultSideEffectHandlers: CommandResultSideEffectHandlers = {
       ok: report.ok,
     });
   },
+  "workspace.push": ({ deps, command, report }) => {
+    notifyWorkspaceMutationResult(deps, {
+      environmentId: command.environmentId,
+      ok: report.ok,
+    });
+  },
 } satisfies CommandResultSideEffectHandlers;
 
 export function handleLiveCommandResultSideEffects<

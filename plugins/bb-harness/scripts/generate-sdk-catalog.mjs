@@ -19,7 +19,7 @@ const REPO_ROOT = path.resolve(PLUGIN_ROOT, "../..");
 const SDK_ROOT = path.join(REPO_ROOT, "packages/sdk");
 const SDK_ENTRY = path.join(SDK_ROOT, "src/core.ts");
 const CATALOG_FILE = "src/generated/sdk-catalog.snapshot.json";
-const FORMATTER = path.join(REPO_ROOT, "node_modules/.bin/oxfmt");
+const FORMATTER = path.join(REPO_ROOT, "node_modules/oxfmt/bin/oxfmt");
 const SKILL_DIR = "skills/bb-sdk";
 const HIDDEN_NAME = /^(?:InternalDoNotUse|internal_DO_NOT_USE_)/u;
 const MAX_DEPTH = 14;
@@ -862,8 +862,8 @@ function renderIndex(areas, methods) {
 
 function formatted(relative, content) {
   const result = spawnSync(
-    FORMATTER,
-    ["--stdin-filepath", path.join(PLUGIN_ROOT, relative)],
+    process.execPath,
+    [FORMATTER, "--stdin-filepath", path.join(PLUGIN_ROOT, relative)],
     { cwd: REPO_ROOT, input: content, encoding: "utf8" },
   );
   if (result.status !== 0) {

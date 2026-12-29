@@ -187,6 +187,21 @@ describe("toPluginPanel", () => {
 });
 
 describe("useBbNavigate thread and settings locations", () => {
+  it("does not re-render its caller on navigation, yet knows the current thread", () => {
+    let renders = 0;
+    const { navigate, navigationTypes } = renderNavigate({
+      renderLink: () => {
+        renders += 1;
+        return "/";
+      },
+    });
+    const mounted = renders;
+    act(() => navigate().toThread("thr_target"));
+    act(() => navigate().toThread("thr_target", { messageSeq: 7 }));
+    expect(navigationTypes.slice(1)).toEqual(["PUSH", "REPLACE"]);
+    expect(renders).toBe(mounted);
+  });
+
   it("starts the destination detail and timeline on click before the thread view mounts", () => {
     const { navigate, locations, queryClient } = renderNavigate();
     act(() => navigate().toThread("thr_target"));

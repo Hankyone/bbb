@@ -3,10 +3,7 @@ import { execFile } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import {
-  buildNodeEsmEntry,
-  copyDirectory,
-} from "../../../scripts/build-utils.mjs";
+import { copyDirectory } from "../../../scripts/build-utils.mjs";
 
 const execFileAsync = promisify(execFile);
 const scriptsDir = dirname(fileURLToPath(import.meta.url));
@@ -23,50 +20,15 @@ async function assertPathExists(pathToCheck, label) {
   }
 }
 
-async function copyBuildOutput({ from, label, to }) {
+async function copyBuildOutput({ from, keep, label, to }) {
   await assertPathExists(from, label);
-  await copyDirectory({ from, to });
+  await copyDirectory({ from, keep, to });
 }
 
-async function buildPublicSdkDeclarations() {
-  await execFileAsync(
-    "node",
-    [resolve(scriptsDir, "build-public-sdk-dts.mjs")],
-    { cwd: packageRoot },
-  );
-}
-
-const entrypoints = [
-  ["bb-app", "bb-app.js"],
-  ["bb", "bb.js"],
-  ["bb-server", "bb-server.js"],
-  ["bb-host-daemon", "bb-host-daemon.js"],
-];
-
-for (const [sourceName, outputName] of entrypoints) {
-  await buildNodeEsmEntry({
-    cleanDist: sourceName === "bb-app",
-    entryPoint: resolve(packageRoot, "src", "bin", `${sourceName}.ts`),
-    executable: true,
-    outfile: resolve(packageRoot, "dist", outputName),
-    packageRoot,
-  });
-}
-
-await buildNodeEsmEntry({
-  cleanDist: false,
-  entryPoint: resolve(packageRoot, "src", "public-sdk.ts"),
-  outfile: resolve(packageRoot, "dist", "index.js"),
-  packageRoot,
-});
-await buildPublicSdkDeclarations();
-await buildNodeEsmEntry({
-  cleanDist: false,
-  entryPoint: resolve(scriptsDir, "prune-bb-chunks.mjs"),
-  outfile: resolve(packageRoot, "dist", "prune-bb-chunks.mjs"),
-  packageRoot,
-});
-
+await assertPathExists(
+  resolve(packageRoot, "dist", "bb-app.js"),
+  "bb-app's own dist (the build:dist script)",
+);
 await copyBuildOutput({
   from: resolve(workspaceRoot, "apps", "app", "dist"),
   label: "@bb/app dist",
@@ -74,6 +36,7 @@ await copyBuildOutput({
 });
 await copyBuildOutput({
   from: resolve(workspaceRoot, "apps", "server", "dist"),
+  keep: ["builtin-plugins"],
   label: "@bb/server dist",
   to: resolve(packageRoot, "server", "dist"),
 });

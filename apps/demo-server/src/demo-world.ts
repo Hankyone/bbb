@@ -30,6 +30,7 @@ import {
   type SystemAppUpdateStatus,
   type SystemCliCommandStatus,
   type ServerMoveStatusResponse,
+  type ProjectHostRankingsResponse,
   type UiPreferencesResponse,
   type ThreadTimelineResponse,
 } from "@bb/server-contract";
@@ -345,6 +346,8 @@ export class DemoWorld {
           return json(PLUGIN_CONTRIBUTIONS);
         case "/sidebar-bootstrap":
           return json(sidebarBootstrap(this.views(now), now));
+        case "/project-host-rankings":
+          return json({ projects: [] } satisfies ProjectHostRankingsResponse);
         case "/threads":
           return json(
             this.views(now).map((view) => threadListEntry(view, now)),

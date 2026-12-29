@@ -84,6 +84,9 @@ function trackInputModality(
     },
     { capture: true },
   );
+  page.defaultView?.addEventListener("blur", () => {
+    state.lastInputWasKeyboard = false;
+  });
   page[INPUT_MODALITY] = state;
   return state;
 }

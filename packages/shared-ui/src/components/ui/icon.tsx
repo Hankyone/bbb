@@ -52,6 +52,7 @@ import ToolCaseIcon from "@hugeicons/core-free-icons/ToolCaseIcon";
 import UserAdd01Icon from "@hugeicons/core-free-icons/UserAdd01Icon";
 import UnavailableIcon from "@hugeicons/core-free-icons/UnavailableIcon";
 import WorkflowCircle03Icon from "@hugeicons/core-free-icons/WorkflowCircle03Icon";
+import SunriseIcon from "@hugeicons/core-free-icons/SunriseIcon";
 import ZapIcon from "@hugeicons/core-free-icons/ZapIcon";
 import { useSyncExternalStore } from "react";
 import { parseMachineIconName } from "@bb/domain/machine-icon";
@@ -202,6 +203,7 @@ const CORE_ICON_MAP = {
   Settings: Settings01Icon,
   SlidersHorizontal: SlidersHorizontalIcon,
   Spinner: Loading03Icon,
+  Sunrise: SunriseIcon,
   Target: Target02Icon,
   Terminal: ComputerTerminal01Icon,
   Toolbox: ToolboxIcon,

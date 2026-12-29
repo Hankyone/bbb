@@ -62,6 +62,7 @@ function createFakeWorkspace(path: string, isGitRepo = true) {
       commitSha: "commit-1",
       commitSubject: "commit",
     })),
+    push: vi.fn(async () => ({ upstreamRef: "origin/main" })),
     setCurrentBranch(value: string | null) {
       currentBranchName = value;
     },

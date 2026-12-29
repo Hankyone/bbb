@@ -26,6 +26,7 @@ export interface AiServices {
       prompt: string;
       label: string;
       log?: Readonly<Record<string, string>>;
+      quality?: "fast" | "thorough";
     },
     options?: { signal?: AbortSignal },
   ): Promise<AiReply>;

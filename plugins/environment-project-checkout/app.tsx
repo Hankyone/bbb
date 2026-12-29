@@ -12,6 +12,7 @@ import { Button } from "@bb/shared-ui/button";
 import {
   COARSE_POINTER_COMPACT_ICON_SIZE_CLASS,
   COARSE_POINTER_COMPACT_ICON_SIZE_SHRINK_CLASS,
+  COARSE_POINTER_DOT_SIZE_CLASS,
 } from "@bb/shared-ui/coarse-pointer-sizing";
 import { Icon } from "@bb/shared-ui/icon";
 import { cn } from "@bb/shared-ui/lib/utils";
@@ -223,16 +224,22 @@ function BranchPickerText({
   label,
   className,
   compactAffixesInPromptbox = false,
+  quiet = false,
   wrap = false,
 }: {
   label: string;
   className?: string;
   compactAffixesInPromptbox?: boolean;
+  quiet?: boolean;
   wrap?: boolean;
 }) {
   const valueClassName = wrap
     ? "min-w-0 whitespace-normal break-words"
     : "min-w-0 truncate";
+  const emphasizedValueClassName = cn(
+    valueClassName,
+    !quiet && "font-medium text-foreground",
+  );
   const compactAffixProps = compactAffixesInPromptbox
     ? { "data-promptbox-hide-compact": "" }
     : {};
@@ -262,9 +269,7 @@ function BranchPickerText({
         <span {...compactAffixProps} className="shrink-0 text-muted-foreground">
           {parts.prefix} (
         </span>
-        <span className={cn(valueClassName, "font-medium text-foreground")}>
-          {parts.value}
-        </span>
+        <span className={emphasizedValueClassName}>{parts.value}</span>
         <span {...compactAffixProps} className="shrink-0 text-muted-foreground">
           )
         </span>
@@ -282,9 +287,7 @@ function BranchPickerText({
       <span {...compactAffixProps} className="shrink-0 text-muted-foreground">
         {parts.prefix}
       </span>
-      <span className={cn(valueClassName, "font-medium text-foreground")}>
-        {parts.value}
-      </span>
+      <span className={emphasizedValueClassName}>{parts.value}</span>
     </span>
   );
 }
@@ -334,7 +337,7 @@ function CheckoutInputsControl({
   const optionsScrollRef = useRef<HTMLDivElement>(null);
   const blocker = hostId === null ? null : checkoutBlocker(checkout);
   const nextInputs = useMemo(
-    () => buildCheckoutInputs(inputs),
+    () => buildCheckoutInputs({ branch: inputs.branch, path: inputs.path }),
     [inputs.branch, inputs.path],
   );
   const blockerReason = blocker?.reason ?? null;
@@ -415,6 +418,13 @@ function CheckoutInputsControl({
         : hostId === null
           ? "Use the repository’s default branch"
           : currentMenuLabel(checkout));
+  const offDefaultBranch =
+    hostId !== null &&
+    inputs.branch === null &&
+    checkout.currentBranch !== null &&
+    checkout.defaultBranch !== null &&
+    checkout.currentBranch !== checkout.defaultBranch;
+  const showUncommittedChanges = hostId !== null && checkout.dirty;
   const inputsDisabled = projectId === null;
   const updateBranch = (branch: CheckoutBranchSelection | null) => {
     onChange({
@@ -452,11 +462,14 @@ function CheckoutInputsControl({
           aria-label="Branch"
           role="combobox"
           aria-expanded={open}
+          data-off-default-branch={offDefaultBranch ? "" : undefined}
           className={cn(
             LIST_HOVER_TRANSITION,
             OPTION_BASE_CLASS_NAME,
             OPTION_INTERACTIVE_CLASS_NAME,
             OPTION_MUTED_CLASS_NAME,
+            offDefaultBranch &&
+              "bg-state-hover text-foreground hover:text-foreground",
           )}
         >
           <span
@@ -464,14 +477,26 @@ function CheckoutInputsControl({
             title={triggerTitle}
           >
             <Icon
-              name="GitMerge"
+              name="GitBranch"
               className={COARSE_POINTER_COMPACT_ICON_SIZE_SHRINK_CLASS}
             />
             <BranchPickerText
               label={triggerLabel}
               className="truncate"
               compactAffixesInPromptbox
+              quiet={inputs.branch === null && !offDefaultBranch}
             />
+            {showUncommittedChanges ? (
+              <span
+                role="img"
+                aria-label="Uncommitted changes"
+                data-uncommitted-changes-dot=""
+                className={cn(
+                  "shrink-0 rounded-full bg-warning",
+                  COARSE_POINTER_DOT_SIZE_CLASS,
+                )}
+              />
+            ) : null}
           </span>
           <Icon
             name="ChevronDown"

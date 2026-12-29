@@ -63,9 +63,27 @@
     p.is-editor-empty:first-child::before {
     content: attr(data-placeholder);
   }
+
+  [data-promptbox-editor-stack]:has(
+      > [data-promptbox-plugin-placeholder] > :not(:empty)
+    )
+    .ProseMirror
+    p.is-editor-empty:first-child::before {
+    content: none;
+  }
+
+  [data-promptbox-editor-stack]:not(:has(.is-editor-empty))
+    > [data-promptbox-plugin-placeholder] {
+    visibility: hidden;
+  }
 }
 
 @container follow-up-composer style(--follow-up-composer-container-compact: true) {
+  [data-promptbox][data-promptbox-collapsed]:not([data-promptbox-voice-active])
+    [data-promptbox-plugin-placeholder] {
+    display: none;
+  }
+
   [data-promptbox] [data-promptbox-layout] {
     height: 100%;
   }

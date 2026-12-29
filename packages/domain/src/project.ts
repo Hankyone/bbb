@@ -6,11 +6,22 @@ const projectKindValues = ["standard", "personal"] as const;
 const projectKindSchema = z.enum(projectKindValues);
 export type ProjectKind = z.infer<typeof projectKindSchema>;
 
+export const PROJECT_PRIORITY_MAX = 2;
+
+export const projectPrioritySchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(PROJECT_PRIORITY_MAX);
+export type ProjectPriority = z.infer<typeof projectPrioritySchema>;
+
 export const projectSchema = z.object({
   id: z.string(),
   kind: projectKindSchema,
   name: z.string(),
   gitRemoteUrl: z.string().nullable(),
+  priority: projectPrioritySchema,
+  hidden: z.boolean(),
   createdAt: z.number(),
   updatedAt: z.number(),
 });

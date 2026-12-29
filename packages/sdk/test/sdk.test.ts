@@ -155,6 +155,8 @@ describe("@bb/sdk", () => {
       name: "Dev box",
       type: "ephemeral",
       status: "connected",
+      platform: null,
+      icon: null,
       machineProviderId: "digitalocean",
       lifecycle: {
         phase: "active",

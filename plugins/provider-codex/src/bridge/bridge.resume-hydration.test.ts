@@ -58,3 +58,23 @@ it("excludes turn history when it resumes a Codex thread", async () => {
     params: expect.objectContaining({ excludeTurns: true }),
   });
 });
+
+it("excludes turn history when it forks a Codex thread", async () => {
+  harness.sendRequest(1, "thread/fork", {
+    threadId: THREAD_ID,
+    sourceProviderThreadId: PROVIDER_THREAD_ID,
+    cwd: workspaceDir,
+    instructionMode: "append",
+    options: { ...FULL_ACCESS_SESSION_OPTIONS },
+  });
+  expect((await harness.waitForResponse(1)).error).toBeUndefined();
+
+  const requests = readFileSync(requestLogPath, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  expect(requests).toContainEqual({
+    method: "thread/fork",
+    params: expect.objectContaining({ excludeTurns: true }),
+  });
+});

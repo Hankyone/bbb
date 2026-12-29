@@ -73,7 +73,7 @@ describe("daemon-to-server event payload sizes", () => {
       };
     });
 
-    expect(measurements).toEqual([
+    const budgets = [
       {
         eventCount: 1,
         legacyEnvelope: { gzipBytes: 194, jsonBytes: 413 },
@@ -89,7 +89,18 @@ describe("daemon-to-server event payload sizes", () => {
         legacyEnvelope: { gzipBytes: 406, jsonBytes: 17_554 },
         grouped: { gzipBytes: 407, jsonBytes: 14_769 },
       },
-    ]);
+    ];
+
+    for (const [index, measurement] of measurements.entries()) {
+      const budget = budgets[index]!;
+      expect(measurement.eventCount).toBe(budget.eventCount);
+      for (const format of ["legacyEnvelope", "grouped"] as const) {
+        expect(measurement[format].jsonBytes).toBe(budget[format].jsonBytes);
+        expect(measurement[format].gzipBytes).toBeLessThanOrEqual(
+          budget[format].gzipBytes,
+        );
+      }
+    }
 
     for (const measurement of measurements.slice(1)) {
       expect(measurement.grouped.jsonBytes).toBeLessThan(

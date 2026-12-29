@@ -21,6 +21,12 @@ bb git viewed list|mark|unmark|clear <environment-id> --target <target> ...
 Get the environment ID from `environment.id` in
 `bb thread show <thread-id> --json`.
 
+`showGitChanges` (default true) shows the composer's changed-files segment;
+turn it off with `bb plugin config bb--git set showGitChanges false`.
+`showCommitButton` (default false) shows the thread header's Commit action,
+and Push once the branch has committed work its remote lacks;
+turn it on with `bb plugin config bb--git set showCommitButton true`.
+
 ## Choose the target
 
 | Target             | Shows                      | Also needs                     |

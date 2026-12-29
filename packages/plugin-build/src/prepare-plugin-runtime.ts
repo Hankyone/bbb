@@ -12,7 +12,7 @@ import {
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { withFileLock } from "@bb/config/file-lock";
-import { renameIntoPlace } from "./rename-into-place.js";
+import { renameIntoPlace } from "@bb/process-utils";
 import { isPluginOwnedIconPath, pluginPackageJsonSchema } from "@bb/domain";
 import { buildPluginApp } from "./build-plugin-app.js";
 import { buildPluginServer } from "./build-plugin-server.js";

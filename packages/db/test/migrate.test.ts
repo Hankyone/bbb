@@ -4,10 +4,13 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { publishedMigrationWhensByTag } from "../src/migration-history.js";
 import {
-  dropPluginEnabledFollowsDefaultColumn,
+  dropColumnsAddedByLaterMigrations,
+  dropHostProblemColumns,
   dropIdleLifecycleIndexes,
+  dropQueuedMessageEditHeldUntilColumn,
   rewindThreadPruningWork,
   dropMarketplaceSourceGitSubdirectoryColumn,
+  dropProjectHiddenColumn,
   dropThreadParentNotificationsColumn,
   dropQueuedMessageDeliveryColumns,
   dropPluginFailureLabelColumns,
@@ -29,7 +32,6 @@ import {
   dropServerAccessRouteTables,
   dropThreadStatusChangedAtColumn,
   restoreDiffViewedFilesTable,
-  dropQueuedMessageEditHeldUntilColumn,
   rewindQueuedMessageStateMigration,
   dropUsersSchema,
 } from "./helpers/rewind.js";
@@ -281,14 +283,14 @@ const threadStatusChangedAtMigrationWhen = (
   JSON.parse(
     readFileSync(resolve(__dirname, "../drizzle/meta/_journal.json"), "utf-8"),
   ) as { entries: { tag: string; when: number }[] }
-).entries.find((entry) => entry.tag === "0150_thread_status_changed_at")!.when;
+).entries.find((entry) => entry.tag === "0157_thread_status_changed_at")!.when;
 
 const projectSourcesDefaultIndexMigrationWhen = (
   JSON.parse(
     readFileSync(resolve(__dirname, "../drizzle/meta/_journal.json"), "utf-8"),
   ) as { entries: { tag: string; when: number }[] }
 ).entries.find(
-  (entry) => entry.tag === "0155_declare_project_sources_default_index",
+  (entry) => entry.tag === "0162_declare_project_sources_default_index",
 )!.when;
 
 function restoreWideExperimentsTable(db: DbConnection): void {
@@ -348,10 +350,12 @@ function dropRewindAddedTables(db: DbConnection): void {
   dropMarketplaceCatalogSchema(db);
   dropEventParentToolCallIdColumn(db);
   dropQueueReworkSchema(db);
+  dropProjectPriorityColumn(db);
   db.$client.prepare("DROP TABLE IF EXISTS plugins").run();
   db.$client.prepare("DROP TABLE IF EXISTS plugin_kv").run();
   db.$client.prepare("DROP TABLE IF EXISTS plugin_settings").run();
   db.$client.prepare("DROP TABLE IF EXISTS plugin_schedules").run();
+  dropHostProblemColumns(db);
   db.$client
     .prepare("ALTER TABLE hosts DROP COLUMN last_rejected_protocol_version")
     .run();
@@ -481,7 +485,7 @@ const stampOnboardingMigrationPath = resolve(
   __dirname,
   "..",
   "drizzle",
-  "0140_stamp_onboarding_existing_installs.sql",
+  "0142_stamp_onboarding_existing_installs.sql",
 );
 const retainedEventOutputsMigrationPath = resolve(
   __dirname,
@@ -499,7 +503,7 @@ const showGitChangesToPluginsMigrationPath = resolve(
   __dirname,
   "..",
   "drizzle",
-  "0147_git_and_pr_status_plugin_show_settings.sql",
+  "0153_git_and_pr_status_plugin_show_settings.sql",
 );
 const retireRequestedAtMigrationPath = resolve(
   __dirname,
@@ -529,7 +533,7 @@ const smallStorageCleanupsMigrationPath = resolve(
   __dirname,
   "..",
   "drizzle",
-  "0152_small_storage_cleanups.sql",
+  "0159_small_storage_cleanups.sql",
 );
 const providerUsagePluginIdMigrationPath = resolve(
   __dirname,
@@ -565,7 +569,7 @@ const serverAccessRoutesMigrationPath = resolve(
   __dirname,
   "..",
   "drizzle",
-  "0167_server_access_routes.sql",
+  "0174_server_access_routes.sql",
 );
 const machineProvidersMigrationPath = resolve(
   __dirname,
@@ -773,32 +777,17 @@ function dropMarketplaceStatsColumn(db: DbConnection): void {
  * nothing here. Every rewind that clears 0110's journal row also clears
  * 0108's, so the replay recreates the table before 0110 drops it again.
  */
+function dropProjectPriorityColumn(db: DbConnection): void {
+  const projectColumns = db.$client
+    .prepare<[], TableInfoRow>("PRAGMA table_info(projects)")
+    .all();
+  if (projectColumns.some((column) => column.name === "priority")) {
+    db.$client.prepare("ALTER TABLE projects DROP COLUMN priority").run();
+  }
+}
+
 function rewindEnvironmentProvisioningMigration(db: DbConnection): void {
-  dropIdleLifecycleIndexes(db);
-  rewindThreadPruningWork(db);
-  rewindPluginSourceInstalls(db);
-  dropPluginEnabledFollowsDefaultColumn(db);
-  dropQueuedMessageEditHeldUntilColumn(db);
-  dropMarketplaceSourceGitSubdirectoryColumn(db);
-  dropThreadParentNotificationsColumn(db);
-  dropQueuedMessageDeliveryColumns(db);
-  dropThreadStatusChangedAtColumn(db);
-  dropThreadRunStateTables(db);
-  dropServerAccessRouteTables(db);
-  dropPluginFailureLabelColumns(db);
-  rewindMachineTeardownRecoveryColumns(db);
-  dropAccessCredentialsTable(db);
-  dropPluginMarketplaceEnabledColumn(db);
-  dropQueuedMessageRecheckAtColumn(db);
-  dropProjectFolderSchema(db);
-  dropForkHistoryCopyIndex(db);
-  dropEnvironmentHoldColumns(db);
-  dropThreadSearchOrderIndex(db);
-  rewindThreadFailureKindColumn(db);
-  rewindHostOwnerThreadColumn(db);
-  rewindHostMachineKindColumns(db);
-  rewindThreadPurgeStartedColumn(db);
-  dropQueuedMessageSourcesAndCompactFirstColumns(db);
+  dropColumnsAddedByLaterMigrations(db);
   db.$client.exec("DROP TRIGGER IF EXISTS threads_lifecycle_owner_insert");
   db.$client.exec("DROP TRIGGER IF EXISTS threads_lifecycle_owner_immutable");
   db.$client.exec("DROP INDEX IF EXISTS threads_lifecycle_owner_idx");
@@ -940,6 +929,7 @@ function rewindEnvironmentRowFactsMigration(db: DbConnection): void {
 }
 
 function rewindMachineProvidersMigration(db: DbConnection): void {
+  db.$client.exec("DROP INDEX IF EXISTS events_provider_identity_idx");
   rewindThreadPruningWork(db);
   dropQueuedMessageEditHeldUntilColumn(db);
   dropMarketplaceSourceGitSubdirectoryColumn(db);
@@ -1901,7 +1891,7 @@ describe("migrate", () => {
             __dirname,
             "..",
             "drizzle",
-            "0158_resume_threads_general_setting.sql",
+            "0165_resume_threads_general_setting.sql",
           ),
         });
         const row = db.$client
@@ -2573,6 +2563,7 @@ describe("migrate", () => {
         status: "idle",
       });
       const workspaceWriteQueue = createQueuedThreadMessage(db, noopNotifier, {
+        background: false,
         senderUserId: null,
         threadId: regularThread.id,
         content: [
@@ -2588,6 +2579,7 @@ describe("migrate", () => {
         systemNotice: null,
       });
       const inheritedQueue = createQueuedThreadMessage(db, noopNotifier, {
+        background: false,
         senderUserId: null,
         threadId: sideChatWithHistory.id,
         content: [{ type: "text", text: "legacy side chat", mentions: [] }],
@@ -2601,6 +2593,7 @@ describe("migrate", () => {
         systemNotice: null,
       });
       const fallbackQueue = createQueuedThreadMessage(db, noopNotifier, {
+        background: false,
         senderUserId: null,
         threadId: sideChatWithoutHistory.id,
         content: [{ type: "text", text: "legacy fallback", mentions: [] }],
@@ -2686,6 +2679,7 @@ describe("migrate", () => {
       dropMarketplaceCatalogSchema(db);
       dropEventParentToolCallIdColumn(db);
       dropQueueReworkSchema(db);
+      dropProjectPriorityColumn(db);
 
       restoreLegacyThreadOriginColumn(db);
       migrate(db);
@@ -2931,6 +2925,7 @@ describe("migrate", () => {
       dropMarketplaceCatalogSchema(db);
       dropEventParentToolCallIdColumn(db);
       dropQueueReworkSchema(db);
+      dropProjectPriorityColumn(db);
 
       restoreLegacyThreadOriginColumn(db);
       expect(() => migrate(db)).not.toThrow();
@@ -3632,7 +3627,9 @@ describe("migrate", () => {
       rewindThreadPruningWork(db);
       dropQueuedMessageEditHeldUntilColumn(db);
       dropMarketplaceSourceGitSubdirectoryColumn(db);
+      dropHostProblemColumns(db);
       dropThreadParentNotificationsColumn(db);
+      dropProjectHiddenColumn(db);
       dropQueuedMessageDeliveryColumns(db);
       dropThreadStatusChangedAtColumn(db);
       dropThreadRunStateTables(db);
@@ -5030,6 +5027,7 @@ describe("migrate", () => {
       dropEventParentToolCallIdColumn(db);
       dropMarketplaceStatsColumn(db);
       dropQueueReworkSchema(db);
+      dropProjectPriorityColumn(db);
       db.$client
         .prepare<DeleteMigrationParameters>(
           "DELETE FROM __drizzle_migrations WHERE created_at >= ?",

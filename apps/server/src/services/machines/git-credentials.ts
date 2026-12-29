@@ -50,45 +50,64 @@ export function githubGitConfiguration(): HostDaemonContributedEnvEntry[] {
 async function loadGitCredentials(
   run = runGh,
 ): Promise<HostDaemonContributedEnvEntry[]> {
+  let token: string;
   try {
-    const token = z
+    token = z
       .string()
       .trim()
       .min(1)
       .regex(/^[^\s\x00]+$/u)
       .parse(await run(["auth", "token", "--hostname", "github.com"]));
-    const user = identitySchema.parse(
-      JSON.parse(await run(["api", "--hostname", "github.com", "user"])),
-    );
-    const email =
-      user.email ?? `${user.id}+${user.login}@users.noreply.github.com`;
-    return [
-      ...githubGitConfiguration(),
-      ...Object.entries({
-        GH_TOKEN: token,
-        GIT_AUTHOR_NAME: user.login,
-        GIT_AUTHOR_EMAIL: email,
-        GIT_COMMITTER_NAME: user.login,
-        GIT_COMMITTER_EMAIL: email,
-      }).map<HostDaemonContributedEnvEntry>(([name, value]) => ({
-        name,
-        value,
-        source: { core: "machine-git" },
-        reason: "GitHub credentials from the server gh login",
-        recordValue: false,
-      })),
-    ];
   } catch {
     return [];
   }
+  const user = identitySchema.parse(
+    JSON.parse(await run(["api", "--hostname", "github.com", "user"])),
+  );
+  const email =
+    user.email ?? `${user.id}+${user.login}@users.noreply.github.com`;
+  return [
+    ...githubGitConfiguration(),
+    ...Object.entries({
+      GH_TOKEN: token,
+      GIT_AUTHOR_NAME: user.login,
+      GIT_AUTHOR_EMAIL: email,
+      GIT_COMMITTER_NAME: user.login,
+      GIT_COMMITTER_EMAIL: email,
+    }).map<HostDaemonContributedEnvEntry>(([name, value]) => ({
+      name,
+      value,
+      source: { core: "machine-git" },
+      reason: "GitHub credentials from the server gh login",
+      recordValue: false,
+    })),
+  ];
 }
 
 const credentialCaches = new WeakMap<
   typeof runGh,
   AsyncTtlMemo<string, HostDaemonContributedEnvEntry[]>
 >();
+const lastGoodCredentials = new WeakMap<
+  typeof runGh,
+  HostDaemonContributedEnvEntry[]
+>();
 
 async function cachedGitCredentials(run: typeof runGh, refresh: boolean) {
+  try {
+    const entries = await memoizedGitCredentials(run, refresh);
+    if (entries.length) lastGoodCredentials.set(run, entries);
+    else lastGoodCredentials.delete(run);
+    return { entries: structuredClone(entries), failed: false };
+  } catch {
+    return {
+      entries: structuredClone(lastGoodCredentials.get(run) ?? []),
+      failed: true,
+    };
+  }
+}
+
+async function memoizedGitCredentials(run: typeof runGh, refresh: boolean) {
   let cache = credentialCaches.get(run);
   if (!cache) {
     cache = createAsyncTtlMemo({
@@ -98,25 +117,23 @@ async function cachedGitCredentials(run: typeof runGh, refresh: boolean) {
     });
     credentialCaches.set(run, cache);
   }
-  return structuredClone(
-    await cache.run("github.com", () => loadGitCredentials(run), {
-      refresh,
-    }),
-  );
+  return cache.run("github.com", () => loadGitCredentials(run), { refresh });
 }
 
 export async function resolveGitCredentials(
   run = runGh,
 ): Promise<HostDaemonContributedEnvEntry[]> {
-  return cachedGitCredentials(run, false);
+  return (await cachedGitCredentials(run, false)).entries;
 }
 
 export async function machineGitHealth(run = runGh) {
-  const entries = await cachedGitCredentials(run, true);
+  const { entries, failed } = await cachedGitCredentials(run, true);
   return {
     status: entries.length ? ("ready" as const) : ("not configured" as const),
-    statusMessage: entries.length
-      ? "Generated using gh auth token --hostname github.com."
-      : "gh is not logged in on the server",
+    statusMessage: failed
+      ? "Could not reach GitHub to confirm the server's gh login."
+      : entries.length
+        ? "Generated using gh auth token --hostname github.com."
+        : "gh is not logged in on the server",
   };
 }

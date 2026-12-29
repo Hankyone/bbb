@@ -10,6 +10,7 @@ import {
   type ThreadSessionOption,
 } from "@bb/domain";
 import type { ModelPickerOption } from "@/components/pickers/model-picker-option";
+import { resolveModelRouteProviderId } from "@/components/pickers/model-picker-option";
 import type { PickerOption } from "@bb/shared-ui/option-picker";
 import {
   reasoningLadderLabels,
@@ -61,16 +62,18 @@ function toModelPickerOption(
   formatModelLabel: (displayName: string) => string,
   sessionOptionSelections: SessionOptionSelections,
 ): ModelPickerOption {
+  const routeProviderId = resolveModelRouteProviderId(
+    model.model,
+    model.routeProviderId,
+  );
   const conflict = modelSessionOptionConflict(model, sessionOptionSelections);
   return {
     value: model.model,
     label: formatModelLabel(model.displayName || model.model),
-    ...(model.routeProviderId
-      ? {
-          routeProviderId: model.routeProviderId,
-          routeProviderLabel: model.routeProviderLabel,
-        }
+    ...(routeProviderId
+      ? { routeProviderId, routeProviderLabel: model.routeProviderLabel }
       : {}),
+    ...(model.submenu ? { submenu: model.submenu } : {}),
     ...(conflict === null
       ? {}
       : {
@@ -148,7 +151,7 @@ export function resolveModelCatalogSelection({
     ) {
       return catalogSelectedModel;
     }
-    const compatible = availableModels.filter(
+    const compatible = [...availableModels, ...selectedOnlyModels].filter(
       (model) =>
         modelSessionOptionConflict(model, sessionOptionSelections) === null,
     );
@@ -157,6 +160,14 @@ export function resolveModelCatalogSelection({
       catalogSelectedModel
     );
   })();
+
+  if (!availableModels.some((model) => model.model === selectedModel)) {
+    const compatibleOverflowModel = selectedOnlyModels.find(
+      (model) => model.model === selectedModel,
+    );
+    if (compatibleOverflowModel)
+      availableModels.unshift(compatibleOverflowModel);
+  }
 
   const activeModel =
     availableModels.find((model) => model.model === selectedModel) ??

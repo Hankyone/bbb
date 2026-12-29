@@ -51,6 +51,8 @@ import {
   resolvePrimaryHostId,
 } from "../services/hosts/primary-host.js";
 import { issueHostEnrollKey } from "../services/hosts/host-enrollment.js";
+import { startHostFixThread } from "../services/hosts/host-fix-thread.js";
+import { toThreadResponseFromThread } from "../services/threads/thread-runtime-display.js";
 import {
   callHostOnlineRpcForWork,
   callHostRetryableOnlineRpc,
@@ -251,6 +253,7 @@ export function registerHostRoutes(
     requireMutableHost(deps, hostId);
     const updated = updateHost(deps.db, deps.hub, hostId, {
       name: payload.name,
+      icon: payload.icon,
       machineKindOverride: payload.kindOverride,
       notifyWhenOffline: payload.notifyWhenOffline,
     });
@@ -295,6 +298,16 @@ export function registerHostRoutes(
     }
     deps.hub.requestHostProtocolUpdateRetry(hostId);
     return context.json(operationInProgress());
+  });
+
+  post(routes.startFixThread, async (context, payload) => {
+    assertHostManagementAllowed(context);
+    const thread = await startHostFixThread(deps, {
+      hostId: context.req.param("id"),
+      origin: payload.origin,
+      createdByUserId: getRequestUser(context),
+    });
+    return context.json(toThreadResponseFromThread(deps, { thread }), 201);
   });
 
   post(routes.reconcile, (context) => {
@@ -562,10 +575,10 @@ export function registerHostRoutes(
             hostId,
             providerId: payload.provider,
           });
-          deps.lifecycleDedupers.providerModelCatalogs.clearFailure(
+          deps.lifecycleDedupers.providerModelCatalogs.markProviderStale(deps, {
             hostId,
-            payload.provider,
-          );
+            providerId: payload.provider,
+          });
         }
         invalidateProviderInstallationStatus(deps, hostId);
         return {

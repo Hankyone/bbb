@@ -79,6 +79,7 @@ import {
   prepareTurnSubmitCommandPayload,
 } from "../../services/threads/thread-commands.js";
 import { getLastProviderThreadId } from "../../services/threads/thread-events.js";
+import { releaseIdleThreadSession } from "../../services/threads/thread-session-release.js";
 import { stopThreadForCurrentState } from "../../services/threads/thread-lifecycle.js";
 import {
   buildThreadStatusChangeMetadata,
@@ -110,6 +111,7 @@ import {
   LIVE_DAEMON_COMMAND_TIMEOUT_MS,
   runLiveHostCommand,
 } from "../../services/hosts/live-command.js";
+import { withSenderDevice } from "../../services/threads/sender-device.js";
 
 function toQueuedMessageOrderResponse(
   result: ReorderQueuedThreadMessageResult,
@@ -236,11 +238,20 @@ export function registerThreadActionRoutes(app: Hono, deps: AppDeps): void {
   const keyedSends = new Map<string, Promise<SendMessageResponse>>();
   post(routes.send, async (context, payload) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
-    const attributedPayload = {
-      ...payload,
-      ...attributeToVerifiedCaller(deps.logger, getRequestSource(context), {
+    const attribution = attributeToVerifiedCaller(
+      deps.logger,
+      getRequestSource(context),
+      {
         senderThreadId: payload.senderThreadId,
         originPluginId: payload.originPluginId,
+      },
+    );
+    const attributedPayload = {
+      ...payload,
+      ...attribution,
+      input: withSenderDevice(payload.input, {
+        userAgent: context.req.header("user-agent"),
+        senderThreadId: attribution.senderThreadId,
       }),
     };
     const senderUserId = getRequestUser(context);
@@ -283,7 +294,13 @@ export function registerThreadActionRoutes(app: Hono, deps: AppDeps): void {
     });
     const result = await editThreadMessage(deps, {
       environment,
-      payload,
+      payload: {
+        ...payload,
+        input: withSenderDevice(payload.input, {
+          userAgent: context.req.header("user-agent"),
+          senderThreadId: payload.senderThreadId,
+        }),
+      },
       senderUserId: getRequestUser(context),
       thread,
     });
@@ -305,7 +322,14 @@ export function registerThreadActionRoutes(app: Hono, deps: AppDeps): void {
       { senderThreadId: payload.senderThreadId, originPluginId: undefined },
     );
     const queuedMessage = await createQueuedMessageForThread(deps, {
-      payload: { ...payload, senderThreadId },
+      payload: {
+        ...payload,
+        senderThreadId,
+        input: withSenderDevice(payload.input, {
+          userAgent: context.req.header("user-agent"),
+          senderThreadId,
+        }),
+      },
       senderUserId: getRequestUser(context),
       thread,
     });
@@ -394,7 +418,11 @@ export function registerThreadActionRoutes(app: Hono, deps: AppDeps): void {
         : await resolvePromptAttachmentReferences({
             db: deps.db,
             dataDir: deps.config.dataDir,
-            input: payload.input,
+            input: withSenderDevice(payload.input, {
+              userAgent: context.req.header("user-agent"),
+              senderThreadId:
+                existingQueuedMessage?.senderThreadId ?? undefined,
+            }),
             projectId: thread.projectId,
             hostId: threadTargetHostId(deps, thread),
           });
@@ -495,6 +523,13 @@ export function registerThreadActionRoutes(app: Hono, deps: AppDeps): void {
     return context.json(operationComplete());
   });
 
+  post(routes.release, async (context) => {
+    const thread = requirePublicThread(deps.db, context.req.param("id"));
+    return context.json({
+      released: await releaseIdleThreadSession(deps, thread),
+    });
+  });
+
   post(routes.stop, async (context) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
     const environment = resolveThreadHostCommandEnvironment({
@@ -571,6 +606,32 @@ export function registerThreadActionRoutes(app: Hono, deps: AppDeps): void {
       );
     }
     return context.json(operationComplete());
+  });
+
+  post(routes.backgroundCommands, async (context) => {
+    const thread = requirePublicThread(deps.db, context.req.param("id"));
+    const provider = deps.providerRegistry.get(thread.providerId);
+    if (provider?.info.capabilities.supportsCommandBackground !== true) {
+      throw new ApiError(
+        409,
+        "invalid_request",
+        "This agent cannot move commands to the background",
+      );
+    }
+    const environment = requireThreadHostCommandEnvironment({
+      db: deps.db,
+      thread,
+    });
+    const result = await runLiveHostCommand(deps, {
+      command: {
+        type: "thread.commands.background",
+        environmentId: environment.id,
+        threadId: thread.id,
+      },
+      hostId: environment.hostId,
+      timeoutMs: LIVE_DAEMON_COMMAND_TIMEOUT_MS,
+    });
+    return context.json({ backgrounded: result.backgrounded });
   });
 
   post(routes.clearGoal, async (context) => {

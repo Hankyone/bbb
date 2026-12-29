@@ -1,0 +1,35 @@
+{
+  "name": "bb-plugin-middle-click-close",
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "bb": ">=0.38",
+    "bbPluginSdk": ">=0.4.8"
+  },
+  "bb": {
+    "name": "Middle-click close",
+    "description": "Close bb tabs with a middle-click, like browser tabs.",
+    "branding": {
+      "icon": "X"
+    },
+    "server": "./server.ts",
+    "app": "./app.tsx",
+    "skills": []
+  },
+  "dependencies": {
+    "zod": "^4.3.6"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --test-reporter=spec lib/tab-close.test.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --ignore-pattern node_modules --ignore-pattern dist ."
+  },
+  "devDependencies": {
+    "@get-bb/plugin-sdk": "workspace:*",
+    "@types/jsdom": "^27.0.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "jsdom": "^26.1.0",
+    "typescript": "^5.7.0"
+  }
+}

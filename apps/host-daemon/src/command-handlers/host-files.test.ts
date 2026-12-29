@@ -5,7 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { HOST_FILE_CHUNK_MAX_BYTES } from "@bb/host-daemon-contract";
 import { initRepo, makeTempDir } from "@bb/test-helpers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   CommandDispatchError,
   type CommandOf,
@@ -50,6 +50,10 @@ async function captureReadHostFileError(
   }
 
   throw new Error("Expected readHostFile to fail");
+}
+
+function readChunk(command: Parameters<typeof readHostFileChunk>[0]) {
+  return readHostFileChunk(command, new AbortController().signal);
 }
 
 describe("readHostFile (no ref — disk read)", () => {
@@ -485,10 +489,10 @@ describe("readHostFileChunk", () => {
       revision: null,
       knownRevisions: [],
     };
-    const metadata = await readHostFileChunk(base);
+    const metadata = await readChunk(base);
     expect(metadata.content).toEqual(Buffer.alloc(0));
     expect(metadata.sizeBytes).toBe(offset + 4);
-    const chunk = await readHostFileChunk({
+    const chunk = await readChunk({
       ...base,
       offset: offset + 1,
       length: 2,
@@ -497,7 +501,7 @@ describe("readHostFileChunk", () => {
     expect(Buffer.from(chunk.content)).toEqual(Buffer.from([1, 2]));
     expect(chunk.offset).toBe(offset + 1);
     expect(chunk.revision).toBe(metadata.revision);
-    const eof = await readHostFileChunk({
+    const eof = await readChunk({
       ...base,
       offset: offset + 3,
       length: 10,
@@ -527,14 +531,39 @@ describe("readHostFileChunk", () => {
       revision: null,
       knownRevisions: ["f".repeat(64)],
     };
-    const first = await readHostFileChunk(base);
+    const first = await readChunk(base);
     expect(Buffer.from(first.content).toString()).toBe("png-bytes");
     expect(first.sizeBytes).toBe(9);
-    const known = await readHostFileChunk({
+    const known = await readChunk({
       ...base,
       knownRevisions: [first.revision],
     });
     expect(known).toEqual({ ...first, content: Buffer.alloc(0) });
+  });
+
+  it("does not read a chunk nobody is waiting for any more", async () => {
+    const rootPath = await makeTempDir("bb-file-chunks-");
+    const filePath = path.join(rootPath, "clip.mp4");
+    await fs.writeFile(filePath, "video");
+    const open = vi.spyOn(fs, "open");
+    const cancelled = new AbortController();
+    cancelled.abort();
+    await expect(
+      readHostFileChunk(
+        {
+          type: "host.read_file_chunk",
+          path: filePath,
+          rootPath,
+          offset: 0,
+          length: HOST_FILE_CHUNK_MAX_BYTES,
+          revision: null,
+          knownRevisions: [],
+        },
+        cancelled.signal,
+      ),
+    ).rejects.toMatchObject({ code: "request_cancelled" });
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
   });
 
   it.each(["overwrite", "truncate", "replace"])(
@@ -552,7 +581,7 @@ describe("readHostFileChunk", () => {
         revision: null,
         knownRevisions: [],
       };
-      const metadata = await readHostFileChunk(base);
+      const metadata = await readChunk(base);
       const before = await fs.stat(filePath);
       if (change === "replace") {
         await fs.writeFile(path.join(rootPath, "replacement"), "changed!");
@@ -564,7 +593,7 @@ describe("readHostFileChunk", () => {
         await fs.utimes(filePath, before.atime, before.mtime);
       }
       await expect(
-        readHostFileChunk({ ...base, length: 2, revision: metadata.revision }),
+        readChunk({ ...base, length: 2, revision: metadata.revision }),
       ).rejects.toMatchObject({ code: "file_changed" });
     },
   );
@@ -586,23 +615,23 @@ describe("readHostFileChunk", () => {
       knownRevisions: [],
     };
     await expect(
-      readHostFileChunk({ ...base, path: path.join(rootPath, "escape") }),
+      readChunk({ ...base, path: path.join(rootPath, "escape") }),
     ).rejects.toMatchObject({ code: "invalid_path" });
+    await expect(readChunk({ ...base, path: rootPath })).rejects.toMatchObject({
+      code: "invalid_path",
+    });
     await expect(
-      readHostFileChunk({ ...base, path: rootPath }),
-    ).rejects.toMatchObject({ code: "invalid_path" });
-    await expect(
-      readHostFileChunk({ ...base, path: path.join(rootPath, "missing") }),
+      readChunk({ ...base, path: path.join(rootPath, "missing") }),
     ).rejects.toMatchObject({ code: "ENOENT" });
     await expect(
-      readHostFileChunk({ ...base, path: "relative.mp4" }),
+      readChunk({ ...base, path: "relative.mp4" }),
     ).rejects.toMatchObject({ code: "invalid_path" });
     if (process.platform !== "win32") {
       const fifo = path.join(rootPath, "fifo");
       await execFileAsync("mkfifo", [fifo]);
-      await expect(
-        readHostFileChunk({ ...base, path: fifo }),
-      ).rejects.toMatchObject({ code: "invalid_path" });
+      await expect(readChunk({ ...base, path: fifo })).rejects.toMatchObject({
+        code: "invalid_path",
+      });
     }
   });
 });

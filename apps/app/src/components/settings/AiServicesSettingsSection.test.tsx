@@ -12,6 +12,7 @@ import {
 const VIEW: SystemAiServicesResponse = {
   selections: {
     "thread-title": { mode: "automatic" },
+    "thread-retitle": { mode: "automatic" },
     "commit-message": {
       mode: "service",
       pluginId: "my-openrouter",

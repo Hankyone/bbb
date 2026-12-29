@@ -53,6 +53,47 @@ describe("checkout inputs control", () => {
     });
   });
 
+  it.each([
+    {
+      checkoutState: { currentBranch: "main", defaultBranch: "main" },
+      offDefault: false,
+      dirty: false,
+    },
+    {
+      checkoutState: {
+        currentBranch: "fix/vars-crash",
+        defaultBranch: "main",
+        dirty: true,
+      },
+      offDefault: true,
+      dirty: true,
+    },
+    {
+      checkoutState: { currentBranch: "main", defaultBranch: null },
+      offDefault: false,
+      dirty: false,
+    },
+  ])(
+    "marks the current checkout off-default $offDefault and dirty $dirty",
+    ({ checkoutState, offDefault, dirty }) => {
+      const slot = renderSlot(
+        inputsSlot(),
+        {
+          projectId: "project-1",
+          target: { kind: "existing-host", hostId: "host-a" },
+          value: null,
+          onChange: vi.fn(),
+        },
+        { checkoutState },
+      );
+      const trigger = slot.getByRole("combobox", { name: "Branch" });
+      expect(trigger.hasAttribute("data-off-default-branch")).toBe(offDefault);
+      expect(
+        slot.queryByRole("img", { name: "Uncommitted changes" }) !== null,
+      ).toBe(dirty);
+    },
+  );
+
   it("keeps a seeded path while the branch changes", async () => {
     const onChange = vi.fn();
     const slot = renderSlot(

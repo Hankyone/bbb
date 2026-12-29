@@ -333,6 +333,69 @@ describe("Workspace", () => {
     expect(typeof commit.commitSha).toBe("string");
   });
 
+  it("pushes to the upstream and publishes a branch without one", async () => {
+    const repoPath = await initRepo(await makeTempDir("bb-workspace-repo-"));
+    const remotePath = await makeTempDir("bb-workspace-remote-");
+    await runGit(["init", "--bare", "-b", "main"], { cwd: remotePath });
+    await runGit(["remote", "add", "origin", remotePath], { cwd: repoPath });
+    await runGit(["push", "--set-upstream", "origin", "main"], {
+      cwd: repoPath,
+    });
+    const workspace = new Workspace({
+      path: repoPath,
+      isGitRepo: true,
+      isWorktree: false,
+      gitCommonDir: null,
+    });
+    const remoteHead = async (branch: string) =>
+      (await runGit(["rev-parse", branch], { cwd: remotePath })).stdout.trim();
+
+    await fs.writeFile(path.join(repoPath, "README.md"), "local\n", "utf8");
+    await workspace.commit({ message: "Local work", noVerify: false });
+    await expect(workspace.push({ setUpstreamRemote: null })).resolves.toEqual({
+      upstreamRef: "origin/main",
+    });
+    expect(await remoteHead("main")).toBe(await workspace.getHeadSha());
+
+    await runGit(["checkout", "-b", "feature"], { cwd: repoPath });
+    await fs.writeFile(path.join(repoPath, "feature.txt"), "one\n", "utf8");
+    await workspace.commit({ message: "Feature work", noVerify: false });
+    await expect(
+      workspace.push({ setUpstreamRemote: "origin" }),
+    ).resolves.toEqual({ upstreamRef: "origin/feature" });
+    expect(await remoteHead("feature")).toBe(await workspace.getHeadSha());
+  });
+
+  it("reports a rejected push with git's message", async () => {
+    const repoPath = await initRepo(await makeTempDir("bb-workspace-repo-"));
+    const remotePath = await makeTempDir("bb-workspace-remote-");
+    await runGit(["init", "--bare", "-b", "main"], { cwd: remotePath });
+    await runGit(["remote", "add", "origin", remotePath], { cwd: repoPath });
+    await fs.writeFile(path.join(repoPath, "one.txt"), "one\n", "utf8");
+    await runGit(["add", "."], { cwd: repoPath });
+    await runGit(["commit", "-m", "One"], { cwd: repoPath });
+    await runGit(["push", "--set-upstream", "origin", "main"], {
+      cwd: repoPath,
+    });
+    const workspace = new Workspace({
+      path: repoPath,
+      isGitRepo: true,
+      isWorktree: false,
+      gitCommonDir: null,
+    });
+
+    await runGit(["reset", "--hard", "HEAD~1"], { cwd: repoPath });
+    await fs.writeFile(path.join(repoPath, "other.txt"), "two\n", "utf8");
+    await workspace.commit({ message: "Diverged work", noVerify: false });
+    await expect(
+      workspace.push({ setUpstreamRemote: null }),
+    ).rejects.toMatchObject({
+      name: "WorkspaceError",
+      code: "git_push_failed",
+      message: expect.stringContaining("rejected"),
+    });
+  });
+
   it("does not serialize different linked worktree checkout mutations", async () => {
     const repoPath = await initRepo(await makeTempDir("bb-workspace-repo-"));
     const worktreeParent = await makeTempDir("bb-workspace-lock-worktrees-");

@@ -5,12 +5,17 @@ export interface FilePreviewTarget {
 }
 
 interface FilePreviewBase extends FilePreviewTarget {
-  kind: "image" | "text" | "unsupported" | "video";
+  kind: "image" | "pdf" | "text" | "unsupported" | "video";
   mimeType: string;
+  version?: string;
 }
 
 interface ImageFilePreview extends FilePreviewBase {
   kind: "image";
+}
+
+interface PdfFilePreview extends FilePreviewBase {
+  kind: "pdf";
 }
 
 interface VideoFilePreview extends FilePreviewBase {
@@ -32,6 +37,7 @@ interface UnsupportedFilePreview extends FilePreviewBase {
 
 export type FilePreview =
   | ImageFilePreview
+  | PdfFilePreview
   | VideoFilePreview
   | TextFilePreview
   | UnsupportedFilePreview;

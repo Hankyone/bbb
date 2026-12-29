@@ -53,13 +53,13 @@ export function createDesktopReleaseConfig(channel) {
 
   return {
     appId: "dev.bb.desktop",
-    applicationName: "bb",
+    applicationName: "bbb",
     artifactName: "${productName}-${version}-${arch}.${ext}",
     iconFileName: "icon.png",
-    linuxExecutableName: "bb",
-    macIconPath: "assets/icon.icns",
+    linuxExecutableName: "bbb",
+    macIconPath: "assets/icon.icon",
     releaseTag: "desktop-latest",
-    windowsInstallName: "bb",
+    windowsInstallName: "bbb",
     updateMetadataFileNames: {
       linux: "latest-linux.yml",
       macos: "latest-mac.yml",

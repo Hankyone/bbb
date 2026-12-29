@@ -274,7 +274,11 @@ describe("InlineVisDirective", () => {
     );
     expect(frameBox(iframe).style.height).toBe("224px");
     expect(slot.queryByRole("status")).toBeNull();
-    expect(slot.queryByRole("button")).toBeNull();
+    expect(
+      slot
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Open charts/demo file.html in your browser"]);
     expect(slot.queryByText("inline-vis")).toBeNull();
 
     const open = slot.getByRole("link", {
@@ -378,7 +382,8 @@ describe("InlineVisDirective", () => {
     ]);
   });
 
-  it("leaves modified clicks on the open action to the browser so they open the page itself", async () => {
+  it("opens HTML in the browser from the globe button or a modified click on the open action", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
     const slot = renderSlot(
       app.messageDirectives[0]!,
       directiveProps({ file: "demo.html" }),
@@ -390,21 +395,35 @@ describe("InlineVisDirective", () => {
         ],
       },
     );
+    const url = new URL(
+      "/api/v1/environments/env_1/files/demo.html",
+      window.location.href,
+    ).toString();
 
-    const open = await slot.findByRole("link", {
+    const openAction = await slot.findByRole("link", {
       name: "Open demo.html in sidebar",
     });
-    expect(open.getAttribute("href")).toBe(
-      "/api/v1/environments/env_1/files/demo.html",
+    fireEvent.click(
+      slot.getByRole("button", { name: "Open demo.html in your browser" }),
     );
-    expect(open.getAttribute("target")).toBe("_blank");
-    expect(fireEvent.click(open, { metaKey: true })).toBe(true);
-    expect(fireEvent.click(open, { ctrlKey: true })).toBe(true);
-    expect(fireEvent.click(open, { shiftKey: true })).toBe(true);
-    expect(fireEvent.click(open, { button: 1 })).toBe(true);
+    expect(fireEvent.click(openAction, { metaKey: true })).toBe(false);
+    expect(fireEvent.click(openAction, { ctrlKey: true })).toBe(false);
+    expect(
+      fireEvent(
+        openAction,
+        new MouseEvent("auxclick", {
+          bubbles: true,
+          cancelable: true,
+          button: 1,
+        }),
+      ),
+    ).toBe(false);
+    expect(open.mock.calls).toEqual(
+      Array.from({ length: 4 }, () => [url, "_blank", "noopener,noreferrer"]),
+    );
     expect(slot.navigateCalls).toEqual([]);
 
-    expect(fireEvent.click(open)).toBe(false);
+    expect(fireEvent.click(openAction)).toBe(false);
     expect(slot.navigateCalls).toEqual([
       {
         method: "experimental_openFilePreview",
@@ -416,6 +435,64 @@ describe("InlineVisDirective", () => {
           },
           location: null,
           opener: "page",
+        },
+      },
+    ]);
+  });
+
+  it("opens Markdown in its external app on a middle-click, with no browser button", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const slot = renderSlot(
+      app.messageDirectives[0]!,
+      {
+        attributes: { file: "notes.md" },
+        source: '::inline-vis{file="notes.md"}',
+        message,
+        openWorkspaceFile: null,
+      },
+      {
+        services: [
+          fakeService(InlineVis, {
+            preparePreview: () => ({
+              kind: "markdown",
+              file: "notes.md",
+              source: "workspace",
+              target: {
+                kind: "workspace",
+                environmentId: "env_1",
+                path: "notes.md",
+              },
+              rootPath: "/repo",
+              content: "# Notes",
+            }),
+          }),
+        ],
+      },
+    );
+
+    const openAction = await slot.findByRole("link", {
+      name: "Open notes.md in sidebar",
+    });
+    expect(slot.queryByRole("button", { name: /in your browser$/ })).toBeNull();
+    fireEvent(
+      openAction,
+      new MouseEvent("auxclick", {
+        bubbles: true,
+        cancelable: true,
+        button: 1,
+      }),
+    );
+    expect(open).not.toHaveBeenCalled();
+    expect(slot.navigateCalls).toEqual([
+      {
+        method: "experimental_openFileExternally",
+        options: {
+          target: {
+            kind: "workspace",
+            environmentId: "env_1",
+            path: "notes.md",
+          },
+          location: null,
         },
       },
     ]);

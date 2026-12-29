@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import {
   FileRenderer,
   type FileContents,
@@ -368,5 +368,57 @@ describe("PluginSourceCode highlight scrolling", () => {
     expect(file.textContent?.split("\n").at(-1)).toBe(
       `const highlight_${line + 1} = ${line + 1};`,
     );
+  });
+});
+
+describe("PluginSourceCode updates", () => {
+  const source = (prefix: string, line: number | null) => (
+    <PluginSourceCode
+      path="src/live.ts"
+      content={makeLines(prefix, 200)}
+      highlightedLines={line === null ? null : { start: line, end: line }}
+    />
+  );
+  async function findViewport() {
+    await settleLazyModules();
+    const file = await screen.findByTestId("pierre-file");
+    const viewport = file.closest<HTMLElement>(
+      "[data-bb-source-code-viewport]",
+    );
+    if (viewport === null) throw new Error("Expected a source viewport");
+    return viewport;
+  }
+
+  it("keeps the scroll position when the same file has new content", async () => {
+    const view = renderWithWorkerPool(source("before", null));
+    const viewport = await findViewport();
+    let scrolled = { top: 0, file: viewport.querySelector("pre") };
+    Object.defineProperty(viewport, "scrollTop", {
+      get: () =>
+        scrolled.file === viewport.querySelector("pre") ? scrolled.top : 0,
+      set: (top: number) => {
+        scrolled = { top, file: viewport.querySelector("pre") };
+      },
+    });
+    viewport.scrollTop = 600;
+    fireEvent.scroll(viewport);
+
+    view.rerender(source("after", null));
+
+    expect(viewport.textContent).toContain("after_1");
+    expect(viewport.scrollTop).toBe(600);
+  });
+
+  it("does not jump back to the linked line when the file has new content", async () => {
+    const view = renderWithWorkerPool(source("before", 150));
+    const viewport = await findViewport();
+    expect(viewport.scrollTop).toBeGreaterThan(0);
+    viewport.scrollTop = 20;
+    fireEvent.scroll(viewport);
+
+    view.rerender(source("after", 150));
+
+    expect(viewport.textContent).toContain("after_1");
+    expect(viewport.scrollTop).toBe(20);
   });
 });

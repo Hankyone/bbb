@@ -5,7 +5,7 @@ import type {
   PluginThreadStatusThread,
 } from "@get-bb/plugin-sdk";
 import { experimental_resolveThreadStatus } from "@get-bb/plugin-sdk/internal/thread-status";
-import { isThreadRead } from "@bb/client-core";
+import { getThreadExecutionLabel, isThreadRead } from "@bb/client-core";
 import {
   EMPTY_TITLE_MENTION_RESOURCES,
   resolveThreadTitleDisplayText,
@@ -75,7 +75,10 @@ export function toPluginSidebarThread(
     originPluginId: entry.originPluginId,
     providerId: entry.providerId,
     indicator,
-    indicatorLabel: label,
+    indicatorLabel:
+      indicator === "runtime" && entry.runtime.execution
+        ? getThreadExecutionLabel(entry.runtime.execution)
+        : label,
     isPinned: entry.pinnedAt !== null,
     pinnedAt: entry.pinnedAt,
     pinSortKey: entry.pinSortKey,

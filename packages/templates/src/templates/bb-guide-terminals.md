@@ -17,6 +17,18 @@ List and create require exactly one explicit scope:
   bb terminal list --environment <environment-id>
   bb terminal list --machine <id-or-name> [--cwd <path>]
 
+To see every starting or running terminal across all threads, environments,
+and machines (the app's sidebar terminal count shows the same list):
+
+  bb terminal list --active
+
+To see how much memory each running terminal uses, counting every program it
+started (the app's sidebar terminal list shows the same figures), use `usage`
+with the same scopes:
+
+  bb terminal usage --active
+  bb terminal usage --thread <thread-id>
+
   bb terminal create --thread <thread-id> --command "pnpm dev"
   bb terminal create --thread <thread-id> --environment <environment-id>
   bb terminal create --environment <environment-id>
@@ -40,10 +52,14 @@ environment it made or attached (`workEnvironmentIds` in `bb thread show
 is for create only.
 
 A terminal runs the machine's own shell: on macOS and Linux, $SHELL, then the
-account's login shell, then zsh, bash, sh; on Windows, PowerShell 7 when `pwsh`
-is on PATH, otherwise Windows PowerShell, otherwise cmd. POSIX terminals export
-the chosen shell as $SHELL and start it as a login shell, so ~/.zprofile or
-~/.bash_profile applies to both interactive shells and --command. Write --command in that shell's syntax. To run a
+account's login shell, then zsh, bash, sh; on Windows, Git Bash (bb requires
+Git for Windows), so bash commands work the same on every machine; only without
+Git does it fall back to PowerShell 7, then Windows PowerShell, then cmd. POSIX
+terminals export the chosen shell as $SHELL and start it as a login shell, so
+~/.zprofile or ~/.bash_profile applies to both interactive shells and
+--command. Write --command in that shell's syntax. For Windows administration
+that needs PowerShell, write a `.ps1` file and run `pwsh -NoProfile -File
+<file>` from the terminal. To run a
 program with arguments without knowing the shell, pass them after `--`
 (`bb terminal create --thread <id> -- pnpm test "my file.ts"`): the machine
 quotes each argument for its own shell. `send --enter` presses Enter (a carriage

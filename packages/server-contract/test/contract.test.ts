@@ -267,8 +267,13 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   },
   {
     reason:
-      "A command row carries an output preview only when its output was truncated and the full text may still be fetchable, and a row is marked contentDeferred only when its expandable content was left out to be loaded on expand; absence means the row's fields hold the whole content.",
+      "A command row carries an output preview only when its output was truncated and the full text may still be fetchable, and a row is marked contentDeferred only when its expandable content was left out to be loaded on expand; absence means the row's fields hold the whole content. A top-level row is marked backgroundTurn only when it belongs to a turn that background messages alone started; absence means an ordinary turn, or a row outside any turn.",
     fields: [
+      "threadTimelineResponseSchema.activeBackgroundCommands.backgroundTurn",
+      "threadTimelineResponseSchema.activeWorkflows.backgroundTurn",
+      "threadTimelineResponseSchema.pendingSteers.backgroundTurn",
+      "threadTimelineResponseSchema.rows.backgroundTurn",
+      "threadTimelineResponseSchema.timelinePage.olderRowUpdates.backgroundTurn",
       "threadTimelineResponseSchema.rows.contentDeferred",
       "threadTimelineResponseSchema.timelinePage.olderRowUpdates.contentDeferred",
       "threadTimelineResponseSchema.rows.outputPreview",
@@ -465,7 +470,9 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
     reason:
       "Project and project-source PATCH requests omit fields that should be left unchanged.",
     fields: [
+      "updateProjectRequestSchema.hidden",
       "updateProjectRequestSchema.name",
+      "updateProjectRequestSchema.priority",
       "updateProjectSourceRequestSchema.isDefault",
       "updateProjectSourceRequestSchema.path",
     ],
@@ -509,10 +516,11 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   },
   {
     reason:
-      "System provider lookups may target a host indirectly or directly, omit provider id to use the host default, omit the project when no project checkout should scope the model list, omit preferCached to wait for model discovery instead of answering a cached model-load failure, and omit capability to return the full roster.",
+      "System provider lookups may target a host indirectly or directly, omit provider id to use the host default, omit the project when no project checkout should scope the model list, omit passive when the caller may start a model refresh, omit preferCached to wait for model discovery instead of answering a cached model-load failure, and omit capability to return the full roster.",
     fields: [
       "systemExecutionOptionsQuerySchema.environmentId",
       "systemExecutionOptionsQuerySchema.hostId",
+      "systemExecutionOptionsQuerySchema.passive",
       "systemExecutionOptionsQuerySchema.preferCached",
       "systemExecutionOptionsQuerySchema.projectId",
       "systemExecutionOptionsQuerySchema.providerId",
@@ -549,6 +557,7 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
       "threadListQuerySchema.originPluginId",
       "threadListQuerySchema.parentThreadId",
       "threadListQuerySchema.projectId",
+      "threadListQuerySchema.sort",
       "threadListQuerySchema.sourceThreadId",
       "threadListQuerySchema.threadIds",
       "threadListQuerySchema.unsectioned",
@@ -573,11 +582,12 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   },
   {
     reason:
-      "Context snapshots are omitted when the latest measurement has no breakdown, session cost when the provider reports none, and the compaction offer time unless the compactExpiredCache experiment is on and the provider reported a prompt-cache lifetime for a context of at least 100k tokens.",
+      "Context snapshots are omitted when the latest measurement has no breakdown, session cost when the provider reports none, the auto-compaction threshold when the provider reports none, and the compaction offer time unless the compactExpiredCache experiment is on and the provider reported a prompt-cache lifetime for a context of at least 100k tokens.",
     fields: [
       "threadTimelineResponseSchema.contextWindowUsage.snapshot",
       "threadTimelineResponseSchema.contextWindowUsage.cost",
       "threadTimelineResponseSchema.contextWindowUsage.compactionOfferAt",
+      "threadTimelineResponseSchema.contextWindowUsage.autoCompactAtTokens",
     ],
   },
   {
@@ -607,9 +617,10 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   },
   {
     reason:
-      "sendAt is present only when the caller is scheduling the dispatch, and compactFirst only when it asks to compact before the message; omission means attempt the dispatch now, which allocates no queued row at all when nothing blocks it.",
+      "sendAt is present only when the caller is scheduling the dispatch, and compactFirst only when it asks to compact before the message; omission means attempt the dispatch now, which allocates no queued row at all when nothing blocks it. background is present only when the caller marks the message as background work; omission means an ordinary turn, and the server fills false at the boundary.",
     fields: [
       "createThreadRequestSchema.sendAt",
+      "sendMessageRequestSchema.background",
       "sendMessageRequestSchema.sendAt",
       "sendMessageRequestSchema.compactFirst",
     ],
@@ -626,6 +637,7 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
       "threadCountQuerySchema.groupBy",
       "threadCountQuerySchema.includeArchived",
       "threadCountQuerySchema.includeHidden",
+      "threadCountQuerySchema.unread",
       "threadCountResponseSchema.groups",
     ],
   },

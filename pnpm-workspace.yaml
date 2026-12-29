@@ -8,6 +8,8 @@ packages:
   # dependencies are installed into each plugin's own node_modules — plugins
   # bring their own dependencies.
   - "examples/plugins/*"
+  # Private, versioned plugins shipped with the custom BB build.
+  - "customizations/plugins/*"
 # pnpm reads its settings only from this file (pnpm 11+ ignores the `pnpm` field of package.json).
 supportedArchitectures:
   os:
@@ -24,6 +26,7 @@ allowBuilds:
   "@swc/core": true
   workerd: true
   "@parcel/watcher": false
+  "@google/genai": false
   cbor-extract: false
   core-js: false
   dtrace-provider: false
@@ -70,6 +73,13 @@ patchedDependencies:
 #   minimumReleaseAgeExclude:
 #     - some-package@1.2.3
 trustLockfile: true
+minimumReleaseAgeExclude:
+  - "@earendil-works/chord@1.9.0"
+  - "@earendil-works/pi-agent-core@1.9.0"
+  - "@earendil-works/pi-ai@1.9.0"
+  - "@earendil-works/pi-coding-agent@1.9.0"
+  - "@earendil-works/pi-durable@1.9.0"
+  - "@earendil-works/pi-tui@1.9.0"
 # Do not link agent skills that dependencies (bb's own plugins included) ship into agent
 # directories such as .claude/skills.
 skills:

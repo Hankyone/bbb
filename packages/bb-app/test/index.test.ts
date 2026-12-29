@@ -26,6 +26,7 @@ import {
   assertBbAppArtifacts,
   assertBbHostArtifacts,
   completeFullStackSupervision,
+  createBbCliEnv,
   createDaemonEnv,
   createOwnedServerDaemonStarter,
   createServerEnv,
@@ -678,25 +679,21 @@ describe("bb-app launcher", () => {
     });
   });
 
-  it("runs the source update shim for a start unless --no-in-app-updates is passed", () => {
-    expect(shouldRunSourceAppUpdateShim([])).toBe(true);
-    expect(shouldRunSourceAppUpdateShim(["start"])).toBe(true);
-    expect(shouldRunSourceAppUpdateShim(["--no-in-app-updates"])).toBe(false);
+  it("keeps official in-app updates off unless --in-app-updates is passed", () => {
+    expect(shouldRunSourceAppUpdateShim([])).toBe(false);
+    expect(shouldRunSourceAppUpdateShim(["start"])).toBe(false);
     expect(shouldRunSourceAppUpdateShim(["start", "--no-in-app-updates"])).toBe(
       false,
     );
-    expect(shouldRunSourceAppUpdateShim(["stop"])).toBe(false);
-    expect(shouldRunSourceAppUpdateShim(["start", "--help"])).toBe(false);
-  });
-
-  it("keeps accepting --in-app-updates from launchers started by earlier update shims", () => {
-    expect(parseLauncherArgs(["start", "--in-app-updates"])).toEqual({
-      options: { help: false, json: false },
-      positionals: ["start"],
-    });
     expect(shouldRunSourceAppUpdateShim(["start", "--in-app-updates"])).toBe(
       true,
     );
+    expect(shouldRunSourceAppUpdateShim(["stop", "--in-app-updates"])).toBe(
+      false,
+    );
+    expect(
+      shouldRunSourceAppUpdateShim(["start", "--in-app-updates", "--help"]),
+    ).toBe(false);
     expect(() =>
       parseLauncherArgs(["--in-app-updates", "--no-in-app-updates"]),
     ).toThrow(
@@ -1075,6 +1072,42 @@ describe("bb-app launcher", () => {
 
     expect(runtime.context.serverUrl).toBe("https://stored.example.test");
     expect(runtime.env.BB_SERVER_URL).toBe("https://stored.example.test");
+  });
+
+  it("keeps an agent shell's server URL for the CLI instead of the stored one", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "bb-app-agent-cli-"));
+    writeFileSync(
+      join(dataDir, "config.json"),
+      JSON.stringify({ serverUrl: "https://stored.example.test" }),
+      "utf8",
+    );
+    const resolveCliEnv = async (callerEnv: NodeJS.ProcessEnv) =>
+      createBbCliEnv({
+        callerEnv,
+        runtimeEnv: (
+          await resolveBbAppRuntimeState({
+            entrypointUrl: pathToFileURL("/repo/packages/bb-app/dist/bb.js")
+              .href,
+            env: callerEnv,
+            homeDir: "/home/tester",
+            options: { help: false },
+            serverUrlMode: "managed",
+          })
+        ).env,
+      });
+
+    const agentEnv = await resolveCliEnv({
+      BB_CLI: "/opt/bb/host-daemon/dist/bb",
+      BB_DATA_DIR: dataDir,
+      BB_SERVER_URL: "http://127.0.0.1:58472",
+    });
+    const ambientEnv = await resolveCliEnv({
+      BB_DATA_DIR: dataDir,
+      BB_SERVER_URL: "https://ambient.example.test",
+    });
+
+    expect(agentEnv.BB_SERVER_URL).toBe("http://127.0.0.1:58472");
+    expect(ambientEnv.BB_SERVER_URL).toBe("https://stored.example.test");
   });
 
   it("keeps full-stack startup local even when managed config has a server URL", async () => {

@@ -122,6 +122,11 @@ export const environmentActionRequestSchema = z.discriminatedUnion("action", [
       action: z.literal("commit"),
     })
     .strict(),
+  z
+    .object({
+      action: z.literal("push"),
+    })
+    .strict(),
 ]);
 export type EnvironmentActionRequest = z.infer<
   typeof environmentActionRequestSchema
@@ -136,8 +141,18 @@ export const commitActionResponseSchema = z.object({
 });
 export type CommitActionResponse = z.infer<typeof commitActionResponseSchema>;
 
+export const pushActionResponseSchema = z.object({
+  ok: z.literal(true),
+  action: z.literal("push"),
+  message: z.string().min(1),
+  upstreamRef: z.string().min(1),
+  pushedCommitCount: z.number().int().positive(),
+});
+export type PushActionResponse = z.infer<typeof pushActionResponseSchema>;
+
 export const environmentActionResponseSchema = z.discriminatedUnion("action", [
   commitActionResponseSchema,
+  pushActionResponseSchema,
 ]);
 export type EnvironmentActionResponse = z.infer<
   typeof environmentActionResponseSchema

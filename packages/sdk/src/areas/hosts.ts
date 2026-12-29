@@ -5,7 +5,7 @@ import {
   type HostProviderCliInstallJob,
   type OldServerCopyDeleteJob,
 } from "@bb/server-contract";
-import type { Host, HostType } from "@bb/domain";
+import type { Host, HostType, ThreadCreateOrigin } from "@bb/domain";
 import type {
   CreateHostJoinCodeResponse,
   CreateMachineRequest,
@@ -26,6 +26,7 @@ import type {
   HostProviderCliInstallRequest,
   HostProviderCliStatusResponse,
   HostRetryUpdateResponse,
+  ThreadResponse,
   DeleteOldServerCopyResponse,
   UpdateHostRequest,
   SystemMachineProvider,
@@ -63,6 +64,11 @@ export interface HostUpdateArgs extends UpdateHostRequest {
 
 export interface HostRetryUpdateArgs {
   hostId: string;
+}
+
+export interface ExperimentalHostStartFixThreadArgs {
+  hostId: string;
+  origin?: ThreadCreateOrigin;
 }
 
 export interface HostActionArgs {
@@ -164,6 +170,7 @@ export type HostPathsExistResult = HostPathsExistResponse;
 export type HostPickFolderResult = HostPickFolderResponse;
 export type HostProviderCliStatusResult = HostProviderCliStatusResponse;
 export type HostRetryUpdateResult = HostRetryUpdateResponse;
+export type ExperimentalHostStartFixThreadResult = ThreadResponse;
 export type HostActionResult = HostActionResponse;
 export type HostRetryCleanupResult = HostRemovalResponse;
 export type HostUpdateResult = Host;
@@ -210,6 +217,9 @@ export interface HostsArea {
     args: HostActionArgs,
   ): Promise<HostRetryCleanupResult>;
   retryUpdate(args: HostRetryUpdateArgs): Promise<HostRetryUpdateResult>;
+  experimental_startFixThread(
+    args: ExperimentalHostStartFixThreadArgs,
+  ): Promise<ExperimentalHostStartFixThreadResult>;
   experimental_suspend(args: HostActionArgs): Promise<Host>;
   experimental_reconcile(args: HostActionArgs): Promise<Host>;
   update(args: HostUpdateArgs): Promise<HostUpdateResult>;
@@ -499,6 +509,14 @@ export function createHostsArea(args: CreateSdkAreaArgs): HostsArea {
         }),
       );
     },
+    async experimental_startFixThread(input) {
+      return transport.readJson(
+        transport.api.v1.hosts[":id"]["fix-thread"].$post({
+          param: { id: input.hostId },
+          json: { origin: input.origin ?? "sdk" },
+        }),
+      );
+    },
     async experimental_reconcile(input) {
       return transport.readJson(
         transport.api.v1.hosts[":id"].reconcile.$post({
@@ -513,15 +531,11 @@ export function createHostsArea(args: CreateSdkAreaArgs): HostsArea {
         }),
       );
     },
-    async update(input) {
+    async update({ hostId, ...json }) {
       return transport.readJson(
         transport.api.v1.hosts[":id"].$patch({
-          param: { id: input.hostId },
-          json: {
-            name: input.name,
-            kindOverride: input.kindOverride,
-            notifyWhenOffline: input.notifyWhenOffline,
-          },
+          param: { id: hostId },
+          json,
         }),
       );
     },

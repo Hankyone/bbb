@@ -42,8 +42,21 @@ export function createThreadProvisioningId(): string {
   return createId("tpv");
 }
 
+const EVENT_ID_TIME_LENGTH = 7;
+
+function timeOrderedIdPrefix(epochSeconds: number): string {
+  const base = GENERATED_ID_ALPHABET.length;
+  let prefix = "";
+  for (let rest = epochSeconds; prefix.length < EVENT_ID_TIME_LENGTH;) {
+    prefix = `${GENERATED_ID_ALPHABET.charAt(rest % base)}${prefix}`;
+    rest = Math.floor(rest / base);
+  }
+  return prefix;
+}
+
 export function createEventId(): string {
-  return createId("evt");
+  const time = timeOrderedIdPrefix(Math.floor(Date.now() / 1_000));
+  return `evt_${time}${generatePrettyIdSuffix()}`;
 }
 
 export function createPromptHistoryEntryId(): string {

@@ -54,6 +54,56 @@ function withThreadName(threadName: string, verb: string): string {
   return name.length > 0 ? `${name} ${verb}` : capitalize(verb);
 }
 
+const CODEX_SKILL_BUDGET_WARNING_PREFIX =
+  "Skill descriptions were shortened to fit the skills context budget.";
+const CODEX_COMPACTION_ADVISORY_PREFIX =
+  "Heads up: Long threads and multiple compactions can cause the model to be less accurate.";
+const CODEX_AUTOMATIC_APPROVAL_RECEIPT_PREFIX =
+  "Automatic approval review approved";
+
+function getRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/** Hide rows persisted by older providers before these events became noise. */
+export function isPersistedProviderNoise(decoded: ThreadEvent): boolean {
+  if (decoded.type === "provider/warning") {
+    const warning = `${decoded.summary ?? ""}\n${decoded.details ?? ""}`;
+    return (
+      warning.includes(CODEX_SKILL_BUDGET_WARNING_PREFIX) ||
+      warning.includes(CODEX_COMPACTION_ADVISORY_PREFIX) ||
+      warning.includes(CODEX_AUTOMATIC_APPROVAL_RECEIPT_PREFIX)
+    );
+  }
+  if (decoded.type !== "provider/unhandled") return false;
+
+  if (decoded.rawType === "item/commandExecution/terminalInteraction") {
+    return true;
+  }
+
+  const params = getRecord(decoded.rawEvent.params);
+  const message = params?.["message"];
+  if (decoded.rawType === "warning") {
+    return (
+      typeof message === "string" &&
+      (message.startsWith(CODEX_SKILL_BUDGET_WARNING_PREFIX) ||
+        message.startsWith(CODEX_COMPACTION_ADVISORY_PREFIX))
+    );
+  }
+  if (decoded.rawType === "guardianWarning") {
+    return (
+      typeof message === "string" &&
+      message.startsWith(CODEX_AUTOMATIC_APPROVAL_RECEIPT_PREFIX)
+    );
+  }
+  if (decoded.rawType === "sdk/unknown") {
+    return getRecord(message)?.["type"] === "queue_update";
+  }
+  return false;
+}
+
 type InteractionLifecycleEvent = Extract<
   ThreadEvent,
   { type: "system/interaction/lifecycle" }
@@ -551,6 +601,9 @@ export function parseOperationMessage(
   | EventProjectionUserQuestionLifecycleMessage
   | EventProjectionPluginFormLifecycleMessage
   | null {
+  if (isPersistedProviderNoise(decoded)) {
+    return null;
+  }
   const threadName = options?.threadName ?? "";
   const modelFallback = getProviderModelFallbackData(decoded);
   if (modelFallback !== null) {

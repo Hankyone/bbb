@@ -240,3 +240,39 @@ describe("panel files on the view of a thread that runs in no environment", () =
     );
   });
 });
+
+describe("panel files on the view of a thread with an environment", () => {
+  it("opens a file from another machine on that machine", () => {
+    const openTab = vi.fn((_request: OpenSecondaryPanelTabRequest) => ({
+      id: "tab",
+    }));
+    const panelFiles = renderHookStatically(() =>
+      usePanelFiles({
+        available: true,
+        openTab,
+        reveal: vi.fn(),
+        scope: {
+          threadId: "thr_1",
+          environmentId: "env_1",
+          hostId: "host_1",
+          worktrees: [],
+        },
+      }),
+    );
+
+    expect(
+      panelFiles.openFilePreview({
+        target: { kind: "host", hostId: "host_mac", path: "/Users/me/a.md" },
+        location: null,
+      }),
+    ).toBe(true);
+    expect(openTab).toHaveBeenCalledWith(
+      {
+        kind: "host-file-preview",
+        hostId: "host_mac",
+        tab: { lineRange: null, path: "/Users/me/a.md" },
+      },
+      undefined,
+    );
+  });
+});

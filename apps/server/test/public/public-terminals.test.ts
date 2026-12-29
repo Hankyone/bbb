@@ -28,6 +28,7 @@ import {
   terminalOutputResponseSchema,
   type TerminalServerMessage,
   terminalSessionSchema,
+  terminalUsageResponseSchema,
 } from "@bb/server-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readJson } from "../helpers/json.js";
@@ -523,6 +524,118 @@ describe("public terminal routes", () => {
         title: "Terminal 1",
       }),
     ]);
+  });
+
+  it("lists only starting and running terminals across every scope", async () => {
+    const fixture = await createTerminalRouteFixture();
+    harnesses.push(fixture.harness);
+    const terminal = (
+      title: string,
+      status: "starting" | "running" | "disconnected",
+      owner: { environmentId: string | null; threadId: string | null },
+    ) =>
+      createTerminalSession(fixture.harness.db, {
+        cols: 120,
+        daemonSessionId: fixture.session.id,
+        hostId: fixture.host.id,
+        initialCwd: "/tmp/terminal-workspace",
+        rows: 32,
+        status,
+        title,
+        ...owner,
+      });
+    const threadOwner = {
+      environmentId: fixture.environment.id,
+      threadId: fixture.thread.id,
+    };
+    const threadServer = terminal("Thread server", "running", threadOwner);
+    const environmentServer = terminal("Environment server", "starting", {
+      environmentId: fixture.environment.id,
+      threadId: null,
+    });
+    const machineServer = terminal("Machine server", "running", {
+      environmentId: null,
+      threadId: null,
+    });
+    terminal("Disconnected", "disconnected", threadOwner);
+    const exited = terminal("Exited", "running", threadOwner);
+    markTerminalSessionExited(fixture.harness.db, {
+      terminalId: exited.id,
+      exitCode: 0,
+      closeReason: "user",
+    });
+
+    const response = await fixture.harness.app.request(
+      "/api/v1/terminals?active=true",
+    );
+
+    expect(response.status).toBe(200);
+    const body = terminalListResponseSchema.parse(await readJson(response));
+    expect(body.sessions.map((session) => session.id).sort()).toEqual(
+      [threadServer.id, environmentServer.id, machineServer.id].sort(),
+    );
+    expect(
+      (
+        await fixture.harness.app.request(
+          `/api/v1/terminals?active=true&threadId=${fixture.thread.id}`,
+        )
+      ).status,
+    ).toBe(400);
+  });
+
+  it("asks the host for memory of running terminals only and returns its answer", async () => {
+    const fixture = await createTerminalRouteFixture();
+    harnesses.push(fixture.harness);
+    const terminal = (status: "starting" | "running") =>
+      createTerminalSession(fixture.harness.db, {
+        cols: 120,
+        daemonSessionId: fixture.session.id,
+        environmentId: null,
+        hostId: fixture.host.id,
+        initialCwd: "/tmp/terminal-workspace",
+        rows: 32,
+        status,
+        threadId: null,
+        title: status,
+      });
+    const running = terminal("running");
+    terminal("starting");
+
+    const pending = fixture.harness.app.request(
+      "/api/v1/terminals/usage?active=true",
+    );
+    const request = await waitForDaemonMessage(fixture.socket);
+    expect(request).toMatchObject({
+      type: "host-rpc.request",
+      command: { type: "terminal.resource_usage", terminalIds: [running.id] },
+    });
+    if (request.type !== "host-rpc.request") {
+      throw new Error("Expected terminal resource usage request");
+    }
+    fixture.harness.hub.recordHostOnlineRpcResponse({
+      message: hostDaemonOnlineRpcResponseMessageSchema.parse({
+        type: "host-rpc.response",
+        requestId: request.requestId,
+        commandType: "terminal.resource_usage",
+        ok: true,
+        result: {
+          terminals: [
+            { terminalId: running.id, memoryBytes: 4096, processCount: 3 },
+          ],
+        },
+      }),
+      sessionId: fixture.session.id,
+    });
+
+    const response = await pending;
+    expect(response.status).toBe(200);
+    expect(terminalUsageResponseSchema.parse(await readJson(response))).toEqual(
+      {
+        terminals: [
+          { terminalId: running.id, memoryBytes: 4096, processCount: 3 },
+        ],
+      },
+    );
   });
 
   it("gets and renames a terminal by ID without a redundant scope", async () => {

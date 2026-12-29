@@ -1184,7 +1184,7 @@ function stageQueuedMessageGroups(
   }
   const migration = requireExpectedAppliedMigration(
     readExpectedAppliedMigrations(migrationsFolder),
-    "0143_queued_message_state",
+    "0148_queued_message_state",
   );
   if (readAppliedMigrationCreatedAts(db).has(migration.createdAt)) {
     return;
@@ -1197,6 +1197,43 @@ function stageQueuedMessageGroups(
 const STAGED_CONNECT_MACHINE_ID_COLUMN = "_bb_connect_machine_id_pending";
 const STAGED_THREAD_STORAGE_DELETED_AT_COLUMN =
   "_bb_thread_storage_deleted_at_pending";
+
+const STAGED_PROJECT_PRIORITY_COLUMN = "_bb_project_priority_pending";
+
+function stageExistingProjectPriorityColumn(
+  db: DbConnection,
+  migrationsFolder: string,
+): void {
+  if (
+    !tableExists(db, "__drizzle_migrations") ||
+    !columnExists(db, "projects", "priority") ||
+    columnExists(db, "projects", STAGED_PROJECT_PRIORITY_COLUMN)
+  ) {
+    return;
+  }
+  const migration = requireExpectedAppliedMigration(
+    readExpectedAppliedMigrations(migrationsFolder),
+    "0118_icy_joseph",
+  );
+  if (readAppliedMigrationCreatedAts(db).has(migration.createdAt)) return;
+  db.$client.exec(
+    `ALTER TABLE projects RENAME COLUMN priority TO ${STAGED_PROJECT_PRIORITY_COLUMN}`,
+  );
+}
+
+function restoreStagedProjectPriorityColumn(db: DbConnection): void {
+  if (!columnExists(db, "projects", STAGED_PROJECT_PRIORITY_COLUMN)) return;
+  if (!columnExists(db, "projects", "priority")) {
+    db.$client.exec(
+      `ALTER TABLE projects RENAME COLUMN ${STAGED_PROJECT_PRIORITY_COLUMN} TO priority`,
+    );
+    return;
+  }
+  db.$client.exec(
+    `UPDATE projects SET priority = ${STAGED_PROJECT_PRIORITY_COLUMN};
+     ALTER TABLE projects DROP COLUMN ${STAGED_PROJECT_PRIORITY_COLUMN};`,
+  );
+}
 
 function stageExistingConnectMachineIdColumn(
   db: DbConnection,
@@ -1253,7 +1290,7 @@ function stageExistingThreadStorageDeletedAtColumn(
   }
   const migration = requireExpectedAppliedMigration(
     readExpectedAppliedMigrations(migrationsFolder),
-    "0120_perfect_clint_barton",
+    "0120_private_upgrade_0433",
   );
   if (readAppliedMigrationCreatedAts(db).has(migration.createdAt)) {
     return false;
@@ -1467,12 +1504,14 @@ export function migrate(db: DbConnection, options: MigrateOptions = {}): void {
       db,
       migrationsFolder,
     );
+    stageExistingProjectPriorityColumn(db, migrationsFolder);
     const stagedThreadStorageDeletedAt =
       stageExistingThreadStorageDeletedAtColumn(db, migrationsFolder);
     try {
       drizzleMigrate(db, { migrationsFolder });
     } finally {
       if (stagedConnectMachineId) restoreStagedConnectMachineIdColumn(db);
+      restoreStagedProjectPriorityColumn(db);
       if (stagedThreadStorageDeletedAt)
         restoreStagedThreadStorageDeletedAtColumn(db);
     }

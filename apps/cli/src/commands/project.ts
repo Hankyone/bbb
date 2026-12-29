@@ -80,6 +80,8 @@ function addProjectWorkspaceRoutingOptions(command: Command): Command {
 
 interface ProjectUpdateCommandOptions {
   name?: string;
+  priority?: string;
+  hidden?: boolean;
   json?: boolean;
 }
 
@@ -609,16 +611,38 @@ export function registerProjectCommands(
     .command("update <id>")
     .description("Update a project")
     .option("--name <name>", "Set the project name")
+    .option(
+      "--priority <level>",
+      "Set the project priority (0 = none, 1 = starred, 2 = superstar)",
+    )
+    .option("--hidden", "Hide the project from the project picker and board")
+    .option("--no-hidden", "Show a hidden project again")
     .option("--json", "Print machine-readable JSON output")
     .action(
       action(async (id: string, opts: ProjectUpdateCommandOptions) => {
-        if (!opts.name) {
-          throw new Error("No changes requested. Provide --name.");
+        if (
+          opts.name === undefined &&
+          opts.priority === undefined &&
+          opts.hidden === undefined
+        ) {
+          throw new Error(
+            "No changes requested. Provide --name, --priority, or --hidden/--no-hidden.",
+          );
+        }
+        if (
+          opts.priority !== undefined &&
+          !/^[0-2]$/u.test(opts.priority)
+        ) {
+          throw new Error("--priority must be 0, 1, or 2.");
         }
         const sdk = createCliBbSdk(getUrl());
         const updated = await sdk.projects.update({
           projectId: id,
-          name: opts.name,
+          ...(opts.name !== undefined ? { name: opts.name } : {}),
+          ...(opts.priority !== undefined
+            ? { priority: Number(opts.priority) }
+            : {}),
+          ...(opts.hidden !== undefined ? { hidden: opts.hidden } : {}),
         });
         if (outputJson(opts, updated)) return;
         console.log(`Project ${updated.id} updated`);
@@ -931,6 +955,7 @@ function printProject(project: ProjectResponse): void {
   console.log("");
   console.log(`  ID:       ${project.id}`);
   console.log(`  Name:     ${project.name}`);
+  if (project.hidden) console.log("  Hidden:   yes");
   console.log(`  Created:  ${new Date(project.createdAt).toLocaleString()}`);
   console.log(`  Updated:  ${new Date(project.updatedAt).toLocaleString()}`);
   if (project.sources.length > 0) {

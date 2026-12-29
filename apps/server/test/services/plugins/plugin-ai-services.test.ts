@@ -121,7 +121,7 @@ describe("bb.experimental_aiServices.register (server)", () => {
           id: "acme-ai",
           displayName: "Acme AI",
           pluginId: "acme-ai",
-          tasks: ["thread-title", "commit-message", "voice"],
+          tasks: ["thread-title", "thread-retitle", "commit-message", "voice"],
           automaticRank: 0,
           status: { ready: true },
         },

@@ -1570,6 +1570,7 @@ const TEST_COMPOSER_CONTRIBUTIONS: ExperimentalComposerContributions = {
   plusMenuItems: [],
   sendMenuItems: [],
   Actions: TestComposerPluginActions,
+  Placeholder: TestComposerPluginActions,
   Popup: TestComposerPluginPopup,
   MenuEntry: TestComposerMenuEntry,
 };
@@ -4282,6 +4283,7 @@ export function renderSlot<
       detached: false,
       dirty: false,
       currentBranch: "main",
+      defaultBranch: "main",
       operation: { kind: "none" },
       ...options.checkoutState,
     },

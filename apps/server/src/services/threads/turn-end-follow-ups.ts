@@ -20,6 +20,7 @@ import type {
 } from "../../types.js";
 import { queueChildThreadTurnNotificationBestEffort } from "./child-thread-notifications.js";
 import { isParentNotifiableChildThread } from "./thread-parent.js";
+import { inferAttachmentThreadTitle } from "./thread-metadata-inference.js";
 import {
   continueAfterEnvironmentDirectoryUpdate,
   findEnvironmentDirectoryContinuation,
@@ -77,7 +78,8 @@ interface EnvironmentDirectoryContinuationFollowUp {
 export type TurnEndFollowUp =
   | EnvironmentDirectoryContinuationFollowUp
   | ParentTurnNotificationFollowUp
-  | QueuedMessageDispatchFollowUp;
+  | QueuedMessageDispatchFollowUp
+  | { kind: "attachment-thread-title"; threadId: string };
 
 function wasTurnManuallyStopped(
   deps: Pick<AppDeps, "db">,
@@ -147,6 +149,9 @@ export async function executeTurnEndFollowUpBestEffort(
 ): Promise<void> {
   try {
     switch (followUp.kind) {
+      case "attachment-thread-title":
+        await inferAttachmentThreadTitle(deps, followUp.threadId);
+        return;
       case "parent-turn-notification":
         await queueChildThreadTurnNotificationBestEffort(deps, {
           childThread: {
@@ -320,5 +325,15 @@ export async function runReleasedTurnFollowUps(
   const followUp = idleFollowUpForTurnEnd(plan, args);
   if (followUp !== null) {
     await executeTurnEndFollowUpBestEffort(deps, followUp);
+  }
+  if (
+    args.status === "completed" &&
+    thread.title === null &&
+    thread.titleFallback === null
+  ) {
+    await executeTurnEndFollowUpBestEffort(deps, {
+      kind: "attachment-thread-title",
+      threadId: args.threadId,
+    });
   }
 }

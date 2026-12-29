@@ -147,12 +147,20 @@ const NO_RUNS = {
 
 type TestAutomationDetailProps = Omit<
   ComponentProps<typeof AutomationDetailViewBase>,
-  "editing" | "onCancelEdit" | "onUpdateAgent"
+  | "editing"
+  | "onCancelEdit"
+  | "onUpdateAgent"
+  | "failedRunId"
+  | "onDismissFailure"
 > &
   Partial<
     Pick<
       ComponentProps<typeof AutomationDetailViewBase>,
-      "editing" | "onCancelEdit" | "onUpdateAgent"
+      | "editing"
+      | "onCancelEdit"
+      | "onUpdateAgent"
+      | "failedRunId"
+      | "onDismissFailure"
     >
   >;
 
@@ -164,6 +172,8 @@ function AutomationDetailView({
 }: TestAutomationDetailProps) {
   return (
     <AutomationDetailViewBase
+      failedRunId={null}
+      onDismissFailure={() => {}}
       {...props}
       editing={editing}
       onCancelEdit={onCancelEdit}

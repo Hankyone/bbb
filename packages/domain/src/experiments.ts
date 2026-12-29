@@ -39,7 +39,7 @@ export const defaultExperiments: Experiments = {
   performanceDiagnostics: false,
   pluginUpdates: false,
   serverRoutes: false,
-  inlineVisEmbedAssets: false,
+  inlineVisEmbedAssets: true,
   replyToThreads: false,
   bbHarness: false,
   mcpGateway: false,

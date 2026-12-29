@@ -257,6 +257,10 @@ export function environmentResources(
       const environmentId = resourceId(id);
       return api().commit({ environmentId });
     },
+    async push(id) {
+      const environmentId = resourceId(id);
+      return api().experimental_push({ environmentId });
+    },
     async archiveThreads(id) {
       const environmentId = resourceId(id);
       return api().archiveThreads({ environmentId });

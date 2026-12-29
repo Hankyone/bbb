@@ -48,6 +48,10 @@ export { experimental_machineIconName } from "./machine-icon-name.js";
 export { experimental_matchFileName } from "./file-name-match.js";
 export { BbHttpError as experimental_BbHttpError } from "@bb/sdk/http-error";
 export type {
+  ExperimentalHostStartFixThreadArgs,
+  ExperimentalHostStartFixThreadResult,
+  ExperimentalSystemPrivateBuildUpdateDraftArgs,
+  ExperimentalSystemPrivateBuildUpdateDraftResult,
   ExperimentalDesktopBrowsersArea,
   ExperimentalDesktopBrowserScope,
   ExperimentalDesktopBrowserLease,

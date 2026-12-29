@@ -70,6 +70,7 @@ import {
 import { WatchInterestCoordinator } from "../../src/ws/watch-interests.js";
 import { notifyThreadsOfWorkEnvironmentChanges } from "../../src/services/threads/thread-work-environment-changes.js";
 import { HostSharedPortCoordinator } from "../../src/ws/host-shared-ports.js";
+import { CheckoutStateRegistry } from "../../src/services/projects/project-host-ranking.js";
 import {
   PluginToolCallRegistry,
   setPluginToolCallRegistry,
@@ -219,6 +220,7 @@ export async function createTestAppHarness(
   const watchInterests = new WatchInterestCoordinator({ db, hub });
   notifyThreadsOfWorkEnvironmentChanges({ db, hub });
   const sharedPorts = new HostSharedPortCoordinator({ db, hub });
+  const checkoutStates = new CheckoutStateRegistry();
   const providerRegistry = createProviderRegistryService({
     deferRegistrationsSettled: deferProviderRegistrations,
     readUserProviderPreferences: () => {
@@ -336,6 +338,7 @@ export async function createTestAppHarness(
   pendingInteractions.start();
   setPluginToolCallRegistry(new PluginToolCallRegistry({ logger }));
   const appVersion = createAppVersionService({
+    releaseTag: null,
     sourceCommit: null,
     installKind: null,
     config,
@@ -446,6 +449,7 @@ export async function createTestAppHarness(
     terminalShells,
     watchInterests,
     sharedPorts,
+    checkoutStates,
     walCheckpointer,
   };
   const { app, pluginCatalogService, pluginService, serverMove } =
@@ -515,8 +519,14 @@ export async function startTestServer(
   const { listenPort = 0, ...harnessOverrides } = overrides;
   const harness = await createTestAppHarness(harnessOverrides);
   let addressInfo: AddressInfo | null = null;
-  const { app, closeWebSockets, injectWebSocket, pluginService, serverMove } =
-    createApp(harness.deps);
+  const {
+    app,
+    closeWebSockets,
+    directLinks,
+    injectWebSocket,
+    pluginService,
+    serverMove,
+  } = createApp(harness.deps);
   const server = serve(
     {
       hostname: TEST_SERVER_HOST,
@@ -564,6 +574,7 @@ export async function startTestServer(
       await harness.shutdown();
     },
     async close(): Promise<void> {
+      directLinks.stop();
       await stopListening(false);
       await harness.cleanup();
     },

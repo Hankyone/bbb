@@ -14,7 +14,10 @@ import {
   gitDiffResultSchema,
   gitStatusResultSchema,
 } from "bb-plugin-bb--git/contract";
-import { prependOlderTimelineRows } from "@bb/client-core";
+import {
+  getThreadExecutionLabel,
+  prependOlderTimelineRows,
+} from "@bb/client-core";
 import { Command, Option } from "commander";
 import {
   formatThreadTimelineText,
@@ -263,6 +266,31 @@ export function registerShowCommand(
   parent: Command,
   getUrl: () => string,
 ): void {
+  parent
+    .command("input-availability [id]")
+    .description(
+      "Check whether another app owns this thread's provider session",
+    )
+    .option("--self", "Target the current thread (from BB_THREAD_ID)")
+    .option("--json", "Print machine-readable JSON output")
+    .action(
+      action(
+        async (
+          id: string | undefined,
+          opts: { self?: boolean; json?: boolean },
+        ) => {
+          const sdk = createCliBbSdk(getUrl());
+          const result = await sdk.threads.inputAvailability({
+            threadId: requireThreadIdOrSelf(id, opts),
+          });
+          if (opts.json) outputJson(opts, result);
+          else
+            console.log(
+              result.status === "available" ? "Available" : result.message,
+            );
+        },
+      ),
+    );
   parent
     .command("show [id]")
     .aliases(["get", "view", "status"])
@@ -679,6 +707,10 @@ function printThreadStatus(
       ? `  Status: ${thread.status}`
       : `  Status: ${thread.status} (archived ${new Date(thread.archivedAt).toLocaleString()})`,
   );
+  if (thread.runtime.execution)
+    console.log(
+      `  Activity: ${getThreadExecutionLabel(thread.runtime.execution, Date.now())}`,
+    );
   if (thread.failedTurn !== null) {
     console.log(`  ${describeFailedTurn(thread.id, thread.failedTurn)}`);
   }

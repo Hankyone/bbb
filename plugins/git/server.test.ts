@@ -190,7 +190,12 @@ async function setup(environments: Record<string, Environment>) {
 
 function statusOnBranch(currentBranch: string) {
   return makeWorkspaceStatus({
-    branch: { currentBranch, defaultBranch: "main" },
+    branch: {
+      currentBranch,
+      defaultBranch: "main",
+      upstream: null,
+      remotes: [],
+    },
   });
 }
 
@@ -1311,7 +1316,12 @@ describe("Git plugin server across several repos", () => {
             return {
               outcome: "available",
               value: makeWorkspaceStatus({
-                branch: { currentBranch: "feature", defaultBranch: "develop" },
+                branch: {
+                  currentBranch: "feature",
+                  defaultBranch: "develop",
+                  upstream: null,
+                  remotes: [],
+                },
               }),
             };
           case `${HOST}files`:
@@ -1335,6 +1345,8 @@ describe("Git plugin server across several repos", () => {
                     branch: {
                       currentBranch: "feature",
                       defaultBranch: "develop",
+                      upstream: null,
+                      remotes: [],
                     },
                   }),
                 },

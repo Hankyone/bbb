@@ -1,5 +1,6 @@
 import { collectOptionalFieldPaths } from "@bb/test-helpers";
 import {
+  hostProblemMessage,
   TERMINAL_COLS_MAX,
   TERMINAL_DATA_MAX_BASE64_LENGTH,
   TERMINAL_DATA_MAX_BYTES,
@@ -104,6 +105,7 @@ interface OnlineRpcResponseRoundTripCase {
 }
 
 const ONLINE_RPC_RESPONSE_RESULT_FIXTURES: OnlineRpcResponseResultFixtures = {
+  "thread.release": { released: true },
   "environment.hook.run": {},
   "environment.hook.cancel": { status: "terminated" },
   "environment.inspect_cleanup": {
@@ -111,6 +113,9 @@ const ONLINE_RPC_RESPONSE_RESULT_FIXTURES: OnlineRpcResponseResultFixtures = {
     active: false,
     pids: [],
     unreadablePids: [],
+  },
+  "terminal.resource_usage": {
+    terminals: [{ terminalId: "term_1", memoryBytes: 1024, processCount: 2 }],
   },
   "desktop.broker.prove": { proof: "a".repeat(64) },
   "desktop.browser.list_instances": { instances: [] },
@@ -364,6 +369,14 @@ const ONLINE_RPC_RESPONSE_RESULT_FIXTURES: OnlineRpcResponseResultFixtures = {
     mimeType: "video/mp4",
     revision: "a".repeat(64),
   },
+  "host.grant_local_file": {
+    path: "/tmp/clip.mp4",
+    sizeBytes: 3,
+    modifiedAtMs: 1234,
+    mimeType: "video/mp4",
+    revision: "a".repeat(64),
+    ticket: "b".repeat(64),
+  },
   "host.write_file": {
     outcome: "written",
     sha256: "c".repeat(64),
@@ -513,6 +526,7 @@ const SETTLED_RESPONSE_RESULT_FIXTURES: SettledResponseResultFixtures = {
   "thread.storage.delete": { providerCheckpointId: null },
   "thread.goal.clear": { cleared: true },
   "thread.plan.cancel": { cancelled: true },
+  "thread.commands.background": { backgrounded: 1 },
   "thread.background_task.stop": { stopped: true },
   "thread.rename": {},
   "thread.archive": {},
@@ -535,6 +549,9 @@ const SETTLED_RESPONSE_RESULT_FIXTURES: SettledResponseResultFixtures = {
   "workspace.commit": {
     commitSha: "abcdef123456",
     commitSubject: "Checkpoint work",
+  },
+  "workspace.push": {
+    upstreamRef: "origin/main",
   },
 };
 
@@ -1127,6 +1144,11 @@ describe("host-daemon command schemas", () => {
     ).toBe(false);
   });
 
+  it("uses the current host-daemon protocol version", () => {
+    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(300);
+    expect(HOST_ARTIFACT_MAX_BYTES).toBe(256 * 1024 * 1024);
+  });
+
   it("accepts a contributed MCP server only with a usable name and an address a machine can reach", () => {
     const server = {
       name: "bb",
@@ -1201,7 +1223,10 @@ describe("host-daemon command schemas", () => {
     expect(contract.isCompatibleHostDaemonProtocolVersion(294)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(295)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(296)).toBe(false);
-    expect(contract.isCompatibleHostDaemonProtocolVersion(297)).toBe(true);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(297)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(298)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(299)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(300)).toBe(true);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(247)).toBe(false);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(248)).toBe(true);
   });
@@ -2946,6 +2971,29 @@ describe("host-daemon session schemas", () => {
         activeThreads: [],
       }).success,
     ).toBe(false);
+  });
+
+  it("accepts any error a daemon reports once it is clamped for the session hello", () => {
+    const hugeError = new Error(`Cannot find package ${"x".repeat(10_000)}`);
+    expect(
+      hostDaemonSessionOpenRequestSchema.safeParse({
+        hostId: "host_123",
+        instanceId: "instance_1",
+        hostName: "test-host",
+        hasMachineCredential: true,
+        platform: "linux",
+        dataDir: "/tmp/bb-data",
+        localApiPort: null,
+        protocolVersion: HOST_DAEMON_PROTOCOL_VERSION,
+        activeThreads: [],
+        openThreadWork: [],
+        updateFailure: hostProblemMessage(hugeError),
+        unavailableFeatures: [
+          { feature: "direct-link", reason: hostProblemMessage(hugeError) },
+          { feature: "direct-link", reason: hostProblemMessage(new Error("")) },
+        ],
+      }).success,
+    ).toBe(true);
   });
 
   it("carries machine facts on session open, null when the daemon has none", () => {

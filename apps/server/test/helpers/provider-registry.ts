@@ -172,6 +172,13 @@ export async function registerFirstPartyProviders(
           iconHash: null,
           readSettings: NO_PLUGIN_SETTINGS,
         }),
+        ...(declaration.experimental_getThreadInputAvailability === undefined
+          ? {}
+          : {
+              getThreadInputAvailability: async () => ({
+                status: "available" as const,
+              }),
+            }),
         ...(icon === null ? {} : { icon }),
         pluginId,
         iconNames: new Set(plugin.iconNames),

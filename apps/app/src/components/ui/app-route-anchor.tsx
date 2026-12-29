@@ -11,7 +11,12 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
-import { useNavigate, type NavigateOptions } from "react-router-dom";
+import {
+  useLocation,
+  useNavigate,
+  type NavigateFunction,
+  type NavigateOptions,
+} from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useStore } from "jotai";
 import { useIsCompactViewport } from "@bb/shared-ui/hooks/use-compact-viewport";
@@ -46,7 +51,13 @@ interface RouteNavigateOptions {
 
 type RouteNavigate = (path: string, options?: RouteNavigateOptions) => void;
 
+interface CurrentRouter {
+  navigate: NavigateFunction;
+  pathname: string;
+}
+
 interface RouteNavigation {
+  router: () => CurrentRouter;
   navigate: RouteNavigate;
   navigateImmediately: RouteNavigate;
   openInSplit: (path: string) => boolean;
@@ -76,6 +87,16 @@ export function useImmediateRouteNavigate(): RouteNavigate {
   return (
     useContext(RouteNavigationContext)?.navigateImmediately ??
     navigateWithoutProvider
+  );
+}
+
+export function useCurrentRouter(): () => CurrentRouter {
+  return useContext(RouteNavigationContext)?.router ?? routerWithoutProvider;
+}
+
+function routerWithoutProvider(): never {
+  throw new Error(
+    "route navigation: no <RouteNavigationProvider> above the caller",
   );
 }
 
@@ -117,10 +138,12 @@ export function RouteNavigationProvider({
   const queryClient = useQueryClient();
   const store = useStore();
   const isCompact = useIsCompactViewport();
-  const navigateRef = useRef(navigate);
+  const { pathname } = useLocation();
+  const routerRef = useRef<CurrentRouter>({ navigate, pathname });
   useLayoutEffect(() => {
-    navigateRef.current = navigate;
-  }, [navigate]);
+    routerRef.current = { navigate, pathname };
+  }, [navigate, pathname]);
+  const router = useCallback(() => routerRef.current, []);
   const [isNavigationPending, startNavigationTransition] = useTransition();
   const navigateImmediately = useCallback<RouteNavigate>(
     (path, options) => {
@@ -129,10 +152,10 @@ export function RouteNavigationProvider({
         : getThreadRouteThreadId(path.split(/[?#]/)[0] ?? path);
       if (threadId !== null) startThreadOpenReads(queryClient, threadId);
       if (options === undefined) {
-        void navigateRef.current(path);
+        void routerRef.current.navigate(path);
         return;
       }
-      void navigateRef.current(path, options);
+      void routerRef.current.navigate(path, options);
     },
     [isCompact, queryClient],
   );
@@ -173,8 +196,13 @@ export function RouteNavigationProvider({
   }, [navigateRoute]);
 
   const value = useMemo<RouteNavigation>(
-    () => ({ navigate: navigateRoute, navigateImmediately, openInSplit }),
-    [navigateImmediately, navigateRoute, openInSplit],
+    () => ({
+      router,
+      navigate: navigateRoute,
+      navigateImmediately,
+      openInSplit,
+    }),
+    [navigateImmediately, navigateRoute, openInSplit, router],
   );
   return (
     <RouteNavigationContext.Provider value={value}>

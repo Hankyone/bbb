@@ -634,6 +634,7 @@ it.each(["metadata", "workspace"])(
         status: "starting",
       });
       const { context: requested } = requestThreadProvision(harness.deps, {
+        background: false,
         senderUserId: null,
         originPluginId: null,
         author: { initiator: "user", senderThreadId: null },
@@ -743,6 +744,7 @@ it("rejects an older startup checkpoint after a new attempt has been persisted",
       titleProvided: true,
     };
     const { context: first } = requestThreadProvision(harness.deps, {
+      background: false,
       senderUserId: null,
       originPluginId: null,
       author: { initiator: "user", senderThreadId: null },
@@ -750,6 +752,7 @@ it("rejects an older startup checkpoint after a new attempt has been persisted",
       input: textInput("first"),
     });
     const { context: second } = requestThreadProvision(harness.deps, {
+      background: false,
       senderUserId: null,
       originPluginId: null,
       author: { initiator: "user", senderThreadId: null },
@@ -795,6 +798,7 @@ it("retries failed setup on the same environment without reallocating its worksp
       status: "error",
     });
     const dispatched = await dispatchTurnDuringReprovision({
+      background: false,
       senderUserId: null,
       originPluginId: null,
       deps: harness.deps,
@@ -857,6 +861,7 @@ it.each(["success", "failure"])(
         status: "starting",
       });
       requestThreadProvision(harness.deps, {
+        background: false,
         senderUserId: null,
         originPluginId: null,
         author: { initiator: "user", senderThreadId: null },
@@ -927,6 +932,7 @@ it("waits for the host to reconnect before recovering workspace setup", async ()
       status: "starting",
     });
     requestThreadProvision(harness.deps, {
+      background: false,
       senderUserId: null,
       originPluginId: null,
       author: { initiator: "user", senderThreadId: null },
@@ -980,6 +986,7 @@ it("resumes workspace setup when the same daemon reconnects", async () => {
       status: "starting",
     });
     requestThreadProvision(harness.deps, {
+      background: false,
       senderUserId: null,
       originPluginId: null,
       author: { initiator: "user", senderThreadId: null },
@@ -1062,6 +1069,7 @@ it("keeps workspace setup waiting while the host stays disconnected", async () =
       status: "starting",
     });
     requestThreadProvision(harness.deps, {
+      background: false,
       senderUserId: null,
       originPluginId: null,
       author: { initiator: "user", senderThreadId: null },
@@ -1124,6 +1132,7 @@ it.each(["pending", "starting"] as const)(
         });
       } else {
         requestThreadProvision(harness.deps, {
+          background: false,
           senderUserId: null,
           originPluginId: null,
           author: { initiator: "user", senderThreadId: null },

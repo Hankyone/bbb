@@ -16,6 +16,7 @@ import {
   seedHost,
   seedHostSession,
   seedPrimaryHost,
+  seedProjectWithSource,
   seedThread,
 } from "../helpers/seed.js";
 import { withTestHarness } from "../helpers/test-app.js";
@@ -23,6 +24,7 @@ import { withTestHarness } from "../helpers/test-app.js";
 const projectResponseSchema = z.object({
   id: z.string(),
   gitRemoteUrl: z.string().nullable(),
+  priority: z.number().int(),
   sources: z.array(
     z.object({
       id: z.string(),
@@ -365,6 +367,89 @@ describe("public project local host routes", () => {
         },
       );
       expect(deleteSourceResponse.status).toBe(200);
+    });
+  });
+
+  it("updates a project's priority and rejects out-of-range values", async () => {
+    await withTestHarness(async (harness) => {
+      const primary = seedHost(harness.deps, { id: "host-project-priority" });
+      seedPrimaryHost(harness.deps, primary.id);
+      const { project } = seedProjectWithSource(harness.deps, {
+        hostId: primary.id,
+        name: "Priority Target",
+      });
+
+      const updateResponse = await harness.app.request(
+        `/api/v1/projects/${project.id}`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ priority: 2 }),
+        },
+      );
+      expect(updateResponse.status).toBe(200);
+      const updated = projectResponseSchema.parse(
+        await readJson(updateResponse),
+      );
+      expect(updated.priority).toBe(2);
+
+      const outOfRangeResponse = await harness.app.request(
+        `/api/v1/projects/${project.id}`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ priority: 3 }),
+        },
+      );
+      expect(outOfRangeResponse.status).toBe(400);
+
+      const emptyResponse = await harness.app.request(
+        `/api/v1/projects/${project.id}`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({}),
+        },
+      );
+      expect(emptyResponse.status).toBe(400);
+    });
+  });
+
+  it("hides and shows projects, including Personal, but only renames standard projects", async () => {
+    await withTestHarness(async (harness) => {
+      const primary = seedHost(harness.deps, { id: "host-project-hidden" });
+      seedPrimaryHost(harness.deps, primary.id);
+      const { project } = seedProjectWithSource(harness.deps, {
+        hostId: primary.id,
+        name: "Hidden Target",
+      });
+      const patch = (projectId: string, body: object) =>
+        harness.app.request(`/api/v1/projects/${projectId}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      const hiddenOf = async (response: Response) =>
+        z.object({ hidden: z.boolean() }).parse(await readJson(response))
+          .hidden;
+
+      const hidden = await patch(project.id, { hidden: true });
+      expect(hidden.status).toBe(200);
+      expect(await hiddenOf(hidden)).toBe(true);
+      const listed = z
+        .array(z.object({ id: z.string(), hidden: z.boolean() }))
+        .parse(await readJson(await harness.app.request("/api/v1/projects")));
+      expect(listed.find((row) => row.id === project.id)?.hidden).toBe(true);
+
+      const shown = await patch(project.id, { hidden: false, priority: 1 });
+      expect(await hiddenOf(shown)).toBe(false);
+
+      const personal = await patch(PERSONAL_PROJECT_ID, { hidden: true });
+      expect(personal.status).toBe(200);
+      expect(await hiddenOf(personal)).toBe(true);
+      expect(
+        (await patch(PERSONAL_PROJECT_ID, { name: "Renamed" })).status,
+      ).toBe(404);
     });
   });
 });

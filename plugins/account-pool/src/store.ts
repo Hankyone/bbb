@@ -602,6 +602,19 @@ export class RoutingStore {
     else await this.kv.delete(this.bypassKey(threadId));
   }
 
+  async preferredAccount(threadId: string): Promise<string | null> {
+    const id = await this.kv.get(this.preferredKey(threadId));
+    return typeof id === "string" ? id : null;
+  }
+
+  async setPreferredAccount(
+    threadId: string,
+    accountId: string | null,
+  ): Promise<void> {
+    if (accountId === null) await this.kv.delete(this.preferredKey(threadId));
+    else await this.kv.set(this.preferredKey(threadId), accountId);
+  }
+
   async recordRouted(threadId: string, hostId: string): Promise<void> {
     await this.kv.set(this.routedKey(threadId), {
       hostId,
@@ -624,6 +637,10 @@ export class RoutingStore {
 
   private bypassKey(threadId: string): string {
     return `bypass:${z.string().min(1).parse(threadId)}`;
+  }
+
+  private preferredKey(threadId: string): string {
+    return `preferred:${z.string().min(1).parse(threadId)}`;
   }
 
   private routedKey(threadId: string): string {
@@ -733,6 +750,7 @@ const affinityRowSchema = z.object({
   affinity_key: z.string(),
   account_id: z.string().uuid(),
   last_used_at: z.number().int(),
+  reconsider_after_compaction: z.union([z.literal(0), z.literal(1)]),
 });
 
 const activeAccountRowSchema = z.object({
@@ -743,6 +761,7 @@ const activeAccountRowSchema = z.object({
 export interface AccountBinding {
   accountId: string;
   lastUsedAt: number;
+  reconsiderAfterCompaction: boolean;
 }
 
 export class PoolAffinityStore {
@@ -769,7 +788,11 @@ export class PoolAffinityStore {
         )
         .map((row) => [
           row.affinity_key,
-          { accountId: row.account_id, lastUsedAt: row.last_used_at },
+          {
+            accountId: row.account_id,
+            lastUsedAt: row.last_used_at,
+            reconsiderAfterCompaction: row.reconsider_after_compaction === 1,
+          },
         ]),
     );
   }
@@ -786,10 +809,15 @@ export class PoolAffinityStore {
   putBinding(key: string, binding: AccountBinding): void {
     this.db
       .prepare(
-        `INSERT INTO pool_affinity (affinity_key, account_id, last_used_at) VALUES (?, ?, ?)
-       ON CONFLICT(affinity_key) DO UPDATE SET account_id = excluded.account_id, last_used_at = excluded.last_used_at`,
+        `INSERT INTO pool_affinity (affinity_key, account_id, last_used_at, reconsider_after_compaction) VALUES (?, ?, ?, ?)
+       ON CONFLICT(affinity_key) DO UPDATE SET account_id = excluded.account_id, last_used_at = excluded.last_used_at, reconsider_after_compaction = excluded.reconsider_after_compaction`,
       )
-      .run(key, binding.accountId, binding.lastUsedAt);
+      .run(
+        key,
+        binding.accountId,
+        binding.lastUsedAt,
+        Number(binding.reconsiderAfterCompaction),
+      );
   }
 
   removeBinding(key: string): void {
@@ -836,6 +864,7 @@ export const QUOTA_MIGRATIONS = [
   )`,
   `ALTER TABLE account_quota ADD COLUMN extra_usage_json TEXT NOT NULL DEFAULT 'null'`,
   `ALTER TABLE account_quota ADD COLUMN usage_restriction_json TEXT NOT NULL DEFAULT 'null'`,
+  `ALTER TABLE pool_affinity ADD COLUMN reconsider_after_compaction INTEGER NOT NULL DEFAULT 0`,
   `UPDATE account_quota SET limit_windows_json = (
     SELECT json_group_array(json(entry)) FROM (
       SELECT json_object(

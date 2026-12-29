@@ -1,5 +1,7 @@
 import type { OperationResponse } from "@bb/server-contract";
 import {
+  threadInputAvailabilitySchema,
+  type ThreadInputAvailability,
   type PromptInput,
   type PendingInteraction,
   type PendingInteractionResolution,
@@ -54,6 +56,7 @@ import type {
   ThreadDescendantsListResponse,
   ThreadCascadeAction,
   ThreadCascadeListResponse,
+  MoveThreadsResponse,
   ThreadPluginMetadataResponse,
   ThreadSearchResponse,
   ThreadStorageFileListResponse,
@@ -139,6 +142,7 @@ export interface ThreadListArgs {
   parentThreadId?: string;
   projectId?: string;
   signal?: AbortSignal;
+  sort?: "recent";
   sourceThreadId?: string;
   /**
    * Only threads with these IDs, at most 200 per call. The other filters still
@@ -180,6 +184,8 @@ export interface ThreadCountArgs {
   providerId?: string;
   signal?: AbortSignal;
   status?: ThreadStatus;
+  /** Count only threads with attention newer than their last read. */
+  unread?: boolean;
 }
 
 export interface ThreadResolveMentionsArgs extends ResolveThreadMentionsRequest {
@@ -230,6 +236,7 @@ export type PluginThreadMetadataListResult = PluginThreadMetadataListResponse;
 export type ThreadAncestorsListResult = ThreadAncestorsListResponse;
 export type ThreadDescendantsListResult = ThreadDescendantsListResponse;
 export type ThreadCascadeListResult = ThreadCascadeListResponse;
+export type ThreadMoveToProjectResult = MoveThreadsResponse;
 export type ThreadSpawnResult = ThreadResponse;
 export type ThreadForkResult = ThreadResponse;
 export type ThreadInteractionGetResult = PendingInteraction;
@@ -332,6 +339,10 @@ export interface PluginThreadMetadataListArgs {
 export interface ThreadAncestorsListArgs {
   threadIds: readonly string[];
   signal?: AbortSignal;
+}
+export interface ThreadMoveToProjectArgs {
+  threadIds: readonly string[];
+  projectId: string;
 }
 export interface ThreadCascadeListArgs {
   threadIds: readonly string[];
@@ -857,6 +868,15 @@ export interface ThreadsArea {
     args: ThreadCascadeListArgs,
   ): Promise<ThreadCascadeListResult>;
   /**
+   * Move `threadIds` (1–200) to `projectId` with every thread below them and
+   * the workspaces they use. Rejects with 409 and changes nothing when a
+   * workspace is shared with a thread that is not moving. Threads already in
+   * the project are skipped. Experimental: see docs/api_to_audit.md.
+   */
+  experimental_moveToProject(
+    args: ThreadMoveToProjectArgs,
+  ): Promise<ThreadMoveToProjectResult>;
+  /**
    * Generate a new title from the thread's first task message, its latest user
    * messages, and the agent's latest replies, in the task's language. The
    * current title is kept when it still fits, when no title service is
@@ -900,6 +920,7 @@ export interface ThreadsArea {
   message(args: ThreadMessageArgs): Promise<ThreadMessageResult>;
   output(args: ThreadOutputArgs): Promise<ThreadOutputResponse>;
   pin(args: ThreadActionArgs): Promise<ThreadMutationResult>;
+  inputAvailability(args: ThreadStatusArgs): Promise<ThreadInputAvailability>;
   promptHistory(
     args: ThreadPromptHistoryArgs,
   ): Promise<ThreadPromptHistoryResult>;
@@ -919,6 +940,15 @@ export interface ThreadsArea {
     args: ThreadActionArgs,
   ): Promise<ThreadRestoreEnvironmentResult>;
   /**
+   * Rename the thread from its conversation: an emoji and a specific name,
+   * shown as "original → current" when the thread drifted. Reads the opening
+   * and recent user messages and the latest replies, and asks the AI service
+   * chosen for thread titles for a thorough answer. Replaces any existing
+   * title. Rejects with 409 when the thread has no messages or
+   * thread titles are turned off, and 503 when the service fails.
+   */
+  retitle(args: ThreadActionArgs): Promise<ThreadMutationResult>;
+  /**
    * Re-submit a failed turn. The retry is an ordinary dispatch attempt, so a
    * `sendAt` in the future queues it on the clock and a `message.dispatch` hook
    * can still hold it; the response says which of the two happened. Refused
@@ -935,6 +965,16 @@ export interface ThreadsArea {
    * with the first message, and `project-default` leaves the agent to decide.
    */
   spawn(args: ThreadSpawnArgs): Promise<ThreadSpawnResult>;
+  experimental_release(args: ThreadActionArgs): Promise<{ released: boolean }>;
+  /**
+   * Move the thread's running shell commands to the background so the agent
+   * continues and reads queued messages. The commands keep running and the
+   * agent hears when they finish. Answers 409 when the thread's provider
+   * cannot do this; `backgrounded` is 0 when nothing was running.
+   */
+  experimental_backgroundCommands(
+    args: ThreadActionArgs,
+  ): Promise<{ backgrounded: number }>;
   /**
    * Stop the thread's work and release its loaded runtime. An explicit stop
    * wins over running work: a turn the machine still runs while the thread
@@ -1008,6 +1048,7 @@ function listQuery(args: ThreadListArgs | undefined): ThreadListQuery {
       : { includeHidden: args.includeHidden ? "true" : "false" }),
     ...(args?.limit === undefined ? {} : { limit: String(args.limit) }),
     ...(args?.offset === undefined ? {} : { offset: String(args.offset) }),
+    ...(args?.sort === undefined ? {} : { sort: args.sort }),
     ...(args?.hasParent === undefined
       ? {}
       : { hasParent: args.hasParent ? "true" : "false" }),
@@ -1024,6 +1065,7 @@ function countQuery(args: ThreadCountArgs | undefined): ThreadCountQuery {
       ? {}
       : { parentThreadId: args.parentThreadId }),
     ...(args?.groupBy === undefined ? {} : { groupBy: args.groupBy }),
+    ...(args?.unread === true ? { unread: "true" as const } : {}),
     ...(args?.includeArchived === undefined
       ? {}
       : { includeArchived: booleanQueryValue(args.includeArchived) }),
@@ -1716,6 +1758,13 @@ export function createThreadsArea(args: CreateSdkAreaArgs): ThreadsArea {
         ),
       );
     },
+    async experimental_moveToProject(input) {
+      return transport.readJson(
+        transport.api.v1.threads.move.$post({
+          json: { threadIds: [...input.threadIds], projectId: input.projectId },
+        }),
+      );
+    },
     async experimental_regenerateTitle(input) {
       return transport.readJson(
         transport.api.v1.threads[":id"].title.regenerate.$post({
@@ -1902,6 +1951,23 @@ export function createThreadsArea(args: CreateSdkAreaArgs): ThreadsArea {
         }),
       );
     },
+    async retitle(input) {
+      return transport.readJson(
+        transport.api.v1.threads[":id"].retitle.$post({
+          param: { id: input.threadId },
+        }),
+      );
+    },
+    async inputAvailability(input) {
+      return threadInputAvailabilitySchema.parse(
+        await transport.readJson(
+          transport.api.v1.threads[":id"]["input-availability"].$get(
+            { param: { id: input.threadId } },
+            ...signalRequestArgs(input.signal),
+          ),
+        ),
+      );
+    },
     async promptHistory(input) {
       return transport.readJson(
         transport.api.v1.threads[":id"]["prompt-history"].$get(
@@ -1968,6 +2034,20 @@ export function createThreadsArea(args: CreateSdkAreaArgs): ThreadsArea {
       return transport.readJson(
         transport.api.v1.threads.$post({
           json: spawnJson(input),
+        }),
+      );
+    },
+    async experimental_release(input) {
+      return transport.readJson(
+        transport.api.v1.threads[":id"].release.$post({
+          param: { id: input.threadId },
+        }),
+      );
+    },
+    async experimental_backgroundCommands(input) {
+      return transport.readJson(
+        transport.api.v1.threads[":id"].commands.background.$post({
+          param: { id: input.threadId },
         }),
       );
     },

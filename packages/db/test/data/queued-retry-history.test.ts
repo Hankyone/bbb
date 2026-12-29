@@ -66,6 +66,7 @@ it("supersedes an unaccepted retry without repeatedly walking long request histo
       }
     })();
     const retry = createQueuedThreadMessage(db, noopNotifier, {
+      background: false,
       senderUserId: null,
       threadId: thread.id,
       content: [],
@@ -200,6 +201,7 @@ it.each([
         }),
       );
       const retry = createQueuedThreadMessage(db, noopNotifier, {
+      background: false,
         senderUserId: null,
         threadId: thread.id,
         content: [],

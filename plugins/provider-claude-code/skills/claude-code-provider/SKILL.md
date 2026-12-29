@@ -42,6 +42,16 @@ and keeps the conversation.
   load. When the setting is off, bb leaves an inherited `CLAUDE_CODE_ARTIFACT`
   alone.
 
+- **The auto-compact point** is Claude Code's own setting: `autoCompactWindow`
+  in `~/.claude/settings.json` (per model under `modelSettings`, or
+  `/autocompact`). bb shows the point Claude reports as
+  `usage.autoCompactAtTokens` in `bb thread context --json`, and measures the
+  context meter against it.
+- **Through Account Pooler**, a `PostCompact` hook tells the pool about each
+  successful compaction, so in primary mode the pool reconsiders that session on
+  its next request. Only the session ID is sent, and a failed notification keeps
+  the current account.
+
 ## Fast mode
 
 Pick Fast in the model picker, or pass `--service-tier fast` to

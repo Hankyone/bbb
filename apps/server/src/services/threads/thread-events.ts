@@ -82,6 +82,7 @@ interface ClientTurnRequestedEventArgs {
    * asked for.
    */
   retryOf?: TurnRequestRetryMarker;
+  background: boolean;
   environmentId: string | null;
   execution: ResolvedThreadExecutionOptions;
   initiator: ThreadTurnInitiator;
@@ -211,6 +212,7 @@ function buildClientTurnRequestedEventData(
           retryAttempt: args.retryOf.attempt,
         }
       : {}),
+    background: args.background,
     senderThreadId: args.senderThreadId,
     senderUserId: args.senderUserId,
     ...(args.originPluginId !== null

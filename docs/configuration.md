@@ -199,13 +199,11 @@ do not set it yourself.
 
 ## In-App Updates
 
-In-app updates are on when you start bb with `npx bb-app start` (or a global
-`bb-app`) or with `pnpm start` from a source checkout. bb runs under a small
-update shim, so Settings → Updates and `bb updates app apply` can update bb
-without a terminal. Pass `--no-in-app-updates` to turn them off: bb then starts
-without the shim and Settings → Updates shows the npm upgrade command for
-release installs. `--in-app-updates`, which earlier releases needed, is still
-accepted and changes nothing. Source checkouts show their
+This private build keeps official in-app updates off; private builds are
+staged and installed through the sidebar Updates menu. Start bb with
+`--in-app-updates` to run under the official update shim, so Settings → Updates
+and `bb updates app apply` can install official releases, which replace the
+private build. `--no-in-app-updates` is accepted and keeps them off. Source checkouts show their
 Git revision, or a labeled build version when unavailable, and are never compared
 with npm releases. Without the update shim, no freshness indicator is shown.
 Failed checks report “Latest unknown”; release checks can be retried in the UI,
@@ -252,6 +250,20 @@ fails, confirmed support is retained and installation is blocked until a retry
 succeeds. Desktop/server IPC stays within the bundled process tree and does not
 change the host-daemon protocol.
 
+## Private build updates
+
+`customizations/scripts/morph.sh` writes `~/.bb/private-build.json` with the
+staged version, build date, source commit, installed baseline, and changelog.
+Notes come from committed Markdown bullets under `customizations/changes/`
+changed since the installed build. The source fingerprint must still match
+after packaging before the marker becomes ready.
+
+`~/.bb/private-build-source.json` stores the checkout's `projectId` and
+`repoRoot`. Morph resolves the project from its local-path source. This record
+survives installation so the Updates menu can prepare a public release draft in
+the correct project. `bb updates private --json` reads build metadata;
+`bb updates draft [version] --json` reads the target project and prompt.
+
 ## Common Keys
 
 | Key                            | Set with                                           | When to set             | Used for                                                                                                                                                                                                                                                                                                                                                                         |
@@ -265,6 +277,7 @@ change the host-daemon protocol.
 | `BB_HOST_DAEMON_PORT`          | `bb-app env`, environment, or `--host-daemon-port` | Startup-only            | Local host-daemon API port. Defaults to `38887`.                                                                                                                                                                                                                                                                                                                                 |
 | `BB_LOG_LEVEL`                 | `bb-app config`                                    | Startup-only debugging  | `trace`, `debug`, `info`, `warn`, `error`, or `fatal`.                                                                                                                                                                                                                                                                                                                           |
 | `BB_TELEMETRY`                 | `bb-app env`, or environment                       | Startup-only            | `false` always disables anonymous usage telemetry, overriding the `telemetryEnabled` setting.                                                                                                                                                                                                                                                                                    |
+| `BB_RELEASE_TAG`               | Environment                                        | Startup-only            | Public release this copy was installed from, such as `v0.52.1-r1`. Shown as the version, and stops bb from offering official npm releases that would replace it.                                                                                                                                                                                                                 |
 | `BB_SKIP_ONBOARDING`           | Environment                                        | Startup-only            | Default false. `1` marks first-run setup completed at startup when it is not yet, so the setup screen is skipped. Settings → General can still replay it. `pnpm dev`, `pnpm start:worktree`, and `pnpm desktop:worktree` default it to `1`; an explicit `0` retains setup.                                                                                                       |
 | `BB_PERF_DIAGNOSTICS`          | `bb-app env`, environment, or `--perf-diagnostics` | Startup-only            | Default false. Permits the `performanceDiagnostics` experiment; see [Experiments](#experiments).                                                                                                                                                                                                                                                                                 |
 | `BB_QUERY_PLAN_AUDIT`          | Environment                                        | Startup-only debugging  | Default false. `1` logs `Slow SQLite query plan` for each query whose plan walks a large table or picks a weaker index. `pnpm dev`, `pnpm start:worktree`, and `pnpm desktop:worktree` default it to `1`. The `performanceDiagnostics` experiment also turns it on.                                                                                                              |
@@ -284,7 +297,7 @@ configuration.
 
 ## General settings
 
-`idleProviderSessionTimeoutMinutes` (default `30`) sets how long an agent can sit idle after its last turn before every machine stops its provider process to free memory. Allowed values are `0` (ASAP), `5`, `10`, `30`, and `60`. Use Settings → Providers → Configuration → Release idle agent sessions, `bb settings general idleProviderSessionTimeoutMinutes 5`, or SDK `system.updateGeneralSettings({ ...config.generalSettings, idleProviderSessionTimeoutMinutes: 5 })`. Read `config` with `system.config()` or inspect the value with `bb settings show`. Changes apply live and on reconnect. Machines check every five minutes, so release can take up to five minutes beyond the timeout. Only restorable sessions without active, pending, or background work are eligible; threads keep their history and resume on the next message. Manual `bb thread stop` still works. This is not a memory or loaded-process limit.
+`idleProviderSessionTimeoutMinutes` (default `30`) sets how long an agent can sit idle after its last turn before every machine stops its provider process to free memory. Allowed values are `0` (ASAP), `5`, `10`, `30`, and `60`. Use Settings → Providers → Configuration → Release idle agent sessions, `bb settings general idleProviderSessionTimeoutMinutes 5`, or SDK `system.updateGeneralSettings({ ...config.generalSettings, idleProviderSessionTimeoutMinutes: 5 })`. Read `config` with `system.config()` or inspect the value with `bb settings show`. Changes apply live and on reconnect. Machines check every minute, so release can take up to a minute beyond the timeout. Only restorable sessions without active, pending, or background work are eligible; threads keep their history and resume on the next message. Manual `bb thread stop` still works. This is not a memory or loaded-process limit.
 
 Server-wide preferences, stored in the bb database and applied live to every
 client. Set them in Settings, with `bb settings general <key> <value>`, or with
@@ -549,9 +562,10 @@ Resume interrupted threads after a restart is available in Settings → General 
 
 ## AI services
 
-Thread titles (and the branch names built from them), commit messages, and
-voice transcripts come from AI services that plugins register. Each task
-(`thread-title`, `commit-message`, `voice`) is `automatic` (default), `off`,
+Thread titles (and the branch names built from them), thread retitles
+(`bb thread retitle`), commit messages, and voice transcripts come from AI
+services that plugins register. Each task (`thread-title`, `thread-retitle`,
+`commit-message`, `voice`) is `automatic` (default), `off`,
 or a service id; set it in Settings → AI services or with
 `bb settings ai-services set <task> <value> [--plugin <plugin-id>]` (see
 `bb guide customization`). Automatic tries bb cloud (the `bb-ai` plugin, for a
@@ -854,19 +868,39 @@ restart bb. `bb-app config list` prints the entries.
       "providerId": "acp-my-agent",
       "model": "my-proxy/my-model",
       "displayName": "My Proxy Model"
+    },
+    {
+      "providerId": "pi",
+      "model": "refuseless/glm-5.3-abliterated",
+      "submenu": "Uncensored"
     }
   ]
 }
 ```
 
-`providerId` accepts `codex`, `claude-code`, `pi`, or any `acp-*` provider
-id. `displayName` is optional. bb skips an invalid entry with
-a warning. Entries appear after the provider's own catalog in the model picker
+`providerId` accepts `codex`, `claude-code`, `pi`, `acp-cursor`, or any
+`acp-*` provider id. `displayName` is optional. `submenu` (optional, at most
+40 characters) moves the entry into a picker submenu with that label; entries
+sharing a label share one submenu, listed after the ungrouped models and before
+More models. On phones each submenu is an expandable row, and search lists the
+entries inline. `bb provider models --json` reports it as `submenu`. bb skips an
+invalid entry with a warning. Entries appear after the provider's own catalog in the model picker
 and `bb provider models`; the provider catalog wins on an id collision, and
 `streamerMode` hides them. An entry only makes the id selectable:
 `claude-code` and `codex` accept unlisted ids, an ACP agent can reject one at
 session start, and OpenCode rejects ids outside its own catalog, so add
 OpenCode models (and default agents) to the OpenCode config instead.
+
+The private Codex picker includes `azure/gpt-6-astra` (GPT-6-Astra · Azure)
+alongside the regular OpenAI `gpt-6-astra`. It uses the existing
+`model_providers.azure` entry in `~/.codex/config.toml` and resolves
+`AZURE_OPENAI_API_KEY` from the app environment or the macOS Keychain item
+named `Azure OpenAI API Key`. Keychain credentials are passed only to the Azure
+Codex child process, never stored in bb thread settings. The Azure route uses
+Codex's native model context, automatic compaction, and output limits instead
+of overriding them with a larger context window. Starting, resuming, forking,
+and switching between Azure and OpenAI keep native Codex execution. Pi's
+Azure option remains independent.
 
 ## Agent Instructions
 
@@ -1480,6 +1514,7 @@ keeps them in `secrets/accounts/`; the plugin moves them on its next load.
 | -------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `switchThreshold`          | `0.98`                                  | Shared or model-family quota fraction from which other accounts are preferred; the account still serves matching traffic until upstream refuses it                                                                                                                                                                                                                                                                                                                                                                                 |
 | `accountSelection`         | `stay`                                  | `stay` keeps the current account until it passes the threshold or fails, then advances in priority order; `first` always picks the first eligible account in priority order; `spread` picks the eligible account with the fewest recent conversations, then the most weekly quota left for the time until its reset; `expiring-first` picks the eligible account whose longest limit window resets soonest. Except with `stay`, an account that just failed with HTTP 408, 5xx, 529 or a connection error goes last for one minute |
+| `claudeRoutingMode`        | `sequential`                            | `primary` prefers the first eligible Claude account for new sessions, new child sessions, and after successful compaction; Codex stays sequential. Also the Prefer primary account switch                                                                                                                                                                                                                                                                                                                                          |
 | `anthropicUpstreamBaseUrl` | `https://api.anthropic.com`             | Upstream for Claude traffic; only for tests and QA with a fake upstream                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `codexUpstreamBaseUrl`     | `https://chatgpt.com/backend-api/codex` | Upstream for Codex traffic; only for tests and QA with a fake upstream                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
@@ -1695,6 +1730,26 @@ every selected thread onto a section, under a thread, or into Pinned, or drops
 them onto a composer as one mention per thread. Cmd/Ctrl-click still opens a
 thread in a split.
 
+### T3 Sidebar filters
+
+When the private T3 Sidebar plugin is enabled, its All or Always on filter, sort order,
+and shelf visibility are stored by the plugin and shared across connected
+clients. Read them with `bb t3-sidebar preferences`. The project filter is per
+device: each browser or app keeps its own selection in local storage, a device
+without a saved choice shows all projects, and the CLI and plugin RPC do not
+read or set it. Buttons appear automatically for projects with active threads,
+including children. Clicking a button selects that project on this device, and
+clicking the selected button clears it.
+
+`bb t3-sidebar preferences '{"key":"activityFilter","value":"always-on"}'`
+selects a tab. Values are `all` (default) and `always-on` (only threads that have
+an Always on listener, including paused ones). Tab counts follow the project
+scope. Project badges and borders retain activity from every
+active thread regardless of the selected tab or search. Snoozed and Settled
+shelves follow the selected tab. The plugin RPC `getPreferences` / `setPreference`
+exposes the same values and publishes changes without a reload. See the
+`t3-sidebar` skill.
+
 ### Connect and bb account
 
 Remote access makes this server reachable at `https://<handle>.getbb.app` once
@@ -1717,6 +1772,26 @@ Settings → Mobile links the iOS TestFlight and Android APK downloads and pairs
 the bb mobile app (`bb connect machine-code`, see `bb guide machines`). Mobile
 builds, the optional `GOOGLE_SERVICES_JSON` Firebase config, and publishing
 are documented in [`apps/mobile/README.md`](../apps/mobile/README.md).
+
+Direct links need no configuration. The desktop app and connect machines use
+the relay to set up a WebRTC data channel to the server and then carry their
+traffic over it, falling back to the relay whenever the link is unavailable.
+Connect machines send all of their server traffic over the link. The desktop
+app sends the bb app's API requests, realtime socket, uploads, file previews,
+and the images, videos, and PDFs it loads from the server over it through a
+local bridge that only the app's own page can address; media keeps its byte
+range requests, so video starts and seeks without downloading the whole file.
+The page itself and its scripts stay on the relay. A link pauses a response
+while the app is not reading it (such as a paused video) instead of buffering
+or dropping it. A link keeps the identity the relay
+verified and the path rules the relay applies to it, and the device renews it
+through the relay every minute; the server closes a link that goes five
+minutes without a renewal and refuses renewals or new links requested over a
+direct link. `bb connect links [--json]` (SDK:
+`sdk.experimental_server.directLinks()`) lists open links with their path
+(`local-network` or `internet`), remote address, and traffic.
+
+### Connect next (beta)
 
 The realtime client WebSocket (`/ws`) negotiates `permessage-deflate`, so
 messages of 1 KB or more, such as timeline pushes, are compressed (about 4x for
@@ -1779,6 +1854,28 @@ loopback (`bb mcp status` prints both). Remote apps sign in through the bb
 account, and an approved app can run any `bb` command; `bb mcp clients` lists
 them and `bb mcp revoke <grant-id>` disconnects one. The loopback address needs
 no sign-in and has the same trust as the local `bb` CLI. See the `mcp` skill.
+
+### Usage meter (private)
+
+The private Usage plugin is configured through `bb plugin config usage` or
+its settings UI. `claudeSubscription` accepts `Auto-detect` (default) and
+`No subscription`; only use the latter for a confirmed cancellation.
+`claudePoolAccountId` accepts an account ID from `bb pool account list --json`;
+set it with `bb plugin config usage set claudePoolAccountId <id>` to show only
+that pooled Claude account, regardless of thread routing. Blank (default) uses
+the primary machine's local login. Missing accounts and disabled pools report
+an error instead of substituting another account. The Usage lightning bolt fills
+when the latest pooled Claude request used a backup account; hover it for the
+account name. Routing updates every five seconds independently of quota refresh.
+`bb usage --routing [--json]` and the `usage` plugin's `claudeRouting({})` RPC
+expose the same state. Concurrent threads may use different accounts; this
+indicator describes the latest request. Cursor Free is detected automatically.
+`refreshInterval` accepts `5 minutes`, `10 minutes` (default), or `15 minutes`.
+Provider visibility uses the boolean `showCodex`, `showClaudeCode`,
+`showCursorIde`, `showXai`, `showAntigravity`, and `showDevin` settings. Cline
+Pass has been removed. See the
+[usage-meter skill](../customizations/plugins/bb-plugin-usage/skills/usage-meter/SKILL.md)
+for source labels and the secret Antigravity OAuth configuration.
 
 ## Desktop browser cookie discovery
 

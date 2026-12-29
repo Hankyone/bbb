@@ -28,6 +28,7 @@ function setup() {
   });
   const queue = (waitingOn: QueuedMessageWaitingOn | null, sendAt: number | null) =>
     createQueuedThreadMessage(db, noopNotifier, {
+      background: false,
       senderUserId: null,
       threadId: thread.id,
       content: [{ type: "text", text: "hello", mentions: [] }],

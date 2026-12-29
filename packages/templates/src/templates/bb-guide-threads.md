@@ -81,12 +81,14 @@ Spawning:
   Execution defaults resolve from explicit flags, live parent execution, and
   remembered project defaults. With no remembered model, bb uses the explicitly
   requested provider or Codex and resolves its provider-reported default model
-  on the target machine (or the first catalog model when none is marked). The product reasoning and permission defaults are
-  medium and auto.
+  on the target machine (or the first catalog model when none is marked). The
+  product reasoning default is medium. Permission defaults to full for Codex and
+  auto for providers that support it.
   accept-edits uses folder sandboxing with user-reviewed escalation. auto uses
   the same folder sandbox with provider-native automatic review. full is the
   explicit sandbox and approval bypass. Plan mode is separate from permissions.
   Subagents inherit the parent's permission mode by default, adapted to the child provider's supported modes. Explicit requests and a thread's recorded mode take precedence; nesting a thread does not cap its permissions. The host permission ceiling still applies.
+  A child on the parent's provider also starts with the parent's Daybreak choice unless the spawn passes --option daybreak=true|false. When the child's named model cannot run with the inherited choice, the child starts on that model without it.
   Parenting is opt-in. Inside a thread, pass --parent-self to parent the new thread to the current thread.
   Hidden threads are for plugin/background workers. They remain addressable by
   ID while staying out of sidebar organization and unread/pending favicon
@@ -122,12 +124,11 @@ Spawning:
   starts from the last fetched copy and provisioning reports it; an explicit
   origin/<branch> fails instead. refs/remotes/origin/<branch> uses the last
   fetched copy without fetching.
-  With no environment flag, a new thread gets a fresh worktree of the
-  project's default branch (the project checkout when the project has no
-  branch) on the primary host, or on the persistent machine that holds the
-  project's source when the primary host has none. A child of a live thread
-  in the same project gets a worktree on its parent's machine; a child of an
-  unmanaged non-Git folder reuses its parent's environment.
+  With no environment flag, a new thread runs in the project checkout on the
+  primary host, or on the persistent machine that holds the project's source
+  when the primary host has none. A child of a live thread in the same project
+  shares its parent's environment. Pass --new-environment worktree for an
+  isolated worktree.
   A provider that runs in the bb server (bb harness) has no environment: its
   thread is filed under --project and nothing is provisioned for it. For such
   a provider the flags above are a hint and are not acted on. What --machine,

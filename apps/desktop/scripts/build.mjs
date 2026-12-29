@@ -96,7 +96,7 @@ await Promise.all([
   build({
     ...commonOptions,
     entryPoints: [resolve(packageRoot, "src", "main.ts")],
-    external: ["electron"],
+    external: ["electron", "node-datachannel"],
     format: "cjs",
     outfile: resolve(distDir, "main.js"),
   }),

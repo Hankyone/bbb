@@ -72,6 +72,7 @@ import {
   loadPluginAppBundle,
   loadPluginBrandingAssets,
   parsePluginAppBundleMeta,
+  isPrebuiltAppEntry,
   readPluginAppBundleMeta,
   validatePluginArtifactMeta,
   type PluginAppBundleSnapshot,
@@ -1626,7 +1627,11 @@ export function createPluginRuntime(context: PluginRuntimeContext) {
         manifest,
         rootDir: row.rootDir,
         artifact: "app",
-      })
+      }) &&
+      !(await isPrebuiltAppEntry({
+        appEntry: manifest.appEntry,
+        rootDir: row.rootDir,
+      }))
     ) {
       const meta = await readPluginAppBundleMeta(row.rootDir);
       const sdkChanged = meta?.sdkVersion !== PLUGIN_SDK_VERSION;
@@ -2319,6 +2324,12 @@ export function createPluginRuntime(context: PluginRuntimeContext) {
           ports,
         });
       },
+      setCheckoutStates: (states) => {
+        if (!deps.checkoutStates) {
+          throw new Error("project checkout states are unavailable");
+        }
+        deps.checkoutStates.replaceForOwner(row.id, states);
+      },
       replaceDeclaredSharedPorts: (declarations) => {
         if (declarations.length > 0 && !deps.sharedPorts) {
           throw new Error("host shared-port control plane is unavailable");
@@ -2926,6 +2937,7 @@ export function createPluginRuntime(context: PluginRuntimeContext) {
     releaseMutableRoots(plugin.moduleRootUrls);
     hostArtifacts.delete(id);
     deps.sharedPorts?.clearDeclarationsForOwner(id);
+    deps.checkoutStates?.clearOwner(id);
   }
 
   async function disposeAll(): Promise<void> {

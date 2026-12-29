@@ -4,6 +4,7 @@ import {
   getProjectPathValidationMessage,
   normalizeProjectPathInput,
   projectExecutionDefaultsSchema,
+  projectPrioritySchema,
   projectSchema,
   projectSourceSchema,
   promptHistoryEntrySchema,
@@ -219,6 +220,25 @@ export type ProjectBranchesResponse = z.infer<
   typeof projectBranchesResponseSchema
 >;
 
+export const projectHostRankingsResponseSchema = z.object({
+  projects: z.array(
+    z.object({
+      projectId: z.string().min(1),
+      hosts: z.array(
+        z.object({
+          hostId: z.string().min(1),
+          behind: z.boolean(),
+        }),
+      ),
+    }),
+  ),
+});
+export type ProjectHostRankingsResponse = z.infer<
+  typeof projectHostRankingsResponseSchema
+>;
+export type ProjectHostRanking =
+  ProjectHostRankingsResponse["projects"][number];
+
 export const projectAttachmentContentQuerySchema = z.object({
   path: z.string().min(1),
 });
@@ -265,10 +285,15 @@ export type ProjectAttachmentUploadForm = Record<"file", Blob>;
 export const updateProjectRequestSchema = z
   .object({
     name: z.string().min(1),
+    priority: projectPrioritySchema,
+    hidden: z.boolean(),
   })
   .partial()
   .refine(
-    (value) => value.name !== undefined,
+    (value) =>
+      value.name !== undefined ||
+      value.priority !== undefined ||
+      value.hidden !== undefined,
     "At least one field must be provided",
   );
 export type UpdateProjectRequest = z.infer<typeof updateProjectRequestSchema>;

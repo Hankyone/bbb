@@ -607,6 +607,32 @@ describe("public host management", () => {
     });
   });
 
+  it("sets and clears a host icon without touching its name", async () => {
+    await withTestHarness(async (harness) => {
+      const host = seedHost(harness.deps, { id: "host_icon" });
+      const patch = (body: unknown) =>
+        harness.app.request(`${API}/hosts/${host.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+
+      const setResponse = await patch({ icon: "shield" });
+      expect(setResponse.status).toBe(200);
+      expect(await readJson(setResponse)).toMatchObject({
+        name: host.name,
+        icon: "shield",
+      });
+
+      const clearResponse = await patch({ icon: null });
+      expect(clearResponse.status).toBe(200);
+      expect(getHost(harness.db, host.id)?.icon).toBeNull();
+
+      expect((await patch({})).status).toBe(400);
+      expect((await patch({ icon: "rocket" })).status).toBe(400);
+    });
+  });
+
   it("stores a type override and offline warning, and fills the defaults", async () => {
     await withTestHarness(async (harness) => {
       const host = seedHost(harness.deps, { id: "host_kind" });

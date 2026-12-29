@@ -63,9 +63,9 @@ import {
 } from "../../services/threads/thread-timeline-windows.js";
 import {
   findThreadEvent,
-  getLatestTurnFinalOutput,
   listThreadEventRows,
 } from "../../services/threads/thread-data.js";
+import { getLatestTurnFinalOutput } from "../../services/threads/turn-replies.js";
 import { tryResolveExistingThreadExecutionPlan } from "../../services/threads/thread-execution-plan.js";
 import {
   parseBoundedPositiveOptionalInteger,
@@ -385,7 +385,7 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
   get(routes.output, (context) => {
     requirePublicThread(deps.db, context.req.param("id"));
     return context.json({
-      output: getLatestTurnFinalOutput(deps.db, context.req.param("id")),
+      output: getLatestTurnFinalOutput(deps, context.req.param("id")),
     });
   });
 

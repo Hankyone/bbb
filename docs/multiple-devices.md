@@ -22,7 +22,12 @@ machine cannot be removed.
 The simplest managed route is **bb connect**. Sign the server in to your bb
 account from Settings → bb connect (or `bb account login`, or
 `bb connect --code ...` with a dashboard code), then open its getbb.app URL.
-The server owns the tunnel and reconnects after restart.
+The server owns the tunnel and reconnects after restart. The desktop app and
+connect machines use the relay only to introduce themselves, then talk to the
+server over a direct peer-to-peer link when their network allows it: usually on
+the same local network, and often across the internet. They return to the relay
+on their own when the link drops. `bb connect links` shows which devices are
+connected directly.
 
 For a private tailnet route, keep bb on its loopback default and install the
 official Tailscale plugin on the server's machine (Plugins → Browse →
@@ -314,8 +319,16 @@ self-updates while the launcher remains running.
 
 The installed launchd/systemd service enables `--auto-update`. If session open
 reports a newer server protocol, the daemon downloads the server artifact,
-verifies its SHA-256 digest, updates its private install, then exits so the
-service manager restarts it. Failed attempts fall back to normal reconnect behavior with a persisted
+verifies its SHA-256 digest, installs it into a scratch prefix and starts it
+with `--preflight`, then updates its private install and exits so the service
+manager restarts it. A package that fails the check is never installed: the
+current daemon keeps running, reports the reason as `lastUpdateFailure`, and
+waits for the server to offer a different package. Settings → Updates shows the
+reason with a "Fix with agent" button, which `bb machine fix <id-or-name>`
+mirrors. If the identical artifact is already installed,
+the server returns `304` and the daemon restarts without downloading or running
+npm again.
+Failed attempts fall back to normal reconnect behavior with a persisted
 exponential retry backoff from 5 seconds to 5 minutes. Settings → Machines and
 `bb machine retry-update <id-or-name>` can bypass the current backoff. A daemon
 never downgrades itself to an older server protocol. To opt out, remove

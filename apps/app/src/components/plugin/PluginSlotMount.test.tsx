@@ -91,7 +91,7 @@ describe("PluginSlotMount", () => {
     expect(screen.getByText("healthy slot")).toBeDefined();
   });
 
-  it("keeps one sheet through simultaneous mounts and a portal until the final route unmount", async () => {
+  it("keeps one sheet through simultaneous mounts and a portal and after the final route unmount", async () => {
     vi.useFakeTimers();
     void applyPluginCss("demo", "/demo.css?h=v1");
     function PortalContent() {
@@ -131,12 +131,10 @@ describe("PluginSlotMount", () => {
     expect(pluginSheets()).toHaveLength(1);
 
     view.unmount();
-    await act(async () => {});
-    expect(pluginSheets()).toHaveLength(1);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_500);
+      await vi.advanceTimersByTimeAsync(60_000);
     });
-    expect(pluginSheets()).toHaveLength(0);
+    expect(pluginSheets()).toHaveLength(1);
   });
 
   it("keeps a crashed slot instance disabled for the session across remounts", () => {

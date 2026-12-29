@@ -316,6 +316,7 @@ const sendMessageRequestFieldsSchema = z.object({
    * `mode: "steer"`. Absent ⇒ send without compacting.
    */
   compactFirst: z.literal(true).optional(),
+  background: z.boolean().optional(),
 });
 
 export const sendMessageRequestSchema = sendMessageRequestFieldsSchema;
@@ -365,6 +366,7 @@ export const editMessageRequestSchema = sendMessageRequestFieldsSchema
     mode: true,
     sendAt: true,
     pluginSubmission: true,
+    background: true,
     compactFirst: true,
   })
   .extend({
@@ -794,6 +796,23 @@ export const threadCascadeListResponseSchema = z
 export type ThreadCascadeListResponse = z.infer<
   typeof threadCascadeListResponseSchema
 >;
+export const moveThreadsRequestSchema = z
+  .object({
+    threadIds: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(THREAD_CASCADE_LIST_MAX_IDS),
+    projectId: z.string().min(1),
+  })
+  .strict();
+export type MoveThreadsRequest = z.infer<typeof moveThreadsRequestSchema>;
+export const moveThreadsResponseSchema = z
+  .object({
+    movedThreadIds: z.array(z.string()),
+    movedEnvironmentIds: z.array(z.string()),
+  })
+  .strict();
+export type MoveThreadsResponse = z.infer<typeof moveThreadsResponseSchema>;
 export const updateThreadPluginMetadataRequestSchema = z
   .object({
     pluginId: pluginIdSchema,
@@ -1033,6 +1052,7 @@ export const threadListQuerySchema = z.object({
     .optional(),
   limit: z.string().regex(/^\d+$/).optional(),
   offset: z.string().regex(/^\d+$/).optional(),
+  sort: z.enum(["recent"]).optional(),
 });
 export type ThreadListQuery = z.infer<typeof threadListQuerySchema>;
 
@@ -1066,6 +1086,8 @@ export const threadCountQuerySchema = z.object({
   includeArchived: z.enum(["true", "false"]).optional(),
   /** Count hidden threads too; omitted/false counts visible threads only. */
   includeHidden: z.enum(["true", "false"]).optional(),
+  /** Count only unread threads: latest attention newer than the last read. */
+  unread: z.enum(["true", "false"]).optional(),
 });
 export type ThreadCountQuery = z.infer<typeof threadCountQuerySchema>;
 

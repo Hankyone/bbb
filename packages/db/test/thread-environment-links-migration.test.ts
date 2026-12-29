@@ -15,7 +15,7 @@ import {
   rewindHostMachineKindColumns,
 } from "./helpers/rewind.js";
 
-const THREAD_ENVIRONMENT_LINKS_MIGRATION_TIMESTAMP = 1796490493748;
+const THREAD_ENVIRONMENT_LINKS_MIGRATION_TIMESTAMP = 1797004112078;
 
 it("links every environment a thread holds to that thread as one it made, and leaves out destroyed ones and holders that are gone", () => {
   const db = createConnection(":memory:");

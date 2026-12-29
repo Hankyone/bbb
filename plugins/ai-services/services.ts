@@ -35,6 +35,14 @@ const SAMPLES: Readonly<Record<AiTextTask, () => string>> = {
       cleanedPrompt:
         "The settings page needs a dark mode toggle, and it should remember each user's choice across devices.",
     }),
+  "thread-retitle": () =>
+    renderTemplate("retitleThread", {
+      conversation: [
+        "User: The settings page needs a dark mode toggle that remembers each user's choice.",
+        "Agent: Added the toggle and stored the choice in the user's profile.",
+        "User: Now the invoice PDF export cuts off long customer names; fix that.",
+      ].join("\n"),
+    }),
   "commit-message": () =>
     renderTemplate("generateCommitMessage", {
       diffDescription: "the working tree",
@@ -135,7 +143,13 @@ export function createAiServices(
   };
 
   async function complete(
-    { task, prompt, label = "AI request", log }: CompleteInput,
+    {
+      task,
+      prompt,
+      label = "AI request",
+      log,
+      quality = "fast",
+    }: CompleteInput,
     { signal }: { signal?: AbortSignal } = {},
   ): Promise<Reply> {
     const outcome = await runAiTask(tasks, {
@@ -144,7 +158,8 @@ export function createAiServices(
       ...timeout,
       ...(log === undefined ? {} : { log }),
       ...(signal === undefined ? {} : { signal }),
-      call: async (service, signal) => service.complete!(prompt, { signal }),
+      call: async (service, signal) =>
+        service.complete!(prompt, { signal, experimental_quality: quality }),
       accept: (raw) =>
         typeof raw === "string" ? cleanGeneratedLine(raw) : null,
     });

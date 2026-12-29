@@ -12,6 +12,7 @@ import { useSyncExternalStore } from "react";
 import type { ExperimentalBadge } from "@get-bb/plugin-sdk";
 import { experimental_useSidebarNavigation } from "@get-bb/plugin-sdk/app";
 import { createStore, Provider } from "jotai";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CompactViewportOverrideProvider } from "@bb/shared-ui/hooks/use-compact-viewport";
@@ -56,7 +57,7 @@ import {
 } from "./SidebarNavigationHost";
 import type { ResolvedSidebarNavigation } from "./sidebarNavigationProvider";
 import { resetAllCrashedPluginSlotsForTest } from "@/components/plugin/PluginSlotMount";
-import { SidebarUpdatesBadge } from "./SidebarUpdatesBadge";
+import { SidebarUpdatesMenu } from "./SidebarUpdatesMenu";
 import { NavRailSettingsButton } from "./NavRailSettingsButton";
 import { SidebarVisibilityCustomize } from "./SidebarVisibilityControls";
 import { SidebarNavigationModelProvider } from "./SidebarNavigationModel";
@@ -125,6 +126,7 @@ vi.mock("@/hooks/useUpdateInventory", () => ({
   }),
 }));
 vi.mock("@/hooks/queries/system-queries", () => ({
+  usePrivateBuildStatus: () => ({ data: undefined }),
   useSystemProviders: () => ({ data: [] }),
   useSystemConfig: () => ({ data: undefined }),
 }));
@@ -141,8 +143,8 @@ vi.mock("@/hooks/queries/plugin-update-job-queries", () => ({
   usePluginUpdateJobs: () => ({ data: [] }),
   startPluginUpdate: vi.fn(),
 }));
-vi.mock("@/hooks/useMachineAttention", () => ({
-  useMachineAttention: () => ({ label: null }),
+vi.mock("@/hooks/usePrivateBuildUpdateDraft", () => ({
+  usePrivateBuildUpdateDraft: () => ({ isPending: false, mutate: vi.fn() }),
 }));
 vi.mock("@/components/provider-cli/provider-cli-install", async (original) => ({
   ...(await original<
@@ -206,7 +208,7 @@ function RailHarness({
             backToAppRoutePath={isSettings ? "/" : null}
           />
           <SidebarTrigger />
-          <SidebarUpdatesBadge onNavigate={closeMobileSidebar} />
+          <SidebarUpdatesMenu onNavigate={closeMobileSidebar} />
         </>
       ) : (
         <>
@@ -243,19 +245,24 @@ function renderRail(
     store.set(pluginNavVisiblePanelKeysAtom, options.visibleKeys);
   }
   return render(
-    <Provider store={store}>
-      <MemoryRouter initialEntries={[initialPath]}>
-        <CompactViewportOverrideProvider
-          isCompactViewport={options.isCompactViewport ?? false}
-        >
-          <TooltipProvider>
-            <SidebarProvider framed={options.isFramed ?? false}>
-              <RailHarness useLayout={options.useLayout} slot={options.slot} />
-            </SidebarProvider>
-          </TooltipProvider>
-        </CompactViewportOverrideProvider>
-      </MemoryRouter>
-    </Provider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <Provider store={store}>
+        <MemoryRouter initialEntries={[initialPath]}>
+          <CompactViewportOverrideProvider
+            isCompactViewport={options.isCompactViewport ?? false}
+          >
+            <TooltipProvider>
+              <SidebarProvider framed={options.isFramed ?? false}>
+                <RailHarness
+                  useLayout={options.useLayout}
+                  slot={options.slot}
+                />
+              </SidebarProvider>
+            </TooltipProvider>
+          </CompactViewportOverrideProvider>
+        </MemoryRouter>
+      </Provider>
+    </QueryClientProvider>,
   );
 }
 
@@ -630,11 +637,9 @@ describe("Rail", () => {
       vi.advanceTimersByTime(250);
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "1 update available" }));
-    act(() => {
-      vi.advanceTimersByTime(250);
-    });
-    fireEvent.click(screen.getByRole("link", { name: "Details" }));
+    fireEvent.click(
+      screen.getByRole("link", { name: "New bb release available" }),
+    );
     expect(pathname()).toBe(`${SETTINGS_ROUTE_PATH}/updates`);
     act(() => {
       vi.advanceTimersByTime(250);

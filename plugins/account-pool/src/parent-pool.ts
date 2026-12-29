@@ -9,6 +9,7 @@ export const PARENT_URL_ENV = "BB_ACCOUNT_POOL_PARENT_URL";
 export const PARENT_TOKEN_ENV = "BB_ACCOUNT_POOL_PARENT_TOKEN";
 export const AVAILABILITY_PATH = "/availability";
 export const HUB_TOKEN_HEADER = "x-bb-account-pool-token";
+export const PREFERRED_ACCOUNT_HEADER = "x-bb-account-pool-account";
 
 const DEFAULT_AVAILABILITY_TTL_MS = 30_000;
 const AVAILABILITY_TIMEOUT_MS = 5_000;

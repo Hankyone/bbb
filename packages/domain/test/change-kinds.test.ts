@@ -35,6 +35,15 @@ function lenientOptionsByEntity(): Map<string, LenientChangedOption> {
 const maximalThreadMetadata: ThreadChangeMetadata = {
   backgroundActivityChanged: true,
   eventTypes: [...threadEventTypeValues],
+  execution: {
+    phase: "retrying",
+    startedAt: 1_000,
+    detail: "Provider error",
+    attempt: 2,
+    maxAttempts: 8,
+    retryAt: 3_000,
+    compactionStartedAt: null,
+  },
   timelineSequence: 42,
   hasPendingInteraction: true,
   projectId: "proj_1",

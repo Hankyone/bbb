@@ -21,7 +21,6 @@ import {
 const WORKING_ACTIVITY_ICONS = {
   workflow: "Workflow",
   "background-agent": "UserRoundPlus",
-  "background-command": "Terminal",
   "plan-mode": "ListTodo",
 } satisfies Partial<Record<PluginSidebarThreadIndicator, IconName>>;
 
@@ -155,7 +154,6 @@ export function ThreadStatusGlyph({
       return <ThreadDraftIndicator isWorking size={size} />;
     case "workflow":
     case "background-agent":
-    case "background-command":
     case "plan-mode":
       return (
         <ActivityMotion

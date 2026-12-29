@@ -11,6 +11,7 @@ describe("provider info schema", () => {
     capabilities: {
       supportsThreadArchive: true,
       supportsThreadRename: true,
+      supportsCommandBackground: false,
       supportsServiceTier: true,
       supportsNativeUserQuestion: false,
       supportsFork: true,

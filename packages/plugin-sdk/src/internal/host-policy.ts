@@ -1439,6 +1439,7 @@ const READ_EXPERIMENTAL_PROVIDER_DECLARATION_FIELDS: ReadonlySet<string> =
     "experimental_nativeSkillRoots",
     "experimental_nativeCommandRoots",
     "experimental_resolvesNativeRoots",
+    "experimental_getThreadInputAvailability",
   ]);
 
 const RENAMED_PROVIDER_FIELDS_SDK_VERSION = "0.4.16";
@@ -1601,6 +1602,14 @@ export function validatePluginProviderDeclaration(
       `provider "${id}" capabilities.fork must be one of ${PROVIDER_FORK_VALUES.join(", ")}`,
     );
   }
+  if (
+    capabilities.supportsCommandBackground !== undefined &&
+    typeof capabilities.supportsCommandBackground !== "boolean"
+  ) {
+    throw new Error(
+      `provider "${id}" capabilities.supportsCommandBackground must be a boolean`,
+    );
+  }
   const normalizedCapabilities: PluginProviderCapabilities = Object.freeze({
     supportsServiceTier: capabilities.supportsServiceTier,
     supportsNativeUserQuestion: capabilities.supportsNativeUserQuestion,
@@ -1608,6 +1617,7 @@ export function validatePluginProviderDeclaration(
     supportsManualCompaction: capabilities.supportsManualCompaction,
     supportsThreadArchive: capabilities.supportsThreadArchive,
     supportsThreadRename: capabilities.supportsThreadRename,
+    supportsCommandBackground: capabilities.supportsCommandBackground ?? false,
     permissionModes: validateProviderLiteralArray({
       providerId: id,
       field: "capabilities.permissionModes",
@@ -1738,6 +1748,14 @@ export function validatePluginProviderDeclaration(
       `provider "${id}" experimental_resolvesNativeRoots must be a boolean`,
     );
   }
+  if (
+    declaration.experimental_getThreadInputAvailability !== undefined &&
+    typeof declaration.experimental_getThreadInputAvailability !== "function"
+  ) {
+    throw new Error(
+      `provider "${id}" experimental_getThreadInputAvailability must be a function`,
+    );
+  }
   const guidedSignIn = declaration.internal_DO_NOT_USE_guidedSignIn;
   if (guidedSignIn !== undefined && typeof guidedSignIn !== "boolean") {
     throw new Error(
@@ -1791,6 +1809,12 @@ export function validatePluginProviderDeclaration(
       ? {}
       : { experimental_nativeCommandRoots: nativeCommandRoots }),
     experimental_resolvesNativeRoots: resolvesNativeRoots ?? false,
+    ...(declaration.experimental_getThreadInputAvailability === undefined
+      ? {}
+      : {
+          experimental_getThreadInputAvailability:
+            declaration.experimental_getThreadInputAvailability,
+        }),
     internal_DO_NOT_USE_guidedSignIn: guidedSignIn ?? false,
     ...(deriveProviderOptions === undefined
       ? {}

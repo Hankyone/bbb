@@ -288,6 +288,7 @@ export const Git = defineService(
     refresh: method(fromV1("refresh", gitRpcContract.refresh)),
   },
   {
+    version: "1.1",
     description:
       "Git status, changed files, diffs and Viewed marks for bb environments.",
     formerly: {

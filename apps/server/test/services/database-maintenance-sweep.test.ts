@@ -1,5 +1,12 @@
 import Database from "better-sqlite3";
-import { closeSync, mkdtempSync, openSync, readSync, rmSync } from "node:fs";
+import {
+  closeSync,
+  mkdtempSync,
+  openSync,
+  readSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -271,6 +278,30 @@ describe("runDatabaseMaintenanceSweep", () => {
         expect(
           walRestartCount(tempDatabase.dbPath) - restartsBefore,
         ).toBeGreaterThanOrEqual(3);
+      } finally {
+        db.$client.close();
+      }
+    } finally {
+      tempDatabase.cleanup();
+    }
+  });
+
+  it("shrinks the file while the database is open and memory-mapped", async () => {
+    const tempDatabase = createTempDatabasePath();
+    try {
+      const { db } = setupBusyFileDatabaseWithFreelist(tempDatabase);
+      try {
+        const sizeOnDisk = () => statSync(tempDatabase.dbPath).size;
+        db.$client.pragma("wal_checkpoint(TRUNCATE)");
+        db.$client.prepare("SELECT count(*) FROM sqlite_master").get();
+        const mapped = db.$client.pragma("mmap_size", { simple: true });
+        const before = sizeOnDisk();
+        const free = getDatabaseFreelistStats(db.$client).freelistCount;
+
+        await runSweepWithCheckpointer(db);
+
+        expect(sizeOnDisk()).toBeLessThanOrEqual(before - free * 4_096);
+        expect(db.$client.pragma("mmap_size", { simple: true })).toBe(mapped);
       } finally {
         db.$client.close();
       }

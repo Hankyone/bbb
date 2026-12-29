@@ -68,7 +68,9 @@ interface CreateAiServiceRegistryArgs {
 
 export function aiServiceTasks(service: AiServiceDeclaration): AiTask[] {
   return [
-    ...(service.complete ? (["thread-title", "commit-message"] as const) : []),
+    ...(service.complete
+      ? (["thread-title", "thread-retitle", "commit-message"] as const)
+      : []),
     ...(service.transcribe ? (["voice"] as const) : []),
   ];
 }

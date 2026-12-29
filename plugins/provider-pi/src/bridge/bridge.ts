@@ -53,6 +53,10 @@ import {
 } from "./session-cwd.js";
 import { BB_PI_EXTENSION_SOURCE } from "./bb-pi-extension.js";
 import {
+  PiBackgroundCommands,
+  piBackgroundCommandSchema,
+} from "./background-commands.js";
+import {
   createExtensionUiCoordinator,
   type ExtensionUiCoordinator,
 } from "./extension-ui.js";
@@ -203,6 +207,23 @@ interface ThreadSession {
   constructionModel: PiModelRef | undefined;
 }
 
+class PiSessionStoppedError extends Error {}
+
+const backgroundCommands = new PiBackgroundCommands({
+  emit: sendThreadDeltas,
+  wake: async (threadId, text) => requireLiveSession(threadId).wake(text),
+  isTerminalOpen: async (threadId, terminalId) =>
+    requireLiveSession(threadId).isTerminalOpen(terminalId),
+});
+
+function requireLiveSession(threadId: string): PiRpcSession {
+  const threadSession = sessions.get(threadId);
+  if (!threadSession || threadSession.closing) {
+    throw new Error("No active pi session");
+  }
+  return threadSession.session;
+}
+
 let sessionSerialCounter = 0;
 const THREAD_STOP_CLOSE_TIMEOUT_MS = 8_000;
 
@@ -292,6 +313,7 @@ async function closeThreadSession(args: {
     return;
   }
   threadSession.closing = true;
+  backgroundCommands.forgetThread(args.threadId);
   resolvePendingToolCalls(threadSession, args.message);
   extensionUi.cancelPendingForScope(threadSession);
   const closePromise = Promise.resolve()
@@ -456,12 +478,29 @@ function createOnExtensionUiRequest(
   };
 }
 
+function createOnBackgroundCommand(
+  args: CurrentThreadSessionArgs,
+): (command: unknown) => void {
+  return (command) => {
+    const parsed = piBackgroundCommandSchema.safeParse(command);
+    if (!parsed.success || !getCurrentThreadSession(args)) return;
+    backgroundCommands.watch(args.threadId, parsed.data);
+  };
+}
+
 function createOnSessionDone(
   args: CurrentThreadSessionArgs,
 ): (error?: unknown) => void {
   return (error?: unknown) => {
     if (error) {
+      const threadSession = getCurrentThreadSession(args);
+      if (!threadSession) return;
       reportSessionError({ ...args, error });
+      resolvePendingToolCalls(
+        threadSession,
+        "Pi session exited while tool call was pending",
+      );
+      extensionUi.cancelPendingForScope(threadSession);
       return;
     }
     const threadSession = getCurrentThreadSession(args);
@@ -529,6 +568,7 @@ async function handleRequest(
           threadArchive: false,
           threadRename: false,
           threadGoalClear: false,
+          threadCommandsBackground: false,
           fork: "checkpoint",
           approvalEnforcedBy: "runtime",
           grammarVersions: [THREAD_DELTA_GRAMMAR_V3, THREAD_DELTA_GRAMMAR_V3],
@@ -742,6 +782,10 @@ function buildSessionOptions(args: {
       sessionSerial: args.sessionSerial,
       threadId: args.threadId,
     }),
+    onBackgroundCommand: createOnBackgroundCommand({
+      sessionSerial: args.sessionSerial,
+      threadId: args.threadId,
+    }),
   };
 }
 
@@ -749,6 +793,7 @@ async function constructPiThreadSession(
   threadId: string,
   providerThreadId: string,
   params: PiSessionParams,
+  previous?: ThreadSession,
 ): Promise<ThreadSession> {
   const sessionSerial = nextSessionSerial();
   const sessionOptions = buildSessionOptions({
@@ -757,6 +802,9 @@ async function constructPiThreadSession(
     threadId,
     sessionSerial,
   });
+  if (previous && (sessions.get(threadId) !== previous || previous.closing)) {
+    throw new PiSessionStoppedError("Pi session stopped while rebuilding");
+  }
   const session = new PiRpcSession(
     sessionOptions,
     createForwardToolCall(() => threadId),
@@ -775,6 +823,9 @@ async function constructPiThreadSession(
   sessions.set(threadId, threadSession);
   try {
     await session.start();
+    if (sessions.get(threadId) !== threadSession || threadSession.closing) {
+      throw new PiSessionStoppedError("Pi session stopped during startup");
+    }
     threadSession.constructionModel = session.getSelectedModel();
     const liveModel = session.getLiveModel();
     if (
@@ -796,6 +847,9 @@ async function constructPiThreadSession(
       sessions.delete(threadId);
     }
     session.kill();
+    if (threadSession.closing) {
+      throw new PiSessionStoppedError("Pi session stopped during startup");
+    }
     throw error;
   }
 }
@@ -824,9 +878,14 @@ async function rebuildThreadSession(
       threadId,
       providerThreadId,
       params,
+      previous,
     );
   } catch (error) {
-    if (!sessions.has(threadId) && !previous.closing) {
+    if (
+      !(error instanceof PiSessionStoppedError) &&
+      !sessions.has(threadId) &&
+      !previous.closing
+    ) {
       sessions.set(threadId, previous);
     }
     throw error;
@@ -1098,6 +1157,12 @@ async function handleTurnStart(
     sendError(id, -32000, "No active pi session");
     return;
   }
+  const input = extractPiPromptInput(params.input);
+  if (input === null) {
+    sendError(id, BRIDGE_JSON_RPC_ERRORS.INVALID_PARAMS, "Missing input text");
+    return;
+  }
+  const { text, images } = input;
   let threadSession: ThreadSession;
   try {
     threadSession = await reconcileTurnOptions(
@@ -1119,12 +1184,6 @@ async function handleTurnStart(
     sendResult(id, { threadId: params.threadId });
     return;
   }
-  const input = extractPiPromptInput(params.input);
-  if (input === null) {
-    sendError(id, BRIDGE_JSON_RPC_ERRORS.INVALID_PARAMS, "Missing input text");
-    return;
-  }
-  const { text, images } = input;
   try {
     await startPiPrompt(threadSession, params.threadId, text, images);
     recordAcceptedTurnInput(params);

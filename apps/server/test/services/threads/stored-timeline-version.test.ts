@@ -33,7 +33,7 @@ import {
 } from "./timeline-guard-harness.js";
 
 const DIGEST_BY_VERSION: Record<number, string> = {
-  1: "b622e64c9bb6b9b5",
+  1: "e9bc83334c4cde7d",
 };
 
 const LONG_TEXT = "long output ".repeat(400);

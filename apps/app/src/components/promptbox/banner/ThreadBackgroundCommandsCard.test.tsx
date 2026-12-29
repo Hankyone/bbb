@@ -224,3 +224,47 @@ describe("ThreadBackgroundCommandsCard", () => {
     ).not.toBeNull();
   });
 });
+
+describe("background command output", () => {
+  it("opens a command's output only once the provider reported its file", () => {
+    const onOpenOutput = vi.fn();
+    const withFile = backgroundCommandRow({
+      id: "bg_with_file",
+      description: "pnpm build",
+      outputFile: "/tmp/claude/tasks/bbuild.output",
+      startedAt: 1,
+      status: "pending",
+      taskStatus: "running",
+    });
+    const { rerender } = render(
+      <CompactViewportOverrideProvider isCompactViewport={false}>
+        <ThreadBackgroundCommandsCard
+          commands={[{ ...withFile, outputFile: null }]}
+          isExpanded={false}
+          onOpenOutput={onOpenOutput}
+          onToggle={() => undefined}
+          onStop={() => undefined}
+        />
+      </CompactViewportOverrideProvider>,
+    );
+    expect(screen.queryByRole("button", { name: /Show output/ })).toBeNull();
+
+    rerender(
+      <CompactViewportOverrideProvider isCompactViewport={false}>
+        <ThreadBackgroundCommandsCard
+          commands={[withFile]}
+          isExpanded={false}
+          onOpenOutput={onOpenOutput}
+          onToggle={() => undefined}
+          onStop={() => undefined}
+        />
+      </CompactViewportOverrideProvider>,
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Show output of pnpm build in a terminal",
+      }),
+    );
+    expect(onOpenOutput).toHaveBeenCalledWith(withFile);
+  });
+});

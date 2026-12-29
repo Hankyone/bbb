@@ -182,6 +182,8 @@ export type DesktopBrowserInstance = z.infer<
 >;
 export type DesktopBrowserTab = z.infer<typeof desktopBrowserTabSchema>;
 
+export const LOCAL_FILE_PATH_PREFIX = "/local-file/";
+export const LOCAL_FILE_KEY_HEADER = "x-bb-local-file-key";
 export const DESKTOP_BROWSER_BROKER_DESCRIPTOR_FILE =
   "desktop-browser-broker.json";
 export const desktopBrowserBrokerDescriptorSchema = z

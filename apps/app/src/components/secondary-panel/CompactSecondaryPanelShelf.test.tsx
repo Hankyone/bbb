@@ -148,6 +148,21 @@ function renderShelf(open: boolean, onClose = vi.fn()) {
 }
 
 describe("CompactSecondaryPanelShelf", () => {
+  it("keeps portaled panel controls inside the device safe area", () => {
+    renderShelf(true);
+
+    const shelf = screen.getByTestId("secondary-panel-shelf");
+    expect(shelf.className).toContain("pt-[env(safe-area-inset-top)]");
+    expect(shelf.className).toContain("pr-[env(safe-area-inset-right)]");
+    expect(shelf.className).toContain(
+      "pb-[var(--bb-safe-area-bottom,env(safe-area-inset-bottom))]",
+    );
+    expect(shelf.className).toContain(
+      "data-[state=full]:pl-[env(safe-area-inset-left)]",
+    );
+    expect(shelf.className).not.toMatch(/(^| )pl-\[env/);
+  });
+
   it("opens from a leftward swipe on the main content and snaps back from a short one", () => {
     vi.useFakeTimers();
     try {
@@ -519,6 +534,7 @@ describe("CompactSecondaryPanelShelf", () => {
       host.attachShadow({ mode: "open" }).append(code);
       Object.defineProperties(code, {
         clientWidth: { value: 356 },
+        scrollLeft: { value: 80 },
         scrollWidth: { value: scrollWidth },
       });
 
@@ -646,6 +662,42 @@ describe("CompactSecondaryPanelShelf", () => {
     fireTouch(window, "touchend", createTouch(240, 164));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    { scrollLeft: 0, closes: true },
+    { scrollLeft: 80, closes: false },
+  ])(
+    "lets wide content scrolled to $scrollLeft px decide a closing swipe",
+    ({ scrollLeft, closes }) => {
+      const onClose = vi.fn();
+      render(
+        <CompactSecondaryPanelShelf
+          open
+          onClose={onClose}
+          srLabel="Right panel"
+        >
+          <pre data-testid="code" style={{ overflowX: "auto" }}>
+            <span data-testid="line">wide</span>
+          </pre>
+        </CompactSecondaryPanelShelf>,
+      );
+      const shelf = screen.getByTestId("secondary-panel-shelf");
+      Object.defineProperty(shelf, "clientWidth", { value: 300 });
+      const code = screen.getByTestId("code");
+      Object.defineProperties(code, {
+        clientWidth: { value: 300 },
+        scrollWidth: { value: 900 },
+        scrollLeft: { value: scrollLeft },
+      });
+      const line = screen.getByTestId("line");
+
+      fireTouch(line, "touchstart", createTouch(60, 160));
+      fireTouch(line, "touchmove", createTouch(240, 164));
+      fireTouch(line, "touchend", createTouch(240, 164));
+
+      expect(onClose).toHaveBeenCalledTimes(closes ? 1 : 0);
+    },
+  );
 
   it("ignores a closing swipe from the left browser edge", () => {
     const { onClose } = renderShelf(true);

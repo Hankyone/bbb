@@ -7,6 +7,7 @@ import {
   type ReasoningLevel,
 } from "@get-bb/plugin/provider-bridge";
 import { z } from "zod";
+import { AZURE_ASTRA_MODEL_ID, hasAzureCodexProvider } from "./azure-astra.js";
 
 const CODEX_FAST_SERVICE_TIER = "priority";
 const BB_FAST_SERVICE_TIER = "fast";
@@ -227,7 +228,10 @@ function modelDaybreakOption(
   return { ...codexDaybreakOption(runsWithDaybreak), fixed: true };
 }
 
-export function parseModelCatalog(result: unknown): CodexModelCatalog {
+export function parseModelCatalog(
+  result: unknown,
+  azureConfigured: boolean = hasAzureCodexProvider(),
+): CodexModelCatalog {
   if (result == null || typeof result !== "object") {
     throw new Error("Invalid response from codex model/list.");
   }
@@ -254,6 +258,23 @@ export function parseModelCatalog(result: unknown): CodexModelCatalog {
 
   if (listed.length === 0) {
     throw new Error("Codex model/list returned no supported models.");
+  }
+
+  const astra = listed.find((model) => model.id === "gpt-6-astra");
+  if (
+    astra &&
+    azureConfigured &&
+    !listed.some((model) => model.id === AZURE_ASTRA_MODEL_ID)
+  ) {
+    listed.push({
+      ...astra,
+      id: AZURE_ASTRA_MODEL_ID,
+      model: AZURE_ASTRA_MODEL_ID,
+      displayName: "GPT-6-Astra · Azure",
+      description:
+        "Astra through Azure OpenAI, using native Codex tools and compaction.",
+      isDefault: false,
+    });
   }
 
   const programsFor = (model: AvailableModel): CodexCyberProgram[] =>

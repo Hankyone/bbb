@@ -7,10 +7,11 @@ type DesktopReleaseChannel = "latest" | "nightly";
 
 interface DesktopReleaseInfo {
   appId: "dev.bb.desktop" | "dev.bb.desktop.nightly";
-  applicationName: "bb" | "bb Nightly";
+  applicationName: "bbb" | "bb Nightly";
   channel: DesktopReleaseChannel;
   iconFileName: "icon.png" | "icon-nightly.png";
   releaseTag: "desktop-latest" | "desktop-nightly";
+  settingsName: "bb" | "bb Nightly";
   updateReleaseBaseUrl: string;
 }
 
@@ -22,10 +23,11 @@ export function createDesktopReleaseInfo(
 
   return {
     appId: nightly ? "dev.bb.desktop.nightly" : "dev.bb.desktop",
-    applicationName: nightly ? "bb Nightly" : "bb",
+    applicationName: nightly ? "bb Nightly" : "bbb",
     channel,
     iconFileName: nightly ? "icon-nightly.png" : "icon.png",
     releaseTag,
+    settingsName: nightly ? "bb Nightly" : "bb",
     updateReleaseBaseUrl: `https://github.com/get-bb/bb/releases/download/${releaseTag}/`,
   };
 }

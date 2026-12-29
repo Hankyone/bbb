@@ -85,6 +85,8 @@ export default definePlugin({
 
     const provided = ctx.provide(Automations, {
       ...service,
+      failing: async () => service.failing(),
+      dismiss: async (input) => service.dismiss(input),
       list: async (input) => service.list(input),
       pause: async (input) => service.pause(input),
       resume: async (input) => service.resume(input),

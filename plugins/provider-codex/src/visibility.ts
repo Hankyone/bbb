@@ -137,14 +137,14 @@ const CODEX_NOTIFICATION_COVERAGE = {
   "fs/changed": "unknown",
   "fuzzyFileSearch/sessionCompleted": "unknown",
   "fuzzyFileSearch/sessionUpdated": "unknown",
-  guardianWarning: "unknown",
+  guardianWarning: "normalized",
   "hook/completed": "unknown",
   "hook/started": "unknown",
   "item/agentMessage/delta": "normalized",
   "item/autoApprovalReview/completed": "noise",
   "item/autoApprovalReview/started": "noise",
   "item/commandExecution/outputDelta": "normalized",
-  "item/commandExecution/terminalInteraction": "unknown",
+  "item/commandExecution/terminalInteraction": "noise",
   "item/completed": "normalized",
   "item/fileChange/patchUpdated": "unknown",
   "item/fileChange/outputDelta": "normalized",
@@ -283,13 +283,7 @@ function describeParsedCodexRawEvent(
         return { kind: event.method, coverage: "noise" };
       }
       if (event.method === "item/commandExecution/terminalInteraction") {
-        if (isRecord(event.params)) {
-          const stdin = getStringProperty(event.params, "stdin");
-          if (stdin !== undefined && stdin.length === 0) {
-            return { kind: event.method, coverage: "noise" };
-          }
-        }
-        return { kind: event.method, coverage: "unknown" };
+        return { kind: event.method, coverage: "noise" };
       }
       return {
         kind: event.method,

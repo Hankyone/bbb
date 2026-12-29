@@ -119,6 +119,7 @@ function createWorkspace(workspacePath = WORKSPACE_PATH): HostWorkspace {
     getSharedGitRefsSnapshot: unexpectedWorkspaceCall,
     getAdditionalWorkspaceWriteRoots: vi.fn(async () => []),
     commit: unexpectedWorkspaceCall,
+    push: unexpectedWorkspaceCall,
   };
 }
 
@@ -152,6 +153,7 @@ function createRuntime(): FakeDispatchRuntime {
       return { providerCheckpointId: null };
     }),
     clearThreadGoal: vi.fn(async () => ({ cleared: true })),
+    backgroundThreadCommands: vi.fn(async () => ({ backgrounded: 0 })),
     stopBackgroundTask: vi.fn(async () => ({ stopped: true })),
     renameThread: vi.fn(async () => undefined),
     archiveThread: vi.fn(async () => undefined),
