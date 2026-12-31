@@ -46,8 +46,9 @@ new-thread picker.
 
 Personal threads can be filed into groups. Right-click a Personal thread and
 choose **Add to group…** to pick a group, name a new one, or remove it from
-its group. Select Personal and a row of chips appears under the grid (All,
-each group with its count, and Ungrouped); pick one to narrow the list. Groups
+its group. The card then shows the group as a small tag beside the project
+name. Select Personal and a row of chips appears under the grid (All,
+each group with its count, and `*` for ungrouped threads); pick one to narrow the list. Groups
 are BB's thread sections, so agents can file threads with
 `bb thread update <id> --section <section-id>` and manage groups with
 `bb thread section`.
@@ -199,6 +200,13 @@ a parent with the keyboard or on mobile, or return a child to the inbox. The
 parent's section is inherited and the moved child is unpinned. BB validates
 parent relationships, including cycle prevention. T3 keeps its flat inbox and
 fixed creation order; children remain accessible from their parent's card.
+
+Drag a card or a nested thread onto a project button to move it to that
+project, along with its sub-threads and their workspaces; a nested thread leaves
+its parent. Drop it on **Others** to search every project, including put-away
+ones and those without active threads. BB refuses the move when the thread works
+in a folder it shares with threads that stay, which is usual for threads in a
+project's main folder. Agents use `bb thread move <id> --project <project-id>`.
 
 Agent surfaces use the same operations:
 

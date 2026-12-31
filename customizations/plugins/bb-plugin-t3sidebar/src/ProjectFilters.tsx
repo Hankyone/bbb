@@ -27,6 +27,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@bb/shared-ui/dropdown-menu";
+import { OTHERS_DROP } from "./moveToProject";
 import { UNGROUPED, type GroupChip, type GroupFilter } from "./threadGroups";
 import {
   combineActivity,
@@ -192,6 +193,7 @@ function OthersMenu({
   return (
     <div
       className="t3-project-tile t3-project-others"
+      data-t3-project-drop={OTHERS_DROP}
       data-selected={selected !== null}
       data-working={summary.working > 0}
       data-done={summary.done > 0}
@@ -344,15 +346,22 @@ function GroupChips({
   filter: GroupFilter;
   onFilterChange: (filter: GroupFilter) => void;
 }) {
-  const chip = (value: GroupFilter, name: string, count: number) => (
+  const chip = (
+    value: GroupFilter,
+    name: string,
+    count: number,
+    label = name,
+  ) => (
     <button
       key={value ?? "all"}
       type="button"
       className="t3-group-chip text-2xs"
+      aria-label={`${name} ${count}`}
+      title={label === name ? undefined : name}
       aria-pressed={filter === value}
       onClick={() => onFilterChange(value)}
     >
-      {name} <span className="tabular-nums">{count}</span>
+      {label} <span className="tabular-nums">{count}</span>
     </button>
   );
   return (
@@ -360,7 +369,7 @@ function GroupChips({
       {chip(null, "All", groups.total)}
       {groups.groups.map((group) => chip(group.id, group.name, group.count))}
       {groups.ungrouped > 0
-        ? chip(UNGROUPED, "Ungrouped", groups.ungrouped)
+        ? chip(UNGROUPED, "Ungrouped", groups.ungrouped, "*")
         : null}
     </div>
   );
@@ -402,6 +411,7 @@ function ProjectButton({
     >
       <div
         className="t3-project-tile"
+        data-t3-project-drop={project.id}
         data-selected={selected}
         data-current={isCurrent}
         data-shelved={shelved}

@@ -72,6 +72,9 @@ The equivalent RPC is `moveThread({ threadId, parentThreadId })`, with `null`
 for no parent. BB validates nesting and prevents cycles. A moved child inherits
 the parent's section and is unpinned.
 
+To move a thread to another project, which the user does by dragging its card
+onto a project button, run `bb thread move <id> --project <project-id>`.
+
 Rename threads from their conversations, in parallel:
 
 ```sh
@@ -115,8 +118,9 @@ selected, the list drops their threads unless they are working, unread, or
 waiting for input.
 
 Personal threads can be filed into groups, which are core thread sections.
+A grouped thread's card shows the group as a small tag beside "Personal".
 With Personal selected, chips under the grid filter to All, one group, or
-Ungrouped; a Personal thread's menu has **Add to group…**. Agents file a thread
+ungrouped threads (`*`); a Personal thread's menu has **Add to group…**. Agents file a thread
 with `bb thread update <id> --section <section-id>` (or `--clear-section`) and
 create groups with `bb thread section create <name>`.
 

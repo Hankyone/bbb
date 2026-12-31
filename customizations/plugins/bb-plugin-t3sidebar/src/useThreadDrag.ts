@@ -4,14 +4,25 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { useRpc, type PluginSidebarThread } from "@get-bb/plugin-sdk/app";
+import type { PluginSidebarProject } from "@get-bb/plugin-sdk";
 import { toast } from "sonner";
 import type { t3sidebarRpcContract } from "./contract";
+import { OTHERS_DROP, useMoveToProject } from "./moveToProject";
 import { canNestThread } from "./threadNesting";
 
 const DRAG_THRESHOLD_PX = 6;
 
-export function useThreadNesting(threads: readonly PluginSidebarThread[]) {
+export function useThreadDrag({
+  threads,
+  projects,
+  onPickProject,
+}: {
+  threads: readonly PluginSidebarThread[];
+  projects: readonly PluginSidebarProject[];
+  onPickProject: (thread: PluginSidebarThread) => void;
+}) {
   const rpc = useRpc<typeof t3sidebarRpcContract>();
+  const moveToProject = useMoveToProject();
   const cleanup = useRef<() => void>(() => {});
   useEffect(() => () => cleanup.current(), []);
 
@@ -51,7 +62,7 @@ export function useThreadNesting(threads: readonly PluginSidebarThread[]) {
     let preview: HTMLElement | null = null;
 
     const clearTarget = () => {
-      target?.removeAttribute("data-t3-nest-target");
+      target?.removeAttribute("data-t3-drop-target");
       target = null;
     };
 
@@ -84,12 +95,23 @@ export function useThreadNesting(threads: readonly PluginSidebarThread[]) {
 
     const movePreview = (x: number, y: number) => {
       if (!preview) return;
+      const overProject = target?.dataset.t3ProjectDrop !== undefined;
+      preview.style.transformOrigin = `${grabOffsetX}px ${grabOffsetY}px`;
+      preview.style.transform = overProject ? "scale(0.4)" : "rotate(1.5deg)";
+      preview.style.opacity = overProject ? "0.6" : "0.85";
       preview.style.left = `${x - grabOffsetX}px`;
       preview.style.top = `${y - grabOffsetY}px`;
     };
 
-    const cardUnderPointer = (x: number, y: number) => {
+    const dropTargetAt = (x: number, y: number) => {
       const hovered = document.elementFromPoint(x, y);
+      const tile = hovered?.closest<HTMLElement>("[data-t3-project-drop]");
+      if (tile && root.contains(tile)) {
+        const thread = threads.find((row) => row.id === threadId);
+        return thread && tile.dataset.t3ProjectDrop !== thread.projectId
+          ? tile
+          : null;
+      }
       const card = hovered?.closest<HTMLElement>("[data-card-row]");
       if (!card || !root.contains(card)) return null;
       const anchor = card.querySelector<HTMLElement>(
@@ -115,15 +137,15 @@ export function useThreadNesting(threads: readonly PluginSidebarThread[]) {
       )
         return;
       if (!dragging) startDrag(pointer.clientX, pointer.clientY);
-      movePreview(pointer.clientX, pointer.clientY);
       pointer.preventDefault();
 
-      const next = cardUnderPointer(pointer.clientX, pointer.clientY);
-      if (next === target) return;
-      clearTarget();
-      if (!next) return;
-      target = next;
-      target.setAttribute("data-t3-nest-target", "true");
+      const next = dropTargetAt(pointer.clientX, pointer.clientY);
+      if (next !== target) {
+        clearTarget();
+        target = next;
+        target?.setAttribute("data-t3-drop-target", "true");
+      }
+      movePreview(pointer.clientX, pointer.clientY);
     };
 
     const suppressClick = (click: MouseEvent) => {
@@ -135,6 +157,7 @@ export function useThreadNesting(threads: readonly PluginSidebarThread[]) {
       if (pointer.pointerId !== pointerId) return;
       const wasDragging = dragging;
       const parentThreadId = target?.dataset.sidebarThreadId ?? null;
+      const projectDrop = target?.dataset.t3ProjectDrop ?? null;
       const source = threads.find((thread) => thread.id === threadId);
       const isNested = source?.parentThreadId != null;
       cleanup.current();
@@ -147,7 +170,11 @@ export function useThreadNesting(threads: readonly PluginSidebarThread[]) {
         () => document.removeEventListener("click", suppressClick, true),
         0,
       );
-      if (parentThreadId) {
+      if (projectDrop !== null) {
+        const project = projects.find((row) => row.id === projectDrop);
+        if (source && projectDrop === OTHERS_DROP) onPickProject(source);
+        else if (source && project) void moveToProject(source, project);
+      } else if (parentThreadId) {
         void rpc
           .call("moveThread", { threadId, parentThreadId })
           .catch(() => toast.error("Couldn't move the thread. Try again."));

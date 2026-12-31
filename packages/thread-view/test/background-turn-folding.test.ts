@@ -244,6 +244,23 @@ describe("background turn folding", () => {
     expect(JSON.stringify(rows)).not.toContain("::silent");
   });
 
+  it("folds a plugin's turn that ends with ::silent, and never shows the marker", () => {
+    const rows = buildTimelineRows([
+      {
+        kind: "plugin",
+        turnId: "turn-note",
+        reply: "Sent already.\n\n::silent",
+      },
+    ]);
+    const viewRows = buildTimelineViewRows(rows);
+
+    expect(
+      backgroundGroups(viewRows).map((group) => turnIdsOf(group.children)),
+    ).toEqual([["turn-note"]]);
+    expect(JSON.stringify(rows)).toContain("Sent already.");
+    expect(JSON.stringify(rows)).not.toContain("::silent");
+  });
+
   it("flags failed background turns on the folded row", () => {
     const rows = buildTimelineRows([
       { kind: "background", turnId: "turn-b1", reply: "Nothing new" },

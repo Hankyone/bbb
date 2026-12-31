@@ -7,7 +7,8 @@ import {
   type StoredEventRow,
 } from "@bb/db";
 import {
-  isSilentReply,
+  endsSilently,
+  withoutSilentEnding,
   isSilentTurn,
   listFinalReplies,
   type TurnReply,
@@ -41,15 +42,14 @@ export function getTurnFinalOutput(
   const row = getTurnFinalAgentMessageEventRow(deps.db, turn);
   const text = row === null ? null : (replyOf(deps, row)?.text ?? null);
   if (text === null || text.trim().length === 0) return null;
-  if (!isSilentReply(text)) return text;
+  if (!endsSilently(text)) return text;
   const messages = listTurnRootAgentMessageEventRows(deps.db, turn).flatMap(
     (message) => replyOf(deps, message) ?? [],
   );
-  return (
-    listFinalReplies(messages)
-      .filter((reply) => !isSilentReply(reply.text))
-      .at(-1)?.text ?? null
+  const spoken = listFinalReplies(messages).filter(
+    (reply) => !endsSilently(reply.text),
   );
+  return spoken.at(-1)?.text ?? (withoutSilentEnding(text) || null);
 }
 
 export function getLatestTurnFinalOutput(
@@ -71,7 +71,7 @@ export function isLatestTurnSilent(
   const turn = { threadId, turnId: started.turnId };
   const last = getTurnFinalAgentMessageEventRow(deps.db, turn);
   const lastReply = last === null ? null : replyOf(deps, last);
-  if (lastReply === null || !isSilentReply(lastReply.text)) return false;
+  if (lastReply === null || !endsSilently(lastReply.text)) return false;
   const messages: TurnReply[] = [];
   for (const row of listTurnRootAgentMessageEventRows(deps.db, turn)) {
     const reply = replyOf(deps, row);

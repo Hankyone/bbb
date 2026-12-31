@@ -32,6 +32,7 @@ export const ThreadCard = memo(function ThreadCard({
   thread,
   childThreads: children,
   projectName,
+  groupName,
   projectId,
   usualHost,
   usualBranch,
@@ -47,6 +48,7 @@ export const ThreadCard = memo(function ThreadCard({
   thread: PluginSidebarThread;
   childThreads: readonly PluginSidebarThread[];
   projectName: string | null;
+  groupName: string | null;
   projectId?: string | null;
   usualHost: string | null;
   usualBranch: string | null;
@@ -151,13 +153,16 @@ export const ThreadCard = memo(function ThreadCard({
             <ProjectIcon projectId={projectId} projectName={projectName} />
             <span
               className={cn(
-                "min-w-0 flex-1 truncate text-2xs font-medium",
+                "flex min-w-0 flex-1 items-center gap-1.5 text-2xs font-medium",
                 isActive
                   ? "text-sidebar-accent-foreground"
                   : "text-sidebar-foreground group-hover/card:text-sidebar-accent-foreground",
               )}
             >
-              {projectName ?? " "}
+              <span className="min-w-0 truncate">{projectName ?? " "}</span>
+              {groupName ? (
+                <span className="t3-group-tag">{groupName}</span>
+              ) : null}
             </span>
             {canPark ? (
               <span className="pointer-events-auto hidden items-center gap-0.5 group-hover/card:flex">

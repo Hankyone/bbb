@@ -13,8 +13,14 @@ export type TurnRequestOrigin = Pick<
   "background" | "originPluginId"
 >;
 
-export function isSilentReply(text: string): boolean {
-  return text.trim() === SILENT_REPLY;
+const SILENT_ENDING = /(?:^|\n)[ \t]*::silent\s*$/u;
+
+export function endsSilently(text: string): boolean {
+  return SILENT_ENDING.test(text);
+}
+
+export function withoutSilentEnding(text: string): string {
+  return endsSilently(text) ? text.replace(SILENT_ENDING, "").trimEnd() : text;
 }
 
 export function listFinalReplies<Reply extends TurnReply>(
@@ -32,7 +38,7 @@ export function isSilentTurn(args: {
   const replies = listFinalReplies(args.messages);
   return (
     replies.length > 0 &&
-    replies.every((reply) => isSilentReply(reply.text)) &&
+    replies.every((reply) => endsSilently(reply.text)) &&
     args.requests.length > 0 &&
     args.requests.every(
       (request) =>

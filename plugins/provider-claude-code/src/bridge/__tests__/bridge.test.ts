@@ -8032,4 +8032,87 @@ describe("running command backgrounding", () => {
       bridge.restore();
     }
   });
+
+  it("keeps releasing the commands of one step until Claude reads the message", async () => {
+    const bridge = createBridgeJsonRpcTestHarness(handleLine);
+    const queries: ControlledClaudeQuery[] = [];
+    queryMock.mockImplementation(() => {
+      const query = createControlledClaudeQuery();
+      queries.push(query);
+      return query;
+    });
+
+    try {
+      const threadId = "thread-background-batch";
+      await startBridgeThread({ bridge, threadId });
+      const call = getLatestQueryCall();
+      bridge.sendRequest(
+        2,
+        "turn/start",
+        canonicalTurnParams({
+          threadId,
+          input: [{ type: "text", text: "scan both", mentions: [] }],
+        }),
+      );
+      await readNextPrompt(call);
+      await bridge.waitForResponse(2);
+      const query = queries[0]!;
+      const startTool = (name: string) =>
+        query.emit(
+          createAssistantToolUseMessage({
+            parentToolUseId: null,
+            toolInput: { command: name },
+            toolName: "Bash",
+            toolUseId: `toolu_${name}`,
+          }),
+        );
+      const startRunning = (name: string) =>
+        query.emit(
+          foregroundCommandStarted({
+            threadId,
+            taskId: `b${name}`,
+            toolUseId: `toolu_${name}`,
+          }),
+        );
+      startTool("first");
+      startTool("second");
+      await bridge.flushWork();
+
+      bridge.sendRequest(
+        3,
+        "turn/steer",
+        canonicalTurnParams({
+          threadId,
+          expectedTurnId: "turn-1",
+          input: [{ type: "text", text: "also the Mac", mentions: [] }],
+        }),
+      );
+      const steer = await readNextPrompt(call);
+      await bridge.waitForResponse(3);
+      expect(query.backgroundTasks).not.toHaveBeenCalled();
+
+      startRunning("first");
+      await bridge.flushWork();
+      expect(query.backgroundTasks).toHaveBeenLastCalledWith("toolu_first");
+      startRunning("second");
+      await bridge.flushWork();
+      expect(query.backgroundTasks).toHaveBeenLastCalledWith("toolu_second");
+
+      const releases = query.backgroundTasks.mock.calls.length;
+      query.emit({
+        ...steer,
+        uuid: steer.uuid!,
+        session_id: threadId,
+        isReplay: true,
+      });
+      startTool("third");
+      startRunning("third");
+      await bridge.flushWork();
+      expect(query.backgroundTasks).toHaveBeenCalledTimes(releases);
+
+      await stopBridgeThread({ bridge, queries, threadId });
+    } finally {
+      bridge.restore();
+    }
+  });
 });

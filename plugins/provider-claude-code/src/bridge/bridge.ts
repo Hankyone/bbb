@@ -301,6 +301,7 @@ interface ThreadSession {
     PermissionEscalation | null
   >;
   permissionEscalationByToolUseId: Map<string, PermissionEscalation | null>;
+  unreadSteerIds: Set<string>;
 }
 
 interface ThreadAttachment {
@@ -1296,6 +1297,7 @@ function createThreadSession(attachment: ThreadAttachment): ThreadSession {
     permissionEscalationByPromptId: new Map(),
     permissionEscalationBySubagentParentToolUseId: new Map(),
     permissionEscalationByToolUseId: new Map(),
+    unreadSteerIds: new Set(),
   };
   seedModelContextWindowHint(
     threadSession,
@@ -1811,8 +1813,20 @@ function createOnSdkMessage(
       threadId: args.threadIdRef.current,
       message,
     });
+    if (message.type === "result") {
+      threadSession.unreadSteerIds.clear();
+    } else if (message.type === "user" && message.uuid !== undefined) {
+      threadSession.unreadSteerIds.delete(message.uuid);
+    }
     if (message.type === "system" && message.subtype === "task_started") {
       threadSession.commandOutput.ensureRunning();
+      if (threadSession.unreadSteerIds.size > 0) {
+        void backgroundRunningCommands(
+          threadSession,
+          args.threadIdRef.current,
+          { includeSubagentCommands: false },
+        );
+      }
     }
     if (message.type === "system" && message.subtype === "init") {
       announceClaudeMcpSignIns(
@@ -3165,6 +3179,7 @@ async function runTurnInput(
     );
     threadSession.attachment.permissionEscalation = params.permissionEscalation;
     if (intent === "steer") {
+      threadSession.unreadSteerIds.add(promptId);
       await backgroundRunningCommands(threadSession, params.threadId, {
         includeSubagentCommands: false,
       });

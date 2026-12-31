@@ -11,7 +11,7 @@ import type { DbConnection, DbQueryConnection, StoredEventRow } from "@bb/db";
 import { toRecord } from "@bb/core-ui";
 import {
   buildThreadEventRow,
-  isSilentReply,
+  withoutSilentEnding,
   parseStoredThreadEvent,
 } from "@bb/domain";
 import { threadScope, turnScope } from "@bb/domain";
@@ -217,11 +217,14 @@ export function listLatestTurnFinalAgentReplies(
 ): string[] {
   return listLatestTurnFinalAgentMessageEventRows(db, args).flatMap((row) => {
     const eventRow = parseStoredEventRow(row);
-    return eventRow.type === "item/completed" &&
-      eventRow.data.item.type === "agentMessage" &&
-      !isSilentReply(eventRow.data.item.text)
-      ? [eventRow.data.item.text]
-      : [];
+    if (
+      eventRow.type !== "item/completed" ||
+      eventRow.data.item.type !== "agentMessage"
+    ) {
+      return [];
+    }
+    const text = withoutSilentEnding(eventRow.data.item.text);
+    return text === "" ? [] : [text];
   });
 }
 

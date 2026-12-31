@@ -239,6 +239,16 @@ export const PROJECT_FILTER_STYLES = `
   cursor: pointer;
   touch-action: manipulation;
 }
+.t3-group-tag {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--timeline-accent) 22%, transparent);
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .t3-group-chip:hover {
   color: var(--sidebar-foreground);
 }

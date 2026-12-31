@@ -177,6 +177,33 @@ describe("silent turns", () => {
       expected: { announced: true, output: null, silent: false },
     },
     {
+      name: "a wake-up answered with a note above ::silent",
+      from: ["plugin"],
+      replies: [
+        { text: "Sent already. Nothing to add.\n\n::silent", phase: "final" },
+      ],
+      expected: {
+        announced: false,
+        output: "Sent already. Nothing to add.",
+        silent: true,
+      },
+    },
+    {
+      name: "a person's answer that ends with ::silent",
+      from: ["plugin", "user"],
+      replies: [{ text: "It is on Friday.\n\n::silent", phase: "final" }],
+      expected: { announced: true, output: "It is on Friday.", silent: false },
+    },
+    {
+      name: "real news followed by a note above ::silent",
+      from: ["plugin", "plugin"],
+      replies: [
+        { text: "The build broke.", phase: "final" },
+        { text: "Same failure again.\n::silent", phase: "final" },
+      ],
+      expected: { announced: true, output: "The build broke.", silent: false },
+    },
+    {
       name: "::silent inside a longer reply",
       from: ["plugin"],
       replies: [{ text: "Nothing new. ::silent", phase: "final" }],

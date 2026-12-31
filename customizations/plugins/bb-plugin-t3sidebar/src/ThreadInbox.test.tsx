@@ -1015,6 +1015,12 @@ describe("ThreadInbox", () => {
       rpc: { ...preferencesRpc(), listLifecycle: () => ({ rows: [] }) },
     });
     expect(screen.queryByRole("group", { name: "Filter by group" })).toBeNull();
+    const groupTag = (title: string) =>
+      screen.getByText(title).closest("li")?.querySelector(".t3-group-tag")
+        ?.textContent;
+    expect(groupTag("Desk research")).toBe("Research");
+    expect(groupTag("Car service")).toBeUndefined();
+    expect(groupTag("In bb")).toBeUndefined();
     fireEvent.click(screen.getByRole("button", { name: /^bb:/ }));
     expect(screen.queryByRole("group", { name: "Filter by group" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Personal:/ }));
@@ -1023,7 +1029,10 @@ describe("ThreadInbox", () => {
       within(chips)
         .getAllByRole("button")
         .map((chip) => chip.textContent),
-    ).toEqual(["All 2", "Research 1", "Ungrouped 1"]);
+    ).toEqual(["All 2", "Research 1", "* 1"]);
+    expect(
+      within(chips).getByRole("button", { name: "Ungrouped 1" }),
+    ).toBeDefined();
     fireEvent.click(within(chips).getByRole("button", { name: /^Research/ }));
     await waitFor(() => expect(screen.queryByText("Car service")).toBeNull());
     expect(screen.getByText("Desk research")).toBeDefined();

@@ -1,5 +1,5 @@
 import {
-  isSilentReply,
+  withoutSilentEnding,
   jsonValueSchema,
   type ActiveThinking,
   type JsonObject,
@@ -147,18 +147,14 @@ function assistantRecordMessage(
       ? item.text
       : "";
   const settled = record.finished || record.stop !== null || settleStreaming;
-  const text =
+  const text = withoutSilentEnding(
     finalText.length > 0
       ? finalText
       : settled
         ? record.text
-        : visibleStreamingText(record.text);
-  if (
-    !record.textStart ||
-    !record.textEnd ||
-    text.trim().length === 0 ||
-    isSilentReply(text)
-  )
+        : visibleStreamingText(record.text),
+  );
+  if (!record.textStart || !record.textEnd || text.trim().length === 0)
     return null;
   return {
     kind: "assistant-text",

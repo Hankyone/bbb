@@ -42,7 +42,8 @@ import {
   useSidebarPreferencesSync,
 } from "./useSidebarPreferences";
 
-import { useThreadNesting } from "./useThreadNesting";
+import { ProjectPickerDialog } from "./ProjectPickerDialog";
+import { useThreadDrag } from "./useThreadDrag";
 import { setProjectScope, useProjectScope } from "./projectScope";
 import { useRetitle } from "./useRetitle";
 import { FrozenTitlesContext, useFrozenTitlesState } from "./useFrozenTitles";
@@ -66,7 +67,13 @@ function ThreadInboxContent({
     () => indexChildThreads(threads),
     [indexChildThreads, threads],
   );
-  const onPointerDownCapture = useThreadNesting(threads);
+  const [pickingProjectFor, setPickingProjectFor] =
+    useState<PluginSidebarThread | null>(null);
+  const onPointerDownCapture = useThreadDrag({
+    threads,
+    projects,
+    onPickProject: setPickingProjectFor,
+  });
   const { preferences, update } = useSidebarPreferences();
   const projectScope = useProjectScope();
   const { pending: retitling, retitle } = useRetitle();
@@ -165,6 +172,15 @@ function ThreadInboxContent({
     [projects],
   );
 
+  const groupNameById = useMemo(
+    () => new Map(sections.map((section) => [section.id, section.name])),
+    [sections],
+  );
+  const groupNameFor = (thread: PluginSidebarThread) =>
+    thread.projectId === personalProjectId && thread.sectionId !== null
+      ? (groupNameById.get(thread.sectionId) ?? null)
+      : null;
+
   const usualPlaceByProject = useMemo(() => usualPlaces(threads), [threads]);
 
   const activeProjectId = useMemo(() => {
@@ -239,7 +255,7 @@ function ThreadInboxContent({
         <div
           onDragStartCapture={(event) => event.preventDefault()}
           onPointerDownCapture={onPointerDownCapture}
-          className="flex min-h-0 flex-1 flex-col [&_[data-t3-nest-target]]:ring-2 [&_[data-t3-nest-target]]:ring-sidebar-ring"
+          className="flex min-h-0 flex-1 flex-col [&_[data-t3-drop-target]]:ring-2 [&_[data-t3-drop-target]]:ring-sidebar-ring"
         >
           <ProjectFilters
             projects={projects}
@@ -267,6 +283,14 @@ function ThreadInboxContent({
             groupFilter={activeGroup}
             onGroupFilterChange={setGroupFilter}
           />
+
+          {pickingProjectFor ? (
+            <ProjectPickerDialog
+              thread={pickingProjectFor}
+              projects={projects}
+              onClose={() => setPickingProjectFor(null)}
+            />
+          ) : null}
 
           <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
             {showArchive ? (
@@ -313,6 +337,7 @@ function ThreadInboxContent({
                         projectName={
                           projectNameById.get(thread.projectId) ?? null
                         }
+                        groupName={groupNameFor(thread)}
                         projectId={thread.projectId}
                         usualHost={
                           usualPlaceByProject.get(thread.projectId)?.host ??
@@ -346,6 +371,7 @@ function ThreadInboxContent({
                         projectName={
                           projectNameById.get(thread.projectId) ?? null
                         }
+                        groupName={groupNameFor(thread)}
                         projectId={thread.projectId}
                         usualHost={
                           usualPlaceByProject.get(thread.projectId)?.host ??
